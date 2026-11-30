@@ -33,14 +33,14 @@ const V2_PURPLE = "#9274f5";
 // on-screen Measurement Records table and the client "Download Report" PDF.
 const HEADERS = [
   "S.No", "Order", "Order Item", "Ref", "SKU", "Model",
-  "Printed LxWxH (in)", "Measured LxWxH (in)", "Measured raw (DS)", "Unit",
+  "Printed LxWxH (in)", "Measured LxWxH (in)",
   "Dev L (in)", "Dev W (in)", "Dev H (in)", "Confidence", "Match %",
   "Status", "When", "Result", "Snapshot", "Measurement Image",
 ];
 
 // Relative column widths for the PDF table (must have one entry per HEADER).
 const PDF_COL_WEIGHTS = [
-  7, 12, 12, 8, 10, 8, 13, 13, 13, 4, 7, 7, 7, 7, 6, 7, 15, 8, 9, 9,
+  7, 12, 12, 8, 10, 8, 13, 13, 7, 7, 7, 7, 6, 7, 15, 8, 9, 9,
 ];
 
 const SNAP_LINK_TEXT = "View image";
@@ -182,7 +182,7 @@ function toCells(r, i, { snap = "text", withSnaps = true } = {}) {
   const cells = [
     r.exportSerial ?? "",
     r.orderId, r.orderItem || "—", r.refNo, r.sku, r.model,
-    r.declared, r.measured, r.measuredRaw || "—", r.measuredUnit || "—",
+    r.declared, r.measured,
     r.devL, r.devB, r.devH,
     r.confidence != null ? Number(r.confidence).toFixed(2) : "—",
     matchPctCell(r),

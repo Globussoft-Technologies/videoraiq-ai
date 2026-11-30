@@ -1,6 +1,7 @@
 import { sackIncidentSchema } from "../../../services/sackLoading.js";
 import { normalizeUniformIncident } from "../../../services/uniformDetection.js";
 import { machineOpsIncidentSchema } from '../../../services/machineOps.js';
+import { attachMachineOpsRuntime, getMachineStateTimeTotals } from '../../../services/machineOpsRuntime.js';
 import { getGenderAgeSummary } from "./genderAgeSummary.js";
 import { attachLateArrivalDetails } from "./lateArrivalDetails.js";
 import { STOCK_INCIDENT_TYPE, stockIncidentModeFilter, stockNormalizationStages } from "../../../utils/stockNormalization.js";
@@ -1286,7 +1287,7 @@ class IncidentsService {
       // Name the registered user each detected plate belongs to, so a
       // deep-linked Vehicle Detection incident reads the same as the list.
       const adminId = req?.verified?.userData?.adminId;
-      await Promise.all([attachTaggedUsers(data, adminId), attachLateArrivalDetails(data, adminId)]);
+      await Promise.all([attachTaggedUsers(data, adminId), attachLateArrivalDetails(data, adminId), attachMachineOpsRuntime(Incident, data)]);
       for (const incident of data) if (incident.incidentType === 'deskSolarShoulderDetection' && incident.eventType === 'panel') Object.assign(incident, solderPanelCounts(incident));
 
       // Get total count
@@ -1958,7 +1959,7 @@ class IncidentsService {
 
       // Vehicle Detection incidents carry only a plate; resolve who it
       // belongs to so the Incident Center can show plate + tagged user.
-      await Promise.all([attachTaggedUsers(data, adminId), attachLateArrivalDetails(data, adminId)]);
+      await Promise.all([attachTaggedUsers(data, adminId), attachLateArrivalDetails(data, adminId), attachMachineOpsRuntime(Incident, data)]);
       for (const incident of data) if (incident.incidentType === 'deskSolarShoulderDetection' && incident.eventType === 'panel') Object.assign(incident, solderPanelCounts(incident));
 
       const [countStats = {}] = await Incident.aggregate([
@@ -4057,6 +4058,22 @@ console.log(result,'result');
       ]);
     }
 
+    let machineTimeTotals;
+    if (incidentType === 'machineOpsDetection') {
+      const now = new Date();
+      const rangeStart = matchStage.timeOfIncident?.$gte || momentTZ.tz(now, getRequestTimezone(req)).startOf('day').toDate();
+      const rangeEnd = new Date(Math.min(now.getTime(), matchStage.timeOfIncident?.$lte ? +matchStage.timeOfIncident.$lte + 1 : +now));
+      // State/severity/search filters select event rows, not operating intervals.
+      // Keep the time KPIs scoped to the selected dates and authorized cameras.
+      const scope = { userId: matchStage.userId, incidentType };
+      if (matchStage.nvrId) scope.nvrId = matchStage.nvrId;
+      if (matchStage.channelId) scope.channelId = matchStage.channelId;
+      [, machineTimeTotals] = await Promise.all([
+        attachMachineOpsRuntime(Incident, logs),
+        getMachineStateTimeTotals(Incident, scope, rangeStart, rangeEnd),
+      ]);
+    }
+
     // The list count follows machineState; KPI counts follow the other filters.
     // Reuse the list summary when no state is selected.
     let machineSummary = countResult[0];
@@ -4110,7 +4127,7 @@ console.log(result,'result');
         ...(incidentType === 'machineOpsDetection' && { machineStateCounts: {
           on: machineSummary?.machineOn || 0,
           off: machineSummary?.machineOff || 0,
-        }, machineTotalCount: machineSummary?.totalCount || 0 }),
+        }, machineTotalCount: machineSummary?.totalCount || 0, machineTimeTotals }),
         ...(boxStatusCounts && { boxStatusCounts }),
         ...(emotionOptions && { emotionOptions }),
         ...(emotionCounts && { emotionCounts }),

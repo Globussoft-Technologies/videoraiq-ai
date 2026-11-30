@@ -22,6 +22,39 @@ For the full system picture, start at the [repository root README](../README.md)
 
 ---
 
+## Shared API read cache
+
+`services/apiCache.service.js` provides one cache implementation and expiry policy
+for v1 and v2. Authentication and permission checks still run on every request.
+Successful JSON responses are cached for selected department/shift/NVR/camera
+list reads (15 minutes), attendance lists (15 seconds), and dashboard charts and
+header summaries (10 seconds). Exports, playback endpoints, errors, responses over
+512 KiB, and camera lists with missing streaming URLs bypass caching.
+
+Keys include the API version/path, verified user and access scope, effective admin
+timezone/local calendar date, query filters, and request body. Timezone calculation
+and response formats are unchanged. The cache connection uses the existing `Redis`
+configuration with short timeouts and no offline command queue; failures fall back
+to the existing database flow. BullMQ/session Redis connections are unchanged.
+Reconnecting rotates the cache epoch so pre-outage entries are not reused.
+
+Shared model hooks invalidate dependent read caches after saves, query updates,
+deletes, inserts, and bulk writes, including v1 writes consumed by v2 and scheduled
+jobs. Revisions are collection-wide: a write can evict other tenants' entries, but
+cached responses remain isolated by tenant/access scope. This conservative first
+version prioritizes correctness; it does not promise a cache hit between writes.
+Writes through raw MongoDB drivers, other services without these hooks, or future
+transactions require explicit invalidation **after the write/commit** via
+`await apiCache.invalidate(["shifts"])` (use the affected domain names in the service),
+or cached results can remain until expiry. These hooks do not implement database
+change streams. Invalidation during a Redis/network failure is best effort;
+expiry bounds stale entries on other backend instances until reconnection.
+
+Caching is enabled by default outside tests. Set `API_CACHE_ENABLED=false` and
+restart to disable it. Tests use an injected Redis transport; ordinary regression
+tests bypass caching unless explicitly enabled. Live Redis throughput/latency
+still needs deployment measurement.
+
 ## Quick Start (Dev)
 
 ```bash
@@ -391,3 +424,132 @@ Winston with `winston-daily-rotate-file` ([`utils/logger.js`](utils/logger.js)).
 ## Known Gaps
 
 See [docs/security.md §8](../docs/security.md#8-known-gaps) for the curated list — wildcard CORS, disabled rate limit, several unauthenticated endpoints, broadcast-only socket fan-out.
+
+
+### WhatsApp incident alerts (v2)
+
+Own-key accounts configure their sender under **Alert Recipients > WhatsApp**.
+The two fixed templates are `videoraiq_incident_alert_v2` (image and dynamic
+incident details) and `videoraiq_incident_text_v2` (text-only, with "Snapshot
+unavailable"). The approval button submits both using the bundled sample image;
+approval status is then synced from Meta. Custom templates are not selectable.
+Recipients must opt in and can be selected by name in each detection zone.
+
+Live snapshots are read through the existing storage reader and uploaded to Meta
+as media IDs. The image link is an incident-specific signed URL valid for seven
+days. Missing/unreadable images use the approved text fallback. Definitive media
+rejections may retry with text; unknown message-send outcomes are not retried.
+Delivery history is not stored. Immediate failures and accepted requests are
+logged without sender credentials. Automated tests mock Meta calls.
+
+## Shared WhatsApp sender approvals and settings
+
+1. In `react-admin`, open **WhatsApp Sender** (`/whatsapp-sender`).
+2. Enter Phone Number ID, Business Account ID, API version, access token, and App
+   Secret. **Verify and save sender** validates sender/business membership.
+3. Submit the two default templates, then **Sync approval status** after review.
+4. Account owners use **Request Admin Keys**. Super Admins review requests under
+   **WhatsApp Key Requests**; its header badge refreshes every 30 seconds.
+
+The central sender is stored in `whatsapp_shared_senders`, with encrypted secrets.
+Secret fields are never returned to either browser. Blank secret fields retain
+saved values. The main backend and Super Admin backend must share the same tenant
+database and the same backend `ENCRYPTION_KEY` so encrypted credentials can be read
+by both services. Deploy both backends and both frontends together. The Super Admin
+build copies the approval sample into `dist` using `npm run build:assets`.
+
+Approved accounts use central credentials and template status immediately, without
+copying keys into their tenant rows. Their configuration and template controls
+are hidden, but recipients, zones, default test alerts, and pause/resume remain.
+Sender changes clear central template status until a fresh sync. Concurrent syncs
+cannot overwrite newer sender credentials. Existing own-key accounts are unchanged.
+
+Cancellation requires Super Admin approval. While pending, the shared sender
+remains active. Approval restores own-key configuration and requires verification
+before resuming. Recipients and zone selections are retained. Rejections preserve
+the existing sender mode.
+
+Legacy `WhatsApp` config / `WHATSAPP_*` environment settings remain a fallback for
+already-approved accounts only while no central sender record exists. Once a
+central sender is saved, it is authoritative; errors do not fall back to ENV or
+the account's own keys. Shared template management belongs only to Super Admin.
+
+
+## Client V2 refresh authentication
+
+`client_v2` opts in with `x-auth-refresh: 1` on V2 password/member login and
+aMember SSO. The new model is `core/v2/Auth/refreshToken.model.js`; existing
+V1 models remain unchanged. Legacy API consumers retain their current tokens.
+
+- Access JWT: 15 minutes by default, bound to the existing device session.
+- Refresh: server-set, host-only HttpOnly cookie; 7 days, or 30 days when
+  Remember me is selected. These are absolute lifetimes, not sliding expiry.
+- MongoDB stores SHA-256 token hashes, session IDs, credential versions and
+  claim snapshots. The expiry index removes expired records; endpoints also
+  explicitly reject expired records before MongoDB TTL cleanup runs.
+- `POST /api/v2/auth/refresh` rotates the cookie and returns a new access JWT.
+  It validates active sessions/devices, current accounts, member credentials
+  and current aMember/bypass subscription eligibility. Upstream outages return
+  503 without consuming the refresh credential.
+- `POST /api/v2/auth/logout` revokes refresh access and logs out its session
+  using the refresh cookie, even after the access JWT expires.
+- Refresh rotation uses an atomic claim. A concurrent use within ten seconds
+  gets 409 `REFRESH_RETRY`; later reuse revokes the session. Client V2 shares
+  in-flight refreshes and uses Web Locks where available to coordinate tabs.
+- Client V2 renews Axios, its shared Axios instance, authenticated native fetch
+  calls, initial page restoration and socket reconnects. It retries an expired
+  request once. External services and mobile embeds keep their own auth.
+- Impersonation, registration links, delegated tokens and service tokens do not
+  receive browser refresh credentials. Successful impersonation clears any old
+  browser refresh cookie to prevent restoring a previous account.
+- Remember-me cookies now retain only the username preference, never passwords.
+  Existing password-bearing preference cookies are replaced when the form opens.
+
+Additional frontend origins can be set in each backend configuration file
+(`config/development.json`, `config/onprem.json`, or `config/flomattress.json`):
+
+```json
+"auth": {
+  "allowedOrigins": [
+    "http://localhost:5173",
+    "https://your-v2-frontend.example.com"
+  ]
+}
+```
+
+The array is optional: `frontend.baseUrl` and `webUrl` are accepted automatically.
+Use exact frontend origins, including local ports. Restart the backend after
+changing the config. No environment variable is required for this setup.
+
+Optional backend environment overrides (not client_v2/.env):
+
+```dotenv
+# Optional extra origins, additive to auth.allowedOrigins and the frontend URLs.
+AUTH_ALLOWED_ORIGINS=http://localhost:5173,https://your-v2-frontend.example.com
+# Optional: default 900 seconds, constrained to 60..3600.
+AUTH_ACCESS_TOKEN_SECONDS=900
+# Default lax. Use none only for genuinely cross-site HTTPS deployments.
+AUTH_REFRESH_SAME_SITE=lax
+```
+
+Configured `frontend.baseUrl` and `webUrl` origins are also accepted. Same-origin
+requests are supported without an extra origin entry. Credentialed CORS replies
+use exact allowed origins. Requests from unrelated origins cannot refresh or log
+out cookie sessions. HTTPS sets Secure; HTTPS reverse proxies must forward the
+protocol correctly (the server already trusts one proxy hop). Cross-site cookie
+blocking can still require a same-site reverse proxy; SameSite=None alone cannot
+bypass browser third-party-cookie restrictions.
+
+Deploy backend and client_v2 together and restart the backend after configuring
+origins. Existing sessions continue until their old access JWT expires, then need
+one new login to obtain refresh credentials. No manual collection migration is
+required; MongoDB creates the new model collection/indexes in the usual way.
+
+Validation:
+
+```powershell
+# Run from server/
+npx vitest run tests/integration/services/refreshToken.v2.test.js tests/unit/auth/clientV2.refresh.test.js
+# Run from client_v2/
+npm run build
+```

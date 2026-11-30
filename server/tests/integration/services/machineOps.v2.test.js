@@ -51,6 +51,68 @@ async function create(fields) {
   return c;
 }
 describe('Machine Operations incident logs and access', () => {
+  it('includes ON duration in the Incident Center feed and deep-linked incident', async () => {
+    await create({ eventId: 'center-on', machineState: 'ON', timeOfIncident: '2026-11-13T08:00:00Z' });
+    await create({ eventId: 'center-off', Image: 'https://example.com/off.jpg', timeOfIncident: '2026-11-13T08:15:00Z' });
+    const off = await MachineOpsDetectionIncident.findOne({ eventId: 'center-off' });
+    const feed = ctx({ body: {}, query: { limit: '1' } });
+    await service.getAllIncidents(feed.req, feed.res, feed.next);
+    expect(feed.next).not.toHaveBeenCalled();
+    expect(payload(feed.res).data[0]).toMatchObject({ eventId: 'center-off', onDurationSeconds: 900 });
+    const linked = ctx({ query: { incidentId: String(off._id) } });
+    await service.getAllIncidentsById(linked.req, linked.res, linked.next);
+    expect(linked.next).not.toHaveBeenCalled();
+    expect(payload(linked.res).data[0]).toMatchObject({ eventId: 'center-off', onDurationSeconds: 900 });
+  });
+  it('totals the whole selected day despite OFF-only pagination, including machines without events that day', async () => {
+    const save = fields => MachineOpsDetectionIncident.create({ ...event(fields), userId: admin.user_id, ...fields });
+    await save({ eventId: 'prior-on', machineState: 'ON', timeOfIncident: '2026-11-12T23:00:00Z' });
+    await save({ eventId: 'off-15', machineState: 'OFF', timeOfIncident: '2026-11-13T00:15:00Z' });
+    await save({ eventId: 'on-30', machineState: 'ON', timeOfIncident: '2026-11-13T00:30:00Z' });
+    await save({ eventId: 'other-idle', machineId: 'other', machineState: 'OFF', timeOfIncident: '2026-11-12T23:00:00Z' });
+    await save({ eventId: 'other-tenant', userId: 'another-tenant', machineState: 'ON', timeOfIncident: '2026-11-12T23:00:00Z' });
+    const c = ctx({ query: { startDate: '2026-11-13', endDate: '2026-11-13', machineState: 'OFF', limit: '1', skip: '0' } });
+    // Make the test's day boundaries explicit, independent of account defaults.
+    c.req.verified.userData.timezone = 'UTC';
+    await service.getMachineOpsDetectionLogs(c.req, c.res, c.next);
+    expect(c.next).not.toHaveBeenCalled();
+    expect(payload(c.res).data.machineTimeTotals).toEqual({ activeSeconds: 85500, idleSeconds: 87300, machineCount: 2 });
+    expect(payload(c.res).data.data).toHaveLength(1);
+    const restricted = ctx({ authorizedChannel: { channels: [] }, query: c.req.query });
+    restricted.req.verified.userData.timezone = 'UTC';
+    await service.getMachineOpsDetectionLogs(restricted.req, restricted.res, restricted.next);
+    expect(restricted.next).not.toHaveBeenCalled();
+    expect(payload(restricted.res).data.machineTimeTotals).toEqual({ activeSeconds: 0, idleSeconds: 0, machineCount: 0 });
+  });
+  it('shows the preceding ON duration on an OFF-only page across date boundaries', async () => {
+    await create({ eventId: 'on-before-range', machineState: 'ON', timeOfIncident: '2026-11-12T23:55:00.000Z' });
+    await create({ eventId: 'off-in-range', timeOfIncident: '2026-11-13T00:10:00.000Z' });
+    // A more recent ON for another machine/tenant/camera must not affect this run.
+    for (const fields of [
+      { machineId: 'other-machine' }, { userId: 'other-tenant' },
+      { channelId: '0123456789abcdef01234567' },
+    ]) {
+      await MachineOpsDetectionIncident.create({ ...event({ eventId: `other-${Object.keys(fields)[0]}`, machineState: 'ON', timeOfIncident: '2026-11-13T00:05:00.000Z' }), userId: admin.user_id, ...fields });
+    }
+    const c = ctx({ query: { startDate: '2026-11-13', endDate: '2026-11-13', machineState: 'OFF', limit: '1', skip: '0' } });
+    await service.getMachineOpsDetectionLogs(c.req, c.res, c.next);
+    expect(c.next).not.toHaveBeenCalled();
+    expect(payload(c.res).data.data[0]).toMatchObject({
+      machineState: 'OFF', onDurationSeconds: 900, lastOnAt: new Date('2026-11-12T23:55:00.000Z'),
+    });
+  });
+  it('does not reuse an ON across consecutive OFF events, and leaves ON events unchanged', async () => {
+    await create({ eventId: 'on', machineState: 'ON', timeOfIncident: '2026-11-13T08:00:00.000Z' });
+    await create({ eventId: 'off', timeOfIncident: '2026-11-13T08:15:00.000Z' });
+    await create({ eventId: 'off-again', timeOfIncident: '2026-11-13T08:20:00.000Z' });
+    const c = ctx();
+    await service.getMachineOpsDetectionLogs(c.req, c.res, c.next);
+    expect(c.next).not.toHaveBeenCalled();
+    const rows = payload(c.res).data.data;
+    expect(rows.find(row => row.eventId === 'off')).toMatchObject({ onDurationSeconds: 900 });
+    expect(rows.find(row => row.eventId === 'off-again')).toMatchObject({ onDurationSeconds: null, lastOnAt: null });
+    expect(rows.find(row => row.eventId === 'on')).not.toHaveProperty('onDurationSeconds');
+  });
   it('accepts the DS event with empty images, deduplicates retries, and joins camera and NVR names', async () => {
     await create();
     await create();
