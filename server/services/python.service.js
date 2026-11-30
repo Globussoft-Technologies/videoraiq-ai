@@ -223,18 +223,31 @@ const appendIndustrialDetectors = (
         const configs = Array.isArray(zone_configs) ? zone_configs : [];
         const stockZones = Array.isArray(zones) ? zones : [];
         const settingMode = normalizeStockSettingMode(stockSettings.settingMode);
-        const isSteelStack = settingMode === STEEL_STACK_STOCK_SETTING_MODE;
+        if (settingMode === STEEL_STACK_STOCK_SETTING_MODE) {
+          if (stockZones.length) {
+            detectors.push({
+              name,
+              settingMode,
+              zones: stockZones,
+              zone_configs: stockZones.map((_, index) => {
+                const config = plainZoneConfig(configs[index]);
+                return { name: config?.name, stack_limit: config?.stack_limit };
+              }),
+              trigger_notification: stockSettings.trigger_notification ?? true,
+            });
+          }
+          continue;
+        }
         stockZones.forEach((zone, index) => {
-          const config = configs[index];
-          const plainConfig = plainZoneConfig(config);
+          const plainConfig = plainZoneConfig(configs[index]);
           const activityMode = plainConfig?.activity_mode ?? plainConfig?.mode
             ?? stockSettings.activity_mode ?? stockSettings.mode;
           detectors.push({
             name,
             ...(STOCK_SETTING_MODES.includes(settingMode) || settingMode === null ? { settingMode } : {}),
-            ...(!isSteelStack ? { activity_mode: ["loading", "unloading", "all"].includes(activityMode) ? activityMode : "all" } : {}),
+            activity_mode: ["loading", "unloading", "all"].includes(activityMode) ? activityMode : "all",
             zones: [zone],
-            zone_configs: [{ name: plainConfig?.name, ...(isSteelStack ? { stack_limit: plainConfig?.stack_limit } : {}) }],
+            zone_configs: [{ name: plainConfig?.name }],
             trigger_notification: stockSettings.trigger_notification ?? true,
           });
         });

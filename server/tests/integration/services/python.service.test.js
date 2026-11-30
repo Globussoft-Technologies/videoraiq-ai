@@ -368,13 +368,17 @@ describe("PythonService.startNewDetection", () => {
     });
   });
 
-  it.each(["steelStackOverloadSettings", "steelStackSettings"])("sends Steel Stack zone limits for %s", async (settingMode) => {
+  it.each([
+    ["startNewDetection", "steelStackOverloadSettings"],
+    ["updateNewDetection", "steelStackOverloadSettings"],
+    ["startNewDetection", "steelStackSettings"],
+  ])("%s sends all Steel Stack zones in one detector for %s", async (method, settingMode) => {
     axios.post.mockResolvedValueOnce({ data: { ok: true } });
     const zones = [
       [[0, 0], [10, 0], [10, 10]],
       [[20, 20], [30, 20], [30, 30]],
     ];
-    await PythonService.startNewDetection({
+    await PythonService[method]({
       camera_id: "stock-camera",
       nvr_id: "stock-nvr",
       admin_id: "stock-admin",
@@ -388,10 +392,13 @@ describe("PythonService.startNewDetection", () => {
       confidence_thresholds: { settingMode, trigger_notification: false },
     });
 
-    expect(axios.post.mock.calls[0][1].detectors).toEqual([
-      { name: "loadingUnloadingStockCountingSettings", settingMode: "steelStackOverloadSettings", zones: [zones[0]], zone_configs: [{ name: "North yard", stack_limit: 7 }], trigger_notification: false },
-      { name: "loadingUnloadingStockCountingSettings", settingMode: "steelStackOverloadSettings", zones: [zones[1]], zone_configs: [{ name: "South yard", stack_limit: 0 }], trigger_notification: false },
-    ]);
+    expect(axios.post.mock.calls[0][1].detectors).toEqual([{
+      name: "loadingUnloadingStockCountingSettings",
+      settingMode: "steelStackOverloadSettings",
+      zones,
+      zone_configs: [{ name: "North yard", stack_limit: 7 }, { name: "South yard", stack_limit: 0 }],
+      trigger_notification: false,
+    }]);
   });
 
   it("builds the exact desk-solar-shoulder payload DS expects", async () => {
