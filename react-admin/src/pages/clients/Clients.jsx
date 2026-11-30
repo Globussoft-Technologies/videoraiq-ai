@@ -14,7 +14,7 @@ const DEFAULT_PAGE_SIZE = 10
 const STATUS_OPTIONS = [
   { value: '', label: 'All statuses' },
   { value: 'active', label: 'Active' },
-  { value: 'inactive', label: 'Inactive' },
+  { value: 'pending', label: 'Pending' },
   { value: 'expired', label: 'Expired' },
   { value: 'unknown', label: 'Unknown' },
 ]
@@ -207,6 +207,7 @@ const ClientList = ({ initialSearch, statusFilter, planFilter, onFilterChange })
 const Clients = () => {
   const [params, setParams] = useSearchParams()
   const search = params.get('search') || ''
+  const status = (params.get('status') || '').trim().toLowerCase()
 
   const changeFilter = (name, value) => {
     const next = new URLSearchParams(params)
@@ -219,7 +220,7 @@ const Clients = () => {
     <ClientList
       key={search}
       initialSearch={search}
-      statusFilter={params.get('status') || ''}
+      statusFilter={status}
       planFilter={params.get('plan') || ''}
       onFilterChange={changeFilter}
     />

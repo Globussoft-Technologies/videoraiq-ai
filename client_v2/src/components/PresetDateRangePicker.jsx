@@ -47,6 +47,7 @@ const PresetDateRangePicker = ({ startDate, endDate, minDate, maxDate, onRangeCh
   const [open, setOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
   const [sel, setSel] = useState({ start: null, end: null });
+  const [appliedPreset, setAppliedPreset] = useState(null);
   const [hovered, setHovered] = useState(null);
   const [viewMonth, setViewMonth] = useState(() => moment(startDate || undefined).startOf('month').subtract(1, 'month'));
   const [pos, setPos] = useState(null);
@@ -63,6 +64,9 @@ const PresetDateRangePicker = ({ startDate, endDate, minDate, maxDate, onRangeCh
     const start = startDate ? moment(startDate).startOf('day') : null;
     const end = endDate ? moment(endDate).startOf('day') : null;
     setSel({ start, end });
+    setAppliedPreset((preset) => (
+      start && end && sameRange(preset?.range, start, end) ? preset : null
+    ));
     setHovered(null);
     setViewMonth((start || moment()).clone().startOf('month').subtract(start && end && start.isSame(end, 'month') ? 1 : 0, 'month'));
   }, [startDate, endDate]);
@@ -74,11 +78,14 @@ const PresetDateRangePicker = ({ startDate, endDate, minDate, maxDate, onRangeCh
   // current range exactly matches one of the presets -- with no range picked
   // yet, open straight into the custom two-month calendar.
   const wasOpen = useRef(false);
+  const appliedStart = startDate ? moment(startDate) : null;
+  const appliedEnd = endDate ? moment(endDate) : null;
+  const appliedKey = appliedStart && appliedEnd && sameRange(appliedPreset?.range, appliedStart, appliedEnd)
+    ? appliedPreset.key
+    : getPresetKey(appliedStart, appliedEnd, min, max);
   if (open && !wasOpen.current) {
     wasOpen.current = true;
-    const s = startDate ? moment(startDate).startOf('day') : null;
-    const e = endDate ? moment(endDate).startOf('day') : null;
-    const nextCustom = s && e ? getPresetKey(s, e, min, max) === 'custom' : true;
+    const nextCustom = appliedKey === 'custom';
     if (nextCustom !== customOpen) setCustomOpen(nextCustom);
   } else if (!open && wasOpen.current) {
     wasOpen.current = false;
@@ -138,7 +145,7 @@ const PresetDateRangePicker = ({ startDate, endDate, minDate, maxDate, onRangeCh
       ? `${moment(startDate).format('DD MMMM YYYY')} - ${moment(endDate).format('DD MMMM YYYY')}`
       : 'Select Date';
 
-  const activePreset = customOpen ? 'custom' : getPresetKey(sel.start, sel.end, min, max);
+  const activePreset = customOpen ? 'custom' : appliedKey;
   const previewing = sel.start && !sel.end && hovered;
   const lo = previewing ? moment.min(sel.start, hovered) : sel.start;
   const hi = previewing ? moment.max(sel.start, hovered) : sel.end;
@@ -156,6 +163,7 @@ const PresetDateRangePicker = ({ startDate, endDate, minDate, maxDate, onRangeCh
       return;
     }
     const [start, end] = clampRange(preset.range(), min, max);
+    setAppliedPreset({ key: preset.key, range: [start, end] });
     setSel({ start, end });
     setHovered(null);
     onRangeChange?.({ start: start.toDate(), end: end.toDate() });
@@ -175,11 +183,14 @@ const PresetDateRangePicker = ({ startDate, endDate, minDate, maxDate, onRangeCh
 
   const apply = () => {
     if (!sel.start) return;
-    onRangeChange?.({ start: sel.start.toDate(), end: (sel.end || sel.start).toDate() });
+    const end = sel.end || sel.start;
+    setAppliedPreset({ key: 'custom', range: [sel.start, end] });
+    onRangeChange?.({ start: sel.start.toDate(), end: end.toDate() });
     setOpen(false);
   };
 
   const clear = () => {
+    setAppliedPreset(null);
     setSel({ start: null, end: null });
     onRangeChange?.({ start: null, end: null });
     setOpen(false);

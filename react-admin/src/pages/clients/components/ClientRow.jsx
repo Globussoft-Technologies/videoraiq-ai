@@ -1,9 +1,9 @@
 import { useNavigate } from 'react-router-dom'
 
-// Status values come straight from the API: active / inactive / expired.
+// Status values come straight from the API.
 const STATUS_STYLES = {
   active: { dot: 'bg-green-500', text: 'text-green-600 dark:text-green-400', label: 'Active' },
-  inactive: { dot: 'bg-gray-400', text: 'text-gray-500 dark:text-gray-400', label: 'Inactive' },
+  pending: { dot: 'bg-amber-500', text: 'text-amber-700 dark:text-amber-400', label: 'Pending' },
   expired: { dot: 'bg-red-500', text: 'text-red-600 dark:text-red-400', label: 'Expired' },
   unknown: { dot: 'bg-gray-400', text: 'text-gray-500 dark:text-gray-400', label: 'Unknown' },
 }

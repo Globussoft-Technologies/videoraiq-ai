@@ -157,7 +157,7 @@ class ClientService {
       adminModel.find().select("user_id purchasedCameras subscriptionSnapshot createdAt").lean(),
     ]);
     const adminsByUserId = new Map(admins.map((admin) => [String(admin.user_id), admin]));
-    const statusByCode = { 0: "inactive", 1: "active", 2: "expired" };
+    const statusByCode = { 0: "pending", 1: "active", 2: "expired" };
 
     return users.map((user) => {
       const userId = String(user.user_id);
@@ -213,8 +213,8 @@ class ClientService {
       const search = fleetSearch(req);
       const statusFilter = String(req.query.status || "").trim().toLowerCase();
       const planFilter = String(req.query.plan || "").trim().toLowerCase();
-      const allowedStatuses = new Set(["active", "inactive", "expired", "unknown"]);
-      const effectiveStatusFilter = allowedStatuses.has(statusFilter) ? statusFilter : "";
+      const statuses = ["active", "pending", "expired", "unknown"];
+      const effectiveStatusFilter = statuses.includes(statusFilter) ? statusFilter : "";
 
       // Plan and status are subscription-enriched fields, so filtering and the
       // active-first ordering must happen before pagination. Paginating the DB
@@ -246,7 +246,7 @@ class ClientService {
         return true;
       });
 
-      const statusRank = { active: 0, expired: 1, inactive: 2, unknown: 3 };
+      const statusRank = { active: 0, expired: 1, pending: 2, unknown: 3 };
       const compareValues = (left, right) => {
         if (sortField === "createdAt") {
           return (new Date(left || 0).getTime() - new Date(right || 0).getTime()) * sortOrder;
@@ -293,7 +293,7 @@ class ClientService {
         admins: rows,
         filterOptions: {
           plans: availablePlans,
-          statuses: ["active", "inactive", "expired", "unknown"],
+          statuses,
         },
       }));
     } catch (err) {
