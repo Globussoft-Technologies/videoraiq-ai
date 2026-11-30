@@ -41,6 +41,7 @@ import axios from 'axios';
 import getAccessToken from '../../../utils/getAccessToken';
 import { exportIncidentCenter } from './incidentCenterExport';
 import { doorDurationLabel } from '../../../pages/IncidentLogs/doorIncident';
+import { machineOpsRuntimeText } from '../../../helpers/machineOpsDetection';
 
 const PAGE_SIZE_OPTIONS = [12, 20, 60, 100];
 const STOCK_INCIDENT_TYPE = 'loadingUnloadingStockCountingDetection';
@@ -1479,7 +1480,7 @@ function IncidentListRow({
   const labels = useDetectionLabels();
   const incident = labels.event(item.incidentType || item.displayName, item.incidentName);
   const isDescriptiveIncident = ['sackLoadingUnloadingDetection', 'uniformDetection', 'machineOpsDetection', 'personPostureDetection', 'personSittingOnCan', 'cansStackDetection'].includes(item.incidentType);
-  const incidentDescription = isDescriptiveIncident ? String(item.description || '').trim() : '';
+  const incidentDescription = item.incidentType === 'machineOpsDetection' ? machineOpsRuntimeText(item) : isDescriptiveIncident ? String(item.description || '').trim() : '';
   const camera = item.channelData?.customName || item.channelData?.name || '--';
   const nvr = item.nvrData?.nvrName || (typeof item.location === 'string' ? item.location : '') || '--';
   const severity = String(item.severity || 'low').toLowerCase();

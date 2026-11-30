@@ -1,5 +1,5 @@
 import React from 'react';
-import { MACHINE_OPS_LOG_FIELDS } from '../../helpers/machineOpsDetection?v=machine-ops-logs-2';
+import { MACHINE_OPS_LOG_FIELDS, machineOpsRuntimeText } from '../../helpers/machineOpsDetection?v=machine-ops-logs-2';
 import { Link } from 'react-router-dom';
 import moment from 'moment-timezone';
 import { getConfiguredTimezone } from '@/utils/timezone';
@@ -204,13 +204,18 @@ const MachineOpsVideoPreview = ({ row, onVideoPreview, overlay = false }) => {
   );
 };
 
+function MachineOpsDescription({ row }) {
+  const runtime = machineOpsRuntimeText(row);
+  return runtime ? <span className="whitespace-pre-wrap break-words">{runtime}</span> : null;
+}
+
 export const buildColumns = (config, { onSort, onPreview, onVideoPreview, sortField, sortOrder, recentlyViewedId }) => {
   const sortable = config.sortable !== false;
   const sortHeader = (label, field) => sortableHeader(label, field, onSort, sortable, sortField, sortOrder);
   if (config.showMachineOpsFields) {
     const machineColumns = MACHINE_OPS_LOG_FIELDS.map(({ key, label, sortField: field }) => ({ accessorKey: key, header: key === 'snap' ? label : sortHeader(label, field),
     cell: ({ row }) => key === 'snap' ? <MachineOpsSnapshot row={row.original} onPreview={onPreview} />
-      : <span className="block max-w-sm whitespace-pre-wrap break-words text-xs text-[var(--tx2)]">{key === 'timeOfIncident' ? formatTime(row.original.timeOfIncident) : row.original[key] || '--'}</span>,
+      : <span className="block max-w-sm whitespace-pre-wrap break-words text-xs text-[var(--tx2)]">{key === 'description' ? <MachineOpsDescription row={row.original} /> : key === 'timeOfIncident' ? formatTime(row.original.timeOfIncident) : row.original[key] || '--'}</span>,
     }));
     if (config.showSeverity !== false) machineColumns.push({
       accessorKey: 'severity',
@@ -573,7 +578,7 @@ export const renderIncidentCard = (row, config, { onPreview, onVideoPreview }) =
       {config.showSeverity !== false && <span className="absolute top-2 right-2 z-20 rounded-[5px] px-[7px] py-[3px] text-[10px] font-semibold capitalize text-white shadow-sm" style={{ background: severityBg(row.severity) }}>{severityLabel(row.severity)}</span>}
     </div>
     <div className="space-y-2.5 p-3.5">
-      {MACHINE_OPS_LOG_FIELDS.filter(field => field.key !== 'snap').map(({ key, label }) => {
+      {MACHINE_OPS_LOG_FIELDS.filter(field => field.key !== 'snap' && field.key !== 'description').map(({ key, label }) => {
         const Icon = MACHINE_OPS_CARD_ICONS[key] || Activity;
         const value = key === 'timeOfIncident' ? formatTime(row.timeOfIncident) : row[key] || '--';
         return <IncidentCardRow
@@ -581,9 +586,17 @@ export const renderIncidentCard = (row, config, { onPreview, onVideoPreview }) =
           icon={Icon}
           label={label}
           value={value}
-          valueClassName={key === 'description' ? 'whitespace-pre-wrap break-words' : ''}
         />;
       })}
+      {machineOpsRuntimeText(row) && <div className="border-t border-[var(--bd)] pt-3 text-left">
+        <div className="mb-1.5 flex items-center gap-2 text-[9.5px] font-semibold uppercase tracking-wider text-[var(--tx)]">
+          <FileText className="h-4 w-4 shrink-0 text-[var(--tx2)]" />
+          Description
+        </div>
+        <div className="text-[11.5px] leading-relaxed text-[var(--tx2)]">
+          <MachineOpsDescription row={row} />
+        </div>
+      </div>}
     </div>
   </div>;
   return (

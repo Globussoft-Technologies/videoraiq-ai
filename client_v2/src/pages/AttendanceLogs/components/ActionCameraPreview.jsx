@@ -259,7 +259,7 @@ const ActionCameraPreview = ({ module = '', selectedLog = {}, isOpen = false, on
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 flex-1">
               <DetailItem icon={Zap} label="Camera Type" value={cameraType} />
-              <DetailItem icon={Camera} label="Camera" value={cameraName} />
+              <DetailItem icon={Camera} label={isAttendance ? 'Checkin Cam' : 'Camera'} value={cameraName} />
               {isAttendance && (
                 <DetailItem icon={Camera} label="Checkout Cam" value={selectedLog?.checkoutCam} />
               )}

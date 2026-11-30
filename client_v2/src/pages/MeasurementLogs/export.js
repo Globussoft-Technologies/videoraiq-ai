@@ -20,7 +20,7 @@ const generatedAt = () => moment().format('DD/MM/YYYY hh:mm A');
 // the CSV / XLSX exports reuse the same list for consistency.
 const HEADERS = [
   'S.No', 'Order', 'Order Item', 'Ref', 'SKU', 'Model',
-  'Printed LxWxH (in)', 'Measured LxWxH (in)', 'Measured raw (DS)', 'Unit',
+  'Printed LxWxH (in)', 'Measured LxWxH (in)',
   'Dev L (in)', 'Dev W (in)', 'Dev H (in)',
   'Confidence', 'Match %', 'Status', 'When', 'Result', 'Snapshot', 'Measurement Image',
 ];
@@ -68,7 +68,7 @@ const toRow = (r, i, { asAscii = false, snap = 'text' } = {}) => {
   const cells = [
     r.exportSerial ?? '',
     r.orderId, r.orderItem, r.refNo, r.sku, r.model,
-    r.declared, r.measured, r.measuredRaw || '—', r.measuredUnit || '—',
+    r.declared, r.measured,
     r.devL, r.devB, r.devH,
     r.confidence != null ? Number(r.confidence).toFixed(2) : '—',
     matchPct(r), r.recordStatus || '—', formatWhen12(r),
@@ -257,12 +257,11 @@ const exportPDF = async (rows) => {
     alternateRowStyles: { fillColor: [245, 247, 250] },
     columnStyles: {
       0: { cellWidth: 10, halign: 'center' },  // S.No
-      9: { halign: 'center' },                 // Unit
-      10: { halign: 'center' },                // Dev L
-      11: { halign: 'center' },                // Dev W
-      12: { halign: 'center' },                // Dev H
-      13: { halign: 'center' },                // Confidence
-      14: { halign: 'center' },                // Match %
+      8: { halign: 'center' },                 // Dev L
+      9: { halign: 'center' },                 // Dev W
+      10: { halign: 'center' },                // Dev H
+      11: { halign: 'center' },                // Confidence
+      12: { halign: 'center' },                // Match %
       [snapCol]: { cellWidth: 16, halign: 'center', textColor: [37, 99, 235] }, // Snapshot
       [measImgCol]: { cellWidth: 16, halign: 'center', textColor: [37, 99, 235] }, // Measurement Image
     },

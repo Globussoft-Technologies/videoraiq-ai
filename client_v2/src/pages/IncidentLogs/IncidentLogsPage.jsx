@@ -31,6 +31,7 @@ import { handleStockCountingExport } from './stockCountingExport';
 import { boxSplitLabel, stockMovementColumns } from './stockMovement';
 import { packingExportValues, packingZones } from './boxPacking';
 import { formatPackingTotalTime } from '@/pages/BoxPackingLogs/boxPackingData';
+import { formatMachineTotalTime } from '@/helpers/machineOpsDetection';
 import IncidentFilterPopover from './components/IncidentFilterPopover';
 import {
   getNVRs,
@@ -186,6 +187,7 @@ const IncidentLogsPage = ({ config }) => {
   const [severityTotals, setSeverityTotals] = useState({ high: 0, moderate: 0, low: 0 });
   const [postureTotals, setPostureTotals] = useState({ sitting: 0, standing: 0 });
   const [machineStateTotals, setMachineStateTotals] = useState({ on: 0, off: 0 });
+  const [machineTimeTotals, setMachineTimeTotals] = useState(null);
   const [machineTotalCount, setMachineTotalCount] = useState(0);
   const [packingStatusTotals, setPackingStatusTotals] = useState({ all: 0, completed: 0, review: 0 });
   const [vehicleNumberList, setVehicleNumberList] = useState([]);
@@ -449,6 +451,7 @@ const IncidentLogsPage = ({ config }) => {
       if (config.showMachineOpsFields) {
         setMachineTotalCount(data?.machineTotalCount ?? data?.totalCount ?? 0);
         setMachineStateTotals(data?.machineStateCounts || { on: 0, off: 0 });
+        setMachineTimeTotals(data?.machineTimeTotals || null);
       }
       if (config.showBoxPackingStatusFilter) {
         if (data?.boxStatusCounts) setPackingStatusTotals(data.boxStatusCounts);
@@ -750,6 +753,8 @@ const IncidentLogsPage = ({ config }) => {
         { label: 'Total Machine Logs', value: total, color: 'var(--blue)' },
         { label: 'Machine ON', value: onCount, color: 'var(--ok)' },
         { label: 'Machine OFF', value: offCount, color: 'var(--warn)' },
+        { label: 'Total Active Time', value: formatMachineTotalTime(machineTimeTotals?.machineCount ? machineTimeTotals.activeSeconds : null), color: 'var(--ok)', title: 'Total ON time across selected cameras and dates, up to now. Includes ongoing runs. Unknown history is excluded; event filters do not change this total.' },
+        { label: 'Total Idle Time', value: formatMachineTotalTime(machineTimeTotals?.machineCount ? machineTimeTotals.idleSeconds : null), color: 'var(--warn)', title: 'Total OFF time across selected cameras and dates, up to now. Includes ongoing idle periods. Unknown history is excluded; event filters do not change this total.' },
       ];
     }
     if (config.showPostureFilter) {
@@ -783,7 +788,7 @@ const IncidentLogsPage = ({ config }) => {
       { label: config.showLightingFields || config.showHygieneFields || config.showDoorFields ? 'Medium' : 'Moderate', value: severityTotals.moderate || 0, color: 'var(--warn)' },
       { label: 'Low', value: severityTotals.low || 0, color: 'var(--ok)' },
     ];
-  }, [config.showStats, config.showPostureFilter, config.showMachineOpsFields, config.showStockCountingFields, config.showSackFields, config.showLightingFields, config.showHygieneFields, config.showDoorFields, config.statsLabel, severityTotals, postureTotals, machineStateTotals, machineTotalCount, stockSummary, totalCount]);
+  }, [config.showStats, config.showPostureFilter, config.showMachineOpsFields, config.showStockCountingFields, config.showSackFields, config.showLightingFields, config.showHygieneFields, config.showDoorFields, config.statsLabel, severityTotals, postureTotals, machineStateTotals, machineTimeTotals, machineTotalCount, stockSummary, totalCount]);
 
   const exportParams = useMemo(
     () => ({

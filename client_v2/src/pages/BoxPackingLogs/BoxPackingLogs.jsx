@@ -488,7 +488,7 @@ function RecentPackingActivity({ rows, onOpen, onOpenAlerts }) {
   const recent = [...rows].sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 1);
   const latest = recent[0];
   const latestImage = latest?.Image || latest?.image || latest?.imageUrl || latest?.incidentImageUrl;
-  return <Panel pad={false} className="flex min-h-[300px] flex-col" style={{ padding: 0, overflow: 'hidden', background: 'linear-gradient(135deg, rgba(236,253,245,.96), rgba(224,242,254,.88) 58%, var(--bg2))', border: '1px solid rgba(16,185,129,.34)', boxShadow: 'inset 3px 0 0 #10b981, 0 8px 20px rgba(5,150,105,.10)' }}>
+  return <Panel pad={false} className="flex min-h-[300px] flex-col" style={{ padding: 0, overflow: 'hidden', background: 'var(--bg2))', border: '1px solid rgba(16,185,129,.34)', boxShadow: 'inset 3px 0 0 #10b981, 0 8px 20px rgba(5,150,105,.10)' }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 18px', borderBottom: '1px solid var(--bd)', flexWrap: 'wrap' }}>
       <span style={{ display: 'grid', placeItems: 'center', width: 30, height: 30, flexShrink: 0, borderRadius: 9, background: 'rgba(16,185,129,.16)', color: '#059669' }}><PackageCheck size={16} /></span>
       <span style={{ fontFamily: 'var(--disp)', fontWeight: 700, fontSize: 15 }}>Latest packing activity</span>

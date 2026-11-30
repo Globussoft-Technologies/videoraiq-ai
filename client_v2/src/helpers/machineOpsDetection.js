@@ -1,5 +1,37 @@
+import { utcToConfiguredTimezone } from '../utils/timezone.js';
+
 export const MACHINE_OPS_SETTING_TYPE = 'machineOpsDetectionSettings';
 export const ROLLER_MACHINE_TYPE = 'roller';
+export function formatMachineTotalTime(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '--';
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor(total % 3600 / 60);
+  if (hours) return `${hours} ${hours === 1 ? 'hr' : 'hrs'} ${minutes} mins`;
+  if (minutes) return `${minutes} ${minutes === 1 ? 'min' : 'mins'}`;
+  return `${total} ${total === 1 ? 'sec' : 'secs'}`;
+}
+export function machineOpsRuntimeText(row) {
+  if (row.machineState !== 'OFF') return '';
+  if (!Number.isFinite(row.onDurationSeconds) || row.onDurationSeconds <= 0) return '';
+  const seconds = Math.floor(row.onDurationSeconds);
+  const parts = [];
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor(seconds % 86400 / 3600);
+  const minutes = Math.floor(seconds % 3600 / 60);
+  const remainder = seconds % 60;
+  if (days) parts.push(`${days} ${days === 1 ? 'day' : 'days'}`);
+  if (hours) parts.push(hours === 1 ? 'one hour' : `${hours} hours`);
+  if (minutes) parts.push(`${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`);
+  if (remainder) parts.push(`${remainder} ${remainder === 1 ? 'second' : 'seconds'}`);
+  const start = utcToConfiguredTimezone(row.lastOnAt);
+  const end = utcToConfiguredTimezone(row.timeOfIncident);
+  if (!start || !end || !end.isAfter(start)) return '';
+  const interval = start.format('DD/MM/YYYY') === end.format('DD/MM/YYYY')
+    ? `from ${start.format('hh:mm A')} to ${end.format('hh:mm A')} on ${end.format('DD/MM/YYYY')}`
+    : `from ${start.format('hh:mm A [on] DD/MM/YYYY')} to ${end.format('hh:mm A [on] DD/MM/YYYY')}`;
+  return `The machine was operational for ${parts.join(' ') || 'less than 1 second'}, ${interval}, after which it was switched OFF.`;
+}
 export const machineOpsId = name => String(name || '').trim().toLowerCase().replace(/\s+/g, '-');
 export const MACHINE_OPS_LOG_FIELDS = Object.freeze([
   { key: 'snap', label: 'Snapshot' },
