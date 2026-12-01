@@ -15,6 +15,7 @@ import { fileURLToPath } from "url";
 import fs from "fs";
 import bodyParser from "body-parser";
 import config from "config";
+// import dotenv from "dotenv"; // Local visualizer trial only.
 
 import sanitizeInput from "./middlewares/xssSanitizer.js";
 import globalErrorHandler from "./middlewares/errorMiddleware.js";
@@ -72,10 +73,20 @@ if (isOnPrem) {
   }
 }
 
+// dotenv.config({ quiet: true }); // Local visualizer trial only.
 const app = express();
+// Optional local debugger: dashboard HTML is supplied by the npm package.
+// Dynamic import keeps this unsaved local dependency out of normal deployments.
+// Disabled for live deployments; uncomment only for local debugging.
+// const localVisualizer = process.env.API_FLOW_VISUALIZER === "true"
+//   ? await (await import("./.local-visualizer/integration.mjs")).installLocalVisualizer(app)
+//   : null;
 // The station/streaming deployment binds this backend to 5055 via PORT,
 // while existing deployments keep their configured default (currently 5000).
 const PORT = Number(process.env.PORT || config.get("port"));
+// console.log(localVisualizer
+//   ? `[API visualizer] Enabled: http://localhost:${PORT}/__visualizer (local access only)`
+//   : '[API visualizer] Disabled (set API_FLOW_VISUALIZER=true locally to enable)');
 
 // ------------------------
 // 🔧 MIDDLEWARE SETUP
@@ -188,6 +199,7 @@ app.use("/api-doc", swaggerV1Router);
 // 🧯 GLOBAL ERROR HANDLER
 // ------------------------
 
+// if (localVisualizer) app.use(localVisualizer.errorHandler);
 app.use(globalErrorHandler);
 
 // ------------------------

@@ -79,3 +79,14 @@ docker-compose.measurement-minio.pre-change.backup.yml
 # Firebase Admin service-account key (push notifications) — a secret, never commit
 *firebase*service-account*.json
 *firebase-adminsdk*.json
+
+# Reversible local development fixtures and their removal manifests
+.demo-seeds/
+public/demo/hygiene/
+public/demo/lighting/
+
+# Local API flow visualizer trial (not part of deployment)
+/.env.onprem.local
+/.local-visualizer/
+/.local-visualizer-server.mjs
+

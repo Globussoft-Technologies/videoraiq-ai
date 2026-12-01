@@ -1,5 +1,6 @@
 import whatsappRoutes from '../../core/v2/whatsapp/whatsapp.routes.js';
 import express from "express";
+import onpremSuperadminRoutes from '../../core/v2/onpremSuperadmin/onpremSuperadmin.routes.js';
 import verifyToken from "../../middlewares/verifyToken.js";
 import v2ErrorContract from "../../middlewares/v2ErrorContract.js";
 import apiKeyRoutes from '../../core/v2/apiKeys/apiKey.routes.js';
@@ -75,6 +76,7 @@ import authenticateAgentData from "../../core/v2/agentData/producerAuth.js";
 
 const router = express.Router();
 router.use(v2ErrorContract);
+router.use('/onprem-superadmin', onpremSuperadminRoutes);
 
 // Health-check — confirms v2 prefix is alive
 router.get("/health", allowCrossOriginResource, (_req, res) => {

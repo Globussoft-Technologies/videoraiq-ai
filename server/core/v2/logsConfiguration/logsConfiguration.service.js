@@ -232,18 +232,24 @@ class LogsConfigurationService {
       config.logs = { ...config.logs, ...logs };
       await config.save();
 
+      // Embedded on-prem Super Admin only: preferences cannot restore a revoked
+      // page. Preserve the existing cloud response/event contract unchanged.
+      const effectiveLogs = process.env.NODE_ENV === 'onprem'
+        ? await this.resolveLogsForAdmin({ adminId: data.adminId, userId: data.user_id })
+        : config.logs;
+
       // Emit socket event for real-time update
       await sendPayloadToUser(
         data.adminId.toString(),
         `logsConfiguration_${data.adminId}`,
         {
-          logs: config.logs,
+          logs: effectiveLogs,
           timestamp: new Date().toISOString(),
         }
       ).catch((err) => logger.error("Socket emit error:", err));
 
       return res.status(200).json(
-        Response.userSuccessResp("Logs configuration updated", config.logs)
+        Response.userSuccessResp("Logs configuration updated", effectiveLogs)
       );
     } catch (error) {
       logger.error("Error updating logs configuration:", error);

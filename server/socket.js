@@ -18,6 +18,7 @@ import { validateStationToken } from "./core/v2/measurements/stationToken.middle
 // effects, so importing it here changes nothing when the feature is off; the
 // reaper it guards is imported per-disconnect, not at module scope.
 import { isXrayEnabled } from "./core/v2/xray/xray.config.js";
+import { onpremEnabled } from './core/v2/onpremSuperadmin/auth.js';
 
 // Compute an admin's camera-limit snapshot
 // { purchasedCameras, added, remaining, licensed }.
@@ -58,6 +59,7 @@ export const getDetectionLicenseSnapshot = async ({ adminId, userId }) => {
   const state = await getLicenseState({ adminId, userId });
   if (!state.resolved) return null;
   return {
+    ...(process.env.NODE_ENV === 'onprem' ? { onpremSuperadminEnabled: onpremEnabled() } : {}),
     adminId: state.adminId,
     userId: state.userId,
     purchasedCameras: state.purchasedCameras,

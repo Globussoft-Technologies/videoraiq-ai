@@ -7,14 +7,15 @@ import logger from "../../../utils/logger.js";
 import pythonService from "../../../services/python.service.js";
 import { redis } from "../../../utils/database.js";
 import config from "config";
+import { onpremEnabled } from '../onpremSuperadmin/auth.js';
 
 /**
- * Licensing is a CLOUD-ONLY concern.
+ * Licensing is controlled by the deployment's explicit LICENSING_ENABLED flag.
  *
- * On-premise installs have no superadmin to license anything — the customer
- * owns the box — so every rule here is switched off and the product behaves
- * exactly as it did before this feature: no camera cap, no per-detection cap,
- * every detection visible. The frontend mirrors this with VITE_LOCAL_SETUP.
+ * Legacy unrestricted installs set it to false: no camera cap, no per-detection
+ * cap, every detection visible. On-prem installs using the embedded Super Admin
+ * set it to true so its grants and limits take effect. The frontend mirrors
+ * this with VITE_LICENSING_ENABLED, independently of VITE_LOCAL_SETUP.
  *
  * Driven by its own config flag, never by APP_ENV. APP_ENV is overloaded — a
  * dozen call sites branch on it for stream URLs, channel ids, auth and plan
@@ -37,6 +38,11 @@ import config from "config";
 const LICENSING_ENABLED = Boolean(config.get("LICENSING_ENABLED"));
 
 export const isLicensingEnforced = () => LICENSING_ENABLED;
+
+// The embedded on-prem console owns detection grants even when the legacy
+// camera-quota switch is off. Cloud and installs without the console retain
+// their existing policy.
+const detectionGrantsEnforced = () => isLicensingEnforced() || onpremEnabled();
 
 /**
  * Admin licensing & detection restrictions — the single source of truth for
@@ -495,9 +501,8 @@ export const getCameraAssignments = async (adminId) => {
  * cannot be resolved or nothing is licensed — callers treat that as "hide all".
  */
 export const getAllowedDetectionTypes = async ({ adminId, userId, channelUserId } = {}) => {
-  // On-prem: everything is allowed, which turns every downstream filter into a
-  // no-op without each one needing its own check.
-  if (!isLicensingEnforced()) return new Set(Object.keys(DETECTION_TYPES));
+  // Explicit unrestricted mode makes downstream visibility filters a no-op.
+  if (!detectionGrantsEnforced()) return new Set(Object.keys(DETECTION_TYPES));
 
   try {
     const admin = await resolveTenant({ adminId, userId, channelUserId });
@@ -609,7 +614,14 @@ export const assertCanEnableDetection = async ({
   settingType,
   state, // optional pre-fetched getLicenseState result, for batch callers
 }) => {
-  if (!isLicensingEnforced()) return { ok: true };
+  if (!isLicensingEnforced()) {
+    return assertDetectionLicensed({
+      adminId: adminId || state?.adminId,
+      userId: userId || state?.userId,
+      channelUserId,
+      settingType,
+    });
+  }
 
   const license = state || (await getLicenseState({ adminId, userId, channelUserId }));
   const targetId = String(channelId || "");
@@ -721,7 +733,7 @@ export const assertDetectionLicensed = async ({
   channelUserId,
   settingType,
 }) => {
-  if (!isLicensingEnforced()) return { ok: true };
+  if (!detectionGrantsEnforced()) return { ok: true };
 
   const allowed = await getAllowedDetectionTypes({ adminId, userId, channelUserId });
   if (allowed.has(settingType)) return { ok: true };

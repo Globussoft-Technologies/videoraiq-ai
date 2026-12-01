@@ -2,6 +2,7 @@ import Response from "../../../utils/response.js";
 import logger from "../../../utils/logger.js";
 import { DETECTION_TYPES } from "../../../constants/detectionTypes.js";
 import { getLicenseState } from "./detectionLicense.service.js";
+import { onpremEnabled } from '../onpremSuperadmin/auth.js';
 
 /**
  * Read-only licensing snapshot for the calling client, used by the admin UI to
@@ -48,6 +49,7 @@ class ClientLicenseService {
 
       return res.send(
         Response.SuccessResp("License fetched", {
+          ...(process.env.NODE_ENV === 'onprem' ? { onpremSuperadminEnabled: onpremEnabled() } : {}),
           purchasedCameras: state.purchasedCameras,
           camerasInUse: state.licenseCameras.length,
           remaining: Math.max(state.purchasedCameras - state.licenseCameras.length, 0),
