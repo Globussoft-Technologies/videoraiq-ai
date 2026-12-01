@@ -34,6 +34,7 @@ import {
 import { DEFAULT_LOG_PAGE_SIZE } from '@/pages/AttendanceLogs/components/ReusableTablePage';
 import DeskAbsenceImageLogs, { mapDeskAbsenceImage } from './DeskAbsenceImageLogs';
 import { buildChart } from './deskAbsenceChart';
+import './deskAbsenceChart.css';
 import {
   getDeskAbsenceLogs,
   getZoneNames,
@@ -703,7 +704,7 @@ const DeskAbsenceLogs = () => {
                   {charts.map((chart, idx) => (
                     <div
                       key={`${chart.id || idx}-${activeView.granularity}`}
-                      className="bg-[var(--bg2)] rounded-[12px] border border-[var(--bd)] p-4 shadow-sm"
+                      className="desk-absence-chart bg-[var(--bg2)] rounded-[12px] border border-[var(--bd)] p-4 shadow-sm"
                     >
                       {/* NVR + Camera header */}
                       <div className="flex flex-wrap items-center gap-3 mb-3">

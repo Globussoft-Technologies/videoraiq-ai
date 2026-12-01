@@ -1,0 +1,18 @@
+@media (max-width: 639px) {
+  .desk-absence-chart .apexcharts-tooltip {
+    left: auto !important;
+    right: 0 !important;
+    max-width: calc(100vw - 72px);
+    white-space: normal;
+  }
+
+  .desk-absence-chart .apexcharts-tooltip-text-y-value {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .desk-absence-chart .apexcharts-tooltip-text {
+    min-width: 0;
+    white-space: normal;
+  }
+}

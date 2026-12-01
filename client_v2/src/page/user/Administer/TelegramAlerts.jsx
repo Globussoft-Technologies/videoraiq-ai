@@ -22,7 +22,7 @@ function TelegramConnectSteps({ status, copied, onCopy, onRefresh, refreshing })
         <li>1. Create a Telegram channel.</li>
         <li>
           2. Add our bot as an admin:{' '}
-          <span style={{ fontWeight: 600, color: 'var(--blue)' }}>{BOT_USERNAME}</span>{' '}
+          <span className="break-all sm:break-normal" style={{ fontWeight: 600, color: 'var(--blue)' }}>{BOT_USERNAME}</span>{' '}
           (grant all the permissions).
         </li>
         <li>3. Copy the below code below and paste in your channel and hit enter</li>
@@ -239,7 +239,7 @@ export default function TelegramAlerts({
           ) : status.linked ? (
             <div style={{ background: 'var(--bg2)', border: '1px solid var(--bd)', borderRadius: 10, padding: 18 }}>
               <div style={{ display: 'flex', gap: 24, alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                <div style={{ flex: '1 1 520px', minWidth: 320 }}>
+                <div className="min-w-0 sm:min-w-[320px]" style={{ flex: '1 1 520px' }}>
                   {!showConnectedChannels && (
                     <div style={{
                       marginBottom: 14,

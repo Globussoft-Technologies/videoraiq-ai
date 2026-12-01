@@ -311,7 +311,7 @@ const ShiftSchedule = () => {
     <div className="p-3 sm:p-4 lg:p-[22px] flex flex-col gap-[18px] min-h-full">
       <div className="w-full flex-1 flex flex-col p-3 sm:p-5 bg-[var(--bg1)] border border-[var(--bd)] rounded-[16px] gap-4">
         {/* Month navigation */}
-        <div data-tour="schedule-month" className="flex items-center justify-between gap-3">
+        <div data-tour="schedule-month" className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap">
           <button
             onClick={() => setMonth((m) => shiftMonth(m, -1))}
             className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[var(--bd)] bg-[var(--bg2)] text-[var(--tx2)] hover:text-[var(--tx)] hover:bg-[var(--bg3)] text-sm transition-colors cursor-pointer"
@@ -320,7 +320,7 @@ const ShiftSchedule = () => {
             Previous
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="order-first flex w-full items-center justify-center gap-2 sm:order-none sm:w-auto">
             <CalendarDays className="w-4 h-4 text-[var(--tx3)]" />
             <span className="text-sm sm:text-base font-semibold text-[var(--tx)]">
               {monthLabel(month)}
