@@ -16,7 +16,6 @@ const STATUS_OPTIONS = [
   { value: 'active', label: 'Active' },
   { value: 'pending', label: 'Pending' },
   { value: 'expired', label: 'Expired' },
-  { value: 'unknown', label: 'Unknown' },
 ]
 
 // Map an API admin record → the shape ClientRow expects.
@@ -207,7 +206,8 @@ const ClientList = ({ initialSearch, statusFilter, planFilter, onFilterChange })
 const Clients = () => {
   const [params, setParams] = useSearchParams()
   const search = params.get('search') || ''
-  const status = (params.get('status') || '').trim().toLowerCase()
+  const requestedStatus = (params.get('status') || '').trim().toLowerCase()
+  const status = STATUS_OPTIONS.find(({ value }) => value === requestedStatus)?.value ?? ''
 
   const changeFilter = (name, value) => {
     const next = new URLSearchParams(params)

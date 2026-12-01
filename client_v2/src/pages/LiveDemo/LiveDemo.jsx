@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ConfirmationModal from '@/components/DeleteConfirmation';
+import ImagePreviewModal from '@/pages/ANPRLogs/components/ImagePreviewModal';
+import { formatDemoSeverity } from './formatDemoSeverity.js';
 import {
   Camera,
   Check,
@@ -1062,7 +1064,7 @@ function DetectionConfigPanel({
 // (like the Car Logs image preview) -- the thumbnail itself never changes size,
 // so the surrounding layout stays put. Shared by the Matched Alerts list and
 // the Attendance Log table.
-function ExpandableSnap({ src, alt, size = 'h-10 w-10' }) {
+function ExpandableSnap({ src, alt, size = 'h-10 w-10', onPreview }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -1086,7 +1088,7 @@ function ExpandableSnap({ src, alt, size = 'h-10 w-10' }) {
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={onPreview ?? (() => setOpen(true))}
         className={`block shrink-0 cursor-pointer overflow-hidden rounded-md border border-[var(--bd)] transition-colors hover:border-[var(--blue)] ${size}`}
         aria-label="View snapshot"
         title="Click to enlarge"
@@ -1128,22 +1130,7 @@ function ExpandableSnap({ src, alt, size = 'h-10 w-10' }) {
   );
 }
 
-// Video counterpart to ExpandableSnap: a small muted preview thumbnail that
-// opens a playable video in the same centred modal popup on click. Used by
-// the Recent Demos list so clicking a clip's thumbnail previews the footage
-// without triggering the row's onSelect (loads that demo into the page).
-function ExpandableVideoSnap({ src, alt, label, onSelect, size = 'h-14 w-20' }) {
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open]);
-
+function DemoVideoThumbnail({ src, alt, label, onSelect, size = 'h-14 w-20' }) {
   if (!src) {
     return (
       <span className={`relative grid ${size} shrink-0 place-items-center rounded-md border border-[var(--bd)] bg-[var(--bg2)] text-[var(--tx3)]`}>
@@ -1154,55 +1141,26 @@ function ExpandableVideoSnap({ src, alt, label, onSelect, size = 'h-14 w-20' }) 
   }
 
   return (
-    <>
-      <button
-        type="button"
-        onClick={(event) => { event.stopPropagation(); onSelect?.(); setOpen(true); }}
-        className={`relative block shrink-0 cursor-pointer overflow-hidden rounded-md border border-[var(--bd)] bg-black transition-colors hover:border-[var(--blue)] ${size}`}
-        aria-label={`Play ${label.toLowerCase()} for ${alt}`}
-        title={`Play ${label.toLowerCase()}`}
-      >
-        <video
-          src={src}
-          className="h-full w-full object-cover"
-          preload="metadata"
-          muted
-          playsInline
-          onLoadedMetadata={(event) => {
-            const duration = event.currentTarget.duration;
-            if (Number.isFinite(duration) && duration > 0.5) event.currentTarget.currentTime = 0.5;
-          }}
-        />
-        <span className="absolute inset-x-0 bottom-0 bg-black/70 py-0.5 text-center text-[9px] font-bold uppercase text-white">{label}</span>
-      </button>
-      {open && (
-        <div
-          className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-6 backdrop-blur-sm"
-          onClick={(event) => { event.stopPropagation(); setOpen(false); }}
-        >
-          <div
-            className="relative rounded-2xl border border-[var(--bd)] bg-[var(--bg1solid)] p-3 shadow-2xl"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={(event) => { event.stopPropagation(); setOpen(false); }}
-              className="absolute -right-3 -top-3 z-20 grid h-9 w-9 cursor-pointer place-items-center rounded-full border border-[var(--bd)] bg-[var(--bg1solid)] text-[var(--tx)] shadow-lg transition-colors hover:bg-[var(--bg2)]"
-              aria-label="Close"
-              title="Close"
-            >
-              <X className="h-5 w-5" />
-            </button>
-            <video
-              src={src}
-              controls
-              autoPlay
-              className="h-[80vh] max-h-[900px] w-auto min-w-[320px] max-w-[92vw] rounded-xl bg-black object-contain"
-            />
-          </div>
-        </div>
-      )}
-    </>
+    <button
+      type="button"
+      onClick={onSelect}
+      className={`relative block shrink-0 cursor-pointer overflow-hidden rounded-md border border-[var(--tx3)] bg-black transition-colors hover:border-[var(--blue)] ${size}`}
+      aria-label={`Load ${label.toLowerCase()} video for ${alt}`}
+      title={`Load ${label.toLowerCase()} video`}
+    >
+      <video
+        src={src}
+        className="h-full w-full object-cover"
+        preload="metadata"
+        muted
+        playsInline
+        onLoadedMetadata={(event) => {
+          const duration = event.currentTarget.duration;
+          if (Number.isFinite(duration) && duration > 0.5) event.currentTarget.currentTime = 0.5;
+        }}
+      />
+      <span className="absolute inset-x-0 bottom-0 bg-black/70 py-0.5 text-center text-[9px] font-bold uppercase text-white">{label}</span>
+    </button>
   );
 }
 
@@ -1272,7 +1230,6 @@ function MatchedAlertsPanel({ alerts }) {
 // ones. Face Recognition keeps its own Attendance Log instead.
 const SEVERITY_STYLES = {
   high: 'border-red-400/40 bg-red-500/10 text-red-500',
-  moderate: 'border-amber-400/40 bg-amber-500/10 text-amber-500',
   medium: 'border-amber-400/40 bg-amber-500/10 text-amber-500',
   low: 'border-emerald-400/40 bg-emerald-500/10 text-emerald-500',
 };
@@ -1285,6 +1242,20 @@ function incidentTime(item) {
 function DemoEventLogPanel({ incidents, detectionName, loading, error }) {
   const items = Array.isArray(incidents?.items) ? incidents.items : [];
   const total = incidents?.totalCount ?? items.length;
+  const [previewKey, setPreviewKey] = useState(null);
+  const rows = items.map((item, index) => ({
+    item,
+    snapshot: mediaUrl(item?.Image),
+    key: item?._id || item?.id || `${index}-${item?.Image}`,
+  }));
+  const snapshots = rows.filter(({ snapshot }) => snapshot);
+  const previewIndex = snapshots.findIndex(({ key }) => key === previewKey);
+  const preview = loading || error ? undefined : snapshots[previewIndex];
+
+  const movePreview = (direction) => {
+    const next = snapshots[previewIndex + direction];
+    if (next) setPreviewKey(next.key);
+  };
 
   return (
     <section data-tour="demo-config" className="rounded-2xl border border-[var(--bd)] bg-[var(--bg1solid)] p-4 shadow-sm">
@@ -1312,31 +1283,32 @@ function DemoEventLogPanel({ incidents, detectionName, loading, error }) {
         </div>
       ) : (
         <div className="max-h-[360px] overflow-auto rounded-lg border border-[var(--bd)]">
-          <table className="w-full min-w-[420px] text-left text-xs">
+          <table className="w-full min-w-[480px] text-left text-xs">
             <thead className="sticky top-0 z-10 bg-[var(--bg2)] text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--tx3)]">
               <tr>
                 <th className="px-3 py-2">Snap</th>
                 <th className="px-3 py-2">Event</th>
                 <th className="px-3 py-2">Time</th>
+                <th className="px-3 py-2">Zone Name</th>
                 <th className="px-3 py-2">Severity</th>
               </tr>
             </thead>
             <tbody>
-              {items.map((item, index) => {
-                const severity = String(item?.severity || '').toLowerCase();
+              {rows.map(({ item, snapshot, key }) => {
+                const severity = formatDemoSeverity(item?.severity);
                 return (
-                  <tr key={item?._id || item?.id || index} className="border-t border-[var(--bd)] align-middle">
+                  <tr key={key} className="border-t border-[var(--bd)] align-middle">
                     <td className="px-3 py-2">
-                      <ExpandableSnap src={mediaUrl(item?.Image)} alt={item?.incidentName || 'Event snapshot'} />
+                      <ExpandableSnap src={snapshot} alt={item?.incidentName || 'Event snapshot'} onPreview={() => setPreviewKey(key)} />
                     </td>
                     <td className="px-3 py-2">
                       <div className="font-bold text-[var(--tx)]">{item?.incidentName || detectionName}</div>
-                      {item?.zone && <div className="mt-0.5 text-[11px] text-[var(--tx3)]">{item.zone}</div>}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-[var(--tx2)]">{incidentTime(item)}</td>
+                    <td className="px-3 py-2 text-[var(--tx2)]">{item?.zone || '--'}</td>
                     <td className="px-3 py-2">
                       {severity ? (
-                        <span className={`rounded-md border px-2 py-1 text-[10px] font-bold uppercase tracking-[0.08em] ${SEVERITY_STYLES[severity] || 'border-[var(--bd)] text-[var(--tx3)]'}`}>
+                        <span className={`rounded-md border px-2 py-1 text-[10px] font-bold uppercase tracking-[0.08em] ${SEVERITY_STYLES[severity.toLowerCase()] || 'border-[var(--bd)] text-[var(--tx3)]'}`}>
                           {severity}
                         </span>
                       ) : (
@@ -1350,6 +1322,17 @@ function DemoEventLogPanel({ incidents, detectionName, loading, error }) {
           </table>
         </div>
       )}
+      <ImagePreviewModal
+        previewImage={preview?.snapshot}
+        imageKey={preview?.key}
+        hasPrevious={previewIndex > 0}
+        hasNext={previewIndex >= 0 && previewIndex < snapshots.length - 1}
+        onPrevious={() => movePreview(-1)}
+        onNext={() => movePreview(1)}
+        position={previewIndex + 1}
+        total={snapshots.length}
+        onClose={() => setPreviewKey(null)}
+      />
     </section>
   );
 }
@@ -2318,9 +2301,10 @@ function DemoHistoryPanel({ history, loading, activeRecordId, filters, onFilters
                     isActive ? 'border-[var(--blue)] bg-[var(--bg2)]' : 'border-[var(--bd)] hover:border-[var(--bd2)] hover:bg-[var(--bg2)]'
                   }`}
                 >
-                  <div className="flex shrink-0 gap-1.5">
-                    <ExpandableVideoSnap src={originalSrc} alt={name} label="Original" onSelect={() => onSelect(record, 'original')} />
-                    <ExpandableVideoSnap src={processedSrc} alt={name} label="Processed" onSelect={() => onSelect(record, 'processed')} />
+                  <div className="flex shrink-0 items-stretch gap-2">
+                    <DemoVideoThumbnail src={originalSrc} alt={name} label="Original" onSelect={() => onSelect(record, 'original')} />
+                    <span aria-hidden="true" className="my-1 w-px bg-[var(--bd2)]" />
+                    <DemoVideoThumbnail src={processedSrc} alt={name} label="Processed" onSelect={() => onSelect(record, 'processed')} />
                   </div>
                   <button type="button" onClick={() => onSelect(record)} className="min-w-0 flex-1 cursor-pointer text-left">
                     <span className="block truncate text-xs font-bold text-[var(--tx)]">{name}</span>
@@ -2522,7 +2506,7 @@ export default function LiveDemo({ active = true }) {
   // effect below and by clicking a row in the Recent Demos history list —
   // both cases are "make this record the active demo", they just start from
   // a different source (sessionStorage vs. a list click).
-  const loadDemoRecord = async (recordId, { fallbackRecord = null, fallbackStatus, fallbackVideos } = {}) => {
+  const loadDemoRecord = async (recordId, { fallbackRecord = null, fallbackStatus, fallbackVideos, preferredView } = {}) => {
     const [{ records }, videosData] = await Promise.all([
       getVideoRecords({ id: recordId, limit: 1 }),
       getVideoRecordVideos(recordId),
@@ -2573,6 +2557,10 @@ export default function LiveDemo({ active = true }) {
 
     setVideoRecord(record);
     setRecordVideos(videos);
+    if (preferredView) {
+      setVideoView(preferredView);
+      setOriginalPlaybackFailed(false);
+    }
     setClipStatus(nextStatus);
     const configured = ready || restoredZones.length > 0 || (
       String(latestSaved?.recordId || '') === String(recordId)
@@ -2706,14 +2694,17 @@ export default function LiveDemo({ active = true }) {
   // about to set) the detection name do that themselves.
   const openDemoRecord = async (record, preferredView = 'processed') => {
     const recordId = recordIdOf(record);
-    setVideoView(preferredView);
-    setOriginalPlaybackFailed(false);
-    if (!recordId || recordId === recordIdOf(videoRecord)) return;
+    if (!recordId) return;
+    if (recordId === recordIdOf(videoRecord)) {
+      setVideoView(preferredView);
+      setOriginalPlaybackFailed(false);
+      return;
+    }
     const video = firstVideoOf(record);
     setClipFile({ name: 'Demo clip', size: 0 });
     setUploadedVideoPath(video?.videoUrl || '');
     setUploadedVideoUrl('');
-    await loadDemoRecord(recordId, { fallbackRecord: record });
+    await loadDemoRecord(recordId, { fallbackRecord: record, preferredView });
   };
 
   const handleSelectDemoHistory = async (record, preferredView = 'processed') => {
@@ -2723,7 +2714,9 @@ export default function LiveDemo({ active = true }) {
       setSelectedDetection(detectionName);
       setDetectionSelected(true);
       if (restoredDetection) {
-        setDemoHistoryFilters((current) => ({ ...current, detectionType: restoredDetection }));
+        setDemoHistoryFilters((current) => current.detectionType === restoredDetection
+          ? current
+          : { ...current, detectionType: restoredDetection });
       }
       await openDemoRecord(record, preferredView);
     } catch (error) {

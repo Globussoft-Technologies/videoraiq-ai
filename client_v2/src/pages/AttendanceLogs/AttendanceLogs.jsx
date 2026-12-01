@@ -414,7 +414,7 @@ const AttendanceLogs = () => {
               }))
             : [],
           email: item.employee?.email || '',
-          checkinCam: cameraNamesForAttendance(item) || item.checkinCam || '-',
+          checkinCam: item.checkinCam || '-',
           checkoutCam: item.checkoutCam || '-',
           // Graded on the server against this org's configured full-day /
           // half-day thresholds — never re-derived here, so the table, the

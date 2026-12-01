@@ -153,6 +153,7 @@ const VehicleCheckInOutLogs = () => {
   const [totalCount, setTotalCount] = useState(0);
   const [inCustodyCount, setInCustodyCount] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [backgroundRefreshFailed, setBackgroundRefreshFailed] = useState(false);
 
   const [search, setSearch] = useState('');
   const [searchWarning, setSearchWarning] = useState('');
@@ -164,6 +165,7 @@ const VehicleCheckInOutLogs = () => {
   const [channelIds, setChannelIds] = useState([]);
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [vehicleNumberSearch, setVehicleNumberSearch] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const [nvrList, setNvrList] = useState([]);
   const [cameraList, setCameraList] = useState([]);
@@ -261,6 +263,7 @@ const VehicleCheckInOutLogs = () => {
       const data = res?.data?.body?.data;
       const nextRows = data?.data || [];
       if (requestId !== loadRequestId.current) return;
+      setBackgroundRefreshFailed(false);
       setRows(nextRows);
       if (background) {
         const available = new Set(nextRows.filter((row) => row.custody).map((row) => row.vehicleKey));
@@ -278,8 +281,12 @@ const VehicleCheckInOutLogs = () => {
       ));
     } catch (err) {
       if (requestId !== loadRequestId.current) return;
+      console.error('Failed to fetch vehicle check-in/out logs', err);
+      if (background) {
+        setBackgroundRefreshFailed(true);
+        return;
+      }
       pendingPreviewPage.current = null;
-      console.error(err);
       toast.error(
         err?.response?.data?.body?.message || 'Failed to fetch vehicle check-in/out logs',
       );
@@ -317,6 +324,7 @@ const VehicleCheckInOutLogs = () => {
   }, [nvrIds]);
 
   useEffect(() => {
+    if (!filtersOpen) return;
     let active = true;
     setVehicleNumbersLoading(true);
     const timer = setTimeout(() => {
@@ -345,7 +353,7 @@ const VehicleCheckInOutLogs = () => {
         .finally(() => { if (active) setVehicleNumbersLoading(false); });
     }, 300);
     return () => { active = false; clearTimeout(timer); };
-  }, [vehicleNumberSearch, startDate, endDate, nvrIds, channelIds, effectiveCustody, viewMode]);
+  }, [filtersOpen, vehicleNumberSearch, startDate, endDate, nvrIds, channelIds, effectiveCustody, viewMode]);
 
   useEffect(() => localStorage.setItem(REFRESH_KEY, autoRefresh), [autoRefresh]);
   useEffect(() => localStorage.setItem(INTERVAL_KEY, refreshInterval), [refreshInterval]);
@@ -537,7 +545,7 @@ const VehicleCheckInOutLogs = () => {
             >
               {exporting === 'pdf' ? 'Exporting…' : 'PDF'}
             </ExportButton>
-            <Popover>
+            <Popover open={filtersOpen} onOpenChange={setFiltersOpen}>
               <PopoverTrigger asChild>
                 <button
                   type="button"
@@ -612,6 +620,12 @@ const VehicleCheckInOutLogs = () => {
             />
           </div>
         </div>
+
+        {backgroundRefreshFailed && (
+          <p role="status" className="text-sm text-[var(--tx2)]">
+            Automatic refresh failed. The list may be out of date.
+          </p>
+        )}
 
         <div className="flex flex-wrap items-center gap-3">
           <label className="inline-flex items-center gap-2 text-xs text-[var(--tx2)]">

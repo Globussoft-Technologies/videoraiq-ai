@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Download, Loader } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Clock3, Download, FileText, Film, LayoutGrid, List, Loader } from 'lucide-react';
 import { toast } from 'sonner';
 import { mediaUrl } from '@/lib/format';
 import { formatUtcInConfiguredTimezone } from '@/utils/timezone';
@@ -36,6 +36,13 @@ export default function DemoIncidentReportsPanel({ history, filters, sourceLoadi
   const [error, setError] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [pdfSelection, setPdfSelection] = useState(null);
+  const pdfDialogRef = useRef(null);
+
+  useEffect(() => {
+    const dialog = pdfDialogRef.current;
+    if (pdfSelection && !dialog.open) dialog.showModal();
+    if (!pdfSelection && dialog.open) dialog.close();
+  }, [pdfSelection]);
 
   useEffect(() => {
     let cancelled = false;
@@ -138,7 +145,11 @@ export default function DemoIncidentReportsPanel({ history, filters, sourceLoadi
       if (!byVideoId.has(key)) byVideoId.set(key, []);
       byVideoId.get(key).push({ ...incident, imageUrl: mediaUrl(incident.Image) });
     }
-    return runs.map((run) => ({ ...run, events: byVideoId.get(run.id) || [] }));
+    return runs.map((run, index) => ({
+      ...run,
+      reportNumber: index + 1,
+      events: byVideoId.get(run.id) || [],
+    }));
   }, [runs, incidents]);
 
   const download = async (format, selection, pdfView = 'list') => {
@@ -153,6 +164,11 @@ export default function DemoIncidentReportsPanel({ history, filters, sourceLoadi
     }
   };
   const disabled = historyLoading || loading || historyError || error || exporting;
+
+  const downloadPdf = (view) => {
+    setPdfSelection(null);
+    download('pdf', pdfSelection, view);
+  };
 
   return (
     <section className="rounded-2xl border border-[var(--bd)] bg-[var(--bg1solid)] p-4 shadow-sm">
@@ -189,12 +205,21 @@ export default function DemoIncidentReportsPanel({ history, filters, sourceLoadi
       ) : (
         <div className="max-h-[360px] space-y-2 overflow-y-auto pr-1">
           {reports.map((report) => (
-            <div key={report.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[var(--bd)] bg-[var(--bg2)] p-3">
-              <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--blue)]" />
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-bold text-[var(--tx)]">{report.detectionName} — Event Log</div>
-                <div className="mt-0.5 truncate text-[11px] text-[var(--tx3)]">
-                  {report.generatedAt ? formatUtcInConfiguredTimezone(report.generatedAt, 'DD MMM YYYY, hh:mm A') : 'Processed'} · {report.clipName}
+            <div key={report.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-[var(--bd)] bg-[var(--bg2)] px-3 py-3 sm:px-4">
+              <div className="flex min-w-0 flex-[1_1_18rem] items-center gap-3">
+                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[var(--blue)]" />
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-bold text-[var(--tx)]" title={report.detectionName}>{report.detectionName}</div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--tx2)]">
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                      <Clock3 aria-hidden="true" className="h-3 w-3 shrink-0 text-[var(--tx3)]" />
+                      {report.generatedAt ? formatUtcInConfiguredTimezone(report.generatedAt, 'DD MMM YYYY, hh:mm A') : 'Processed'}
+                    </span>
+                    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5" title={report.clipName}>
+                      <Film aria-hidden="true" className="h-3 w-3 shrink-0 text-[var(--tx3)]" />
+                      <span className="truncate">{report.clipName}</span>
+                    </span>
+                  </div>
                 </div>
               </div>
               <span className="shrink-0 rounded-md border border-[var(--bd)] bg-[var(--bg1solid)] px-2 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--tx3)]">
@@ -214,19 +239,62 @@ export default function DemoIncidentReportsPanel({ history, filters, sourceLoadi
           ))}
         </div>
       )}
-      {pdfSelection && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={() => setPdfSelection(null)}>
-          <div role="dialog" aria-modal="true" aria-labelledby="demo-pdf-view-title" className="w-full max-w-sm rounded-2xl border border-[var(--bd)] bg-[var(--bg1solid)] p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
-            <h3 id="demo-pdf-view-title" className="text-sm font-bold text-[var(--tx)]">Download PDF</h3>
-            <p className="mt-1 text-xs text-[var(--tx3)]">Choose how events appear in the report.</p>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <button type="button" disabled={disabled} onClick={() => { const selection = pdfSelection; setPdfSelection(null); download('pdf', selection, 'grid'); }} className="rounded-lg border border-[var(--blue)] bg-[var(--blue)]/10 px-3 py-3 text-xs font-semibold text-[var(--blue)] disabled:opacity-50">Grid view<br /><span className="font-normal">Images shown directly</span></button>
-              <button type="button" disabled={disabled} onClick={() => { const selection = pdfSelection; setPdfSelection(null); download('pdf', selection, 'list'); }} className="rounded-lg border border-[var(--bd)] bg-[var(--bg2)] px-3 py-3 text-xs font-semibold text-[var(--tx)] disabled:opacity-50">List view<br /><span className="font-normal text-[var(--tx3)]">Clickable image links</span></button>
+      <dialog
+        ref={pdfDialogRef}
+        aria-labelledby="demo-pdf-view-title"
+        aria-describedby="demo-pdf-view-description"
+        onCancel={(event) => {
+          event.preventDefault();
+          setPdfSelection(null);
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setPdfSelection(null);
+        }}
+        className="fixed inset-0 m-auto w-[calc(100%_-_2rem)] max-w-sm select-none rounded-xl border border-[var(--bd2)] bg-[var(--bg1solid)] p-0 text-[var(--tx)] shadow-2xl backdrop:bg-slate-950/60"
+      >
+        <div className="p-4 sm:p-[18px]">
+          <div className="relative isolate -mx-4 -mt-4 flex items-center gap-3 overflow-hidden rounded-t-xl bg-gradient-to-r from-[var(--bg1solid)] to-[var(--violet)]/10 px-4 pt-3.5 sm:-mx-[18px] sm:-mt-[18px] sm:px-[18px]">
+            <span aria-hidden="true" className="pointer-events-none absolute -right-5 -top-10 -z-10 h-16 w-28 -rotate-12 rounded-[45%] bg-gradient-to-br from-[var(--blue)]/10 to-[var(--violet)]/35" />
+            <span aria-hidden="true" className="pointer-events-none absolute -right-9 -top-7 -z-10 h-14 w-24 -rotate-12 rounded-[45%] bg-[var(--violet)]/10" />
+            <span aria-hidden="true" className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[var(--blue)]/10 to-[var(--violet)]/20">
+              <span className="relative grid h-8 w-6 place-items-center rounded bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] text-white shadow-sm">
+                <FileText className="mb-2 h-3.5 w-3.5" />
+                <span className="absolute bottom-0.5 text-[7px] font-bold leading-none">PDF</span>
+              </span>
+            </span>
+            <div className="min-w-0 border-l border-[var(--blue)]/40 pl-3">
+              <h3 id="demo-pdf-view-title" className="text-sm font-bold">
+                {Array.isArray(pdfSelection) ? 'Download all reports as PDF' : 'Download PDF'}
+              </h3>
+              <p id="demo-pdf-view-description" className="mt-0.5 text-xs text-[var(--tx2)]">Choose how events appear in the report.</p>
             </div>
-            <button type="button" onClick={() => setPdfSelection(null)} className="mt-3 w-full rounded-lg border border-[var(--bd)] px-3 py-2 text-xs text-[var(--tx2)]">Cancel</button>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-2.5">
+            {[
+              { view: 'grid', Icon: LayoutGrid, label: 'Grid view', description: 'Images shown directly' },
+              { view: 'list', Icon: List, label: 'List view', description: 'Clickable image links' },
+            ].map(({ view, Icon, label, description }) => (
+              <button
+                key={view}
+                type="button"
+                disabled={disabled}
+                onClick={() => downloadPdf(view)}
+                className="group relative cursor-pointer rounded-xl border border-[var(--bd2)] bg-[var(--bg2)] p-3 text-left transition-colors enabled:hover:border-[var(--blue)] enabled:hover:bg-[var(--blue)]/10 focus-visible:border-[var(--blue)] focus-visible:bg-[var(--blue)]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--blue)] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <span aria-hidden="true" className="absolute right-2 top-2 grid h-4 w-4 place-items-center rounded-full bg-[var(--blue)] text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 group-disabled:opacity-0">
+                  <Check className="h-3 w-3" />
+                </span>
+                <Icon aria-hidden="true" className="mb-2 h-5 w-5 text-[var(--blue)]" />
+                <span className="block text-sm font-semibold">{label}</span>
+                <span className="mt-0.5 block text-xs text-[var(--tx2)]">{description}</span>
+              </button>
+            ))}
+          </div>
+          <div className="mt-4 flex justify-end">
+            <button type="button" onClick={() => setPdfSelection(null)} className="cursor-pointer rounded-full border border-[var(--bd2)] bg-[var(--bg2)] px-4 py-1.5 text-xs font-semibold text-[var(--tx2)] transition-colors hover:border-[var(--blue)] hover:bg-[var(--blue)]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--blue)]">Cancel</button>
           </div>
         </div>
-      )}
+      </dialog>
     </section>
   );
 }

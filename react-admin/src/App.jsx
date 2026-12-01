@@ -58,7 +58,7 @@ const App = () => {
         />
       </Route>
 
-      <Route path="/" element={<Navigate to="/clients" replace />} />
+      <Route path="/" element={<Navigate to="/fleet" replace />} />
       <Route path="*" element={<Navigate to="/clients" replace />} />
     </Routes>
   );

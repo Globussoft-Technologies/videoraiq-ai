@@ -1,6 +1,6 @@
 import React from 'react';
 import moment from 'moment-timezone';
-import { ArrowDownUp, ArrowUp, ArrowDown, Play, Hourglass } from 'lucide-react';
+import { ArrowDownUp, ArrowUp, ArrowDown, Play, Hourglass, Video } from 'lucide-react';
 import { avatarColor, initials } from './components/avatarUtils';
 import ImageWithLoader from './components/ImageWithLoader';
 
@@ -400,6 +400,10 @@ export const renderAttendanceCard = (item, { dispatch, region, convertToRegionTi
     region,
     convertToRegionTime
   );
+  const cameraBadges = [
+    { label: 'IN', event: 'First check-in', name: item.checkinCam, colors: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' },
+    { label: 'OUT', event: 'Last checkout', name: item.checkoutCam, colors: 'bg-blue-500/10 text-blue-700 dark:text-blue-300' },
+  ];
 
   return (
     <div
@@ -501,7 +505,7 @@ export const renderAttendanceCard = (item, { dispatch, region, convertToRegionTi
           >
             {initials(item.name)}
           </span>
-          <span className="min-w-0">
+          <span className="min-w-0 flex-1">
             <span className="block text-[12.5px] font-semibold text-[var(--tx)] truncate">
               {item.name}
             </span>
@@ -509,11 +513,27 @@ export const renderAttendanceCard = (item, { dispatch, region, convertToRegionTi
               {item.department || '—'}
             </span>
           </span>
+          <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-[var(--tx)]">
+            {attendanceDate(item, region)}
+          </span>
         </div>
 
-        <div className="flex items-center justify-between gap-2 text-[11px]" style={mono}>
-          <span className="text-[var(--tx3)]">Date</span>
-          <span className="font-semibold text-[var(--tx)]">{attendanceDate(item, region)}</span>
+        <div className="flex gap-2">
+          {cameraBadges.map(({ label, event, name, colors }) => {
+            const cameraName = name && name !== '-' ? name : null;
+            return (
+              <span
+                key={label}
+                className={`inline-flex min-w-0 items-center gap-1 rounded-full px-2 py-1 text-[10px] font-semibold ${colors}`}
+                title={`${event} · ${cameraName || 'Camera unavailable'}`}
+              >
+                <Video aria-hidden="true" className="h-3 w-3 shrink-0" />
+                <span className="shrink-0">{label}</span>
+                {cameraName && <span className="truncate">· {cameraName}</span>}
+                {!cameraName && <span aria-label="Camera unavailable">—</span>}
+              </span>
+            );
+          })}
         </div>
 
         {/* Time + Status fields */}
