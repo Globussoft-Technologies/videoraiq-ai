@@ -14,14 +14,20 @@ import { DetectionNotificationProvider } from '@/context/DetectionNotificationCo
 import { TimezoneProvider } from '@/context/TimezoneContext';
 import { applyBrowserBranding } from '@/lib/branding';
 import { router } from './App';
+import OnpremSuperadmin from './pages/OnpremSuperadmin';
 import './utils/setupAxiosSession';
 import './utils/setupDropdownCache';
 import './index.css';
 
 applyBrowserBranding();
 
+// Static hosts such as `serve -s` redirect .html entries to clean URLs. If
+// that URL receives the SPA fallback, boot the console instead of normal auth.
+if (/^\/onprem-superadmin(?:\.html)?\/?$/.test(window.location.pathname)) {
+  import('./onpremSuperadmin/main.jsx');
+} else {
 createRoot(document.getElementById('root')).render(
-  <StrictMode>
+  /^\/videora-(?:superadmin|admin)(?:\/|$)/.test(window.location.pathname) ? <OnpremSuperadmin /> : <StrictMode>
     <AuthProvider>
       <TimezoneProvider>
         <PermissionProvider>
@@ -49,3 +55,4 @@ createRoot(document.getElementById('root')).render(
     </AuthProvider>
   </StrictMode>
 );
+}

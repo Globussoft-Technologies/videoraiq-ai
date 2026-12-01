@@ -8,6 +8,7 @@ import { floMattressRoutes } from '@/page/user/flo-mattress/FloMattressRoutes';
 import MobileSso from '@/pages/MobileSso';
 
 const LoginForm = lazy(() => import('@/page/user/Users/UserForm'));
+const OnpremSuperadmin = lazy(() => import('@/pages/OnpremSuperadmin'));
 const ForgotPassword = lazy(() => import('@/page/user/Users/ForgotPassword'));
 const ResetPassword = lazy(() => import('@/page/user/Users/ResetPassword'));
 const EmployeeLogin = lazy(() => import('@/page/user/Portal/EmployeeLogin'));
@@ -32,6 +33,8 @@ export const router = createBrowserRouter(
   createRoutesFromElements(
     <Route element={<Suspense fallback={<PageLoader />}><Outlet /></Suspense>}>
       <Route path="/admin-login" element={<LoginRoute />} />
+      <Route path="/videora-superadmin/*" element={<OnpremSuperadmin />} />
+      <Route path="/videora-admin/*" element={<OnpremSuperadmin />} />
       <Route path="/mobile-sso" element={<MobileSso />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
