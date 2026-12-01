@@ -91,6 +91,40 @@ function makeNvr(over = {}) {
   });
 }
 
+it("returns attendance camera options with camera type and department within the member's scope", async () => {
+  const admin = await Admin.create({ user_id: "42", login: "attendance", email: "attendance@test.com" });
+  const nvr = await makeNvr({ userId: admin.user_id, nvrName: "Reception NVR" });
+  const department = new mongoose.Types.ObjectId();
+  const gate = { userId: admin.user_id, nvrId: nvr._id };
+  const checkin = await makeChannel({ ...gate, checkType: "checkin", department: [department], customName: "Entry" });
+  const checkout = await makeChannel({ ...gate, checkType: "checkout", localChannelId: "2" });
+  const unrelated = await makeChannel({ ...gate, checkType: "none", localChannelId: "3" });
+  await makeChannel({ ...gate, checkType: "checkout", localChannelId: "4" });
+
+  const { req, res, next } = serviceCtx({
+    adminId: admin._id,
+    user_id: admin.user_id,
+    memberId: new mongoose.Types.ObjectId(),
+    authorizedChannel: { channels: [checkin._id, checkout._id, unrelated._id] },
+    query: { view: "attendance-camera-options", camType: "checkin,checkout" },
+  });
+  await ChannelsService.getAllChannels(req, res, next);
+
+  expect(res.statusCode).toBe(200);
+  const { channels, total } = payload(res).data;
+  expect(total).toBe(2);
+  expect(channels).toHaveLength(2);
+  expect(channels.find(camera => camera.checkType === "checkin")).toEqual({
+    _id: checkin._id,
+    name: "Lobby Cam",
+    customName: "Entry",
+    checkType: "checkin",
+    department: [department],
+    nvrId: { _id: nvr._id, nvrName: "Reception NVR" },
+  });
+  expect(channels.find(camera => camera.checkType === "checkout")).toMatchObject({ _id: checkout._id, department: [] });
+});
+
 describe("v2 ChannelsService.getNvrCameraDetections", () => {
   it("groups cameras under their NVR and returns enabled detection names", async () => {
     const admin = await Admin.create({

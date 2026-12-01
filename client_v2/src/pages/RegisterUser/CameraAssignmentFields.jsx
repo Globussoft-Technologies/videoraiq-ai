@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { getChannels } from '@/helpers/configure';
 import { useApi } from '@/hooks/useApi';
 import MultiSelect from '@/components/MultiSelect';
@@ -27,7 +27,7 @@ async function getCameraOptions() {
   const limit = 100;
   const camType = cameraAssignmentFields.map(({ checkType }) => checkType);
   for (let skip = 0; ; skip += limit) {
-    const { channels, total } = await getChannels({ skip, limit, camType });
+    const { channels, total } = await getChannels({ skip, limit, camType, view: 'attendance-camera-options' });
     options.push(...channels.map((camera) => {
       const name = camera.customName || camera.name || 'Unnamed camera';
       const nvrName = camera.nvrId?.nvrName;
@@ -43,36 +43,28 @@ async function getCameraOptions() {
 }
 
 export default function CameraAssignmentFields({ values, onChange, departmentId, inline = false, disabled = false }) {
-  const [requested, setRequested] = useState(false);
-  const hasAssignment = cameraAssignmentFields.some(({ name }) => values[name]?.length > 0);
   const { data: options, loading, error, refetch } = useApi(getCameraOptions, [], {
-    enabled: requested || hasAssignment || Boolean(departmentId),
     metadataDomains: ['cameras'],
   });
   const fields = useMemo(() => cameraAssignmentFields.map(({ name, label, checkType, typeLabel }) => {
-    const typed = (options || []).filter(camera => camera.checkType === checkType);
-    const cameras = departmentId
-      ? typed.filter(camera => camera.departmentIds.includes(String(departmentId)))
-      : typed;
-    const type = typeLabel.toLowerCase();
-    const emptyMessage = typed.length > 0 && departmentId
-      ? `No ${type} cameras are assigned to this department. Assign one in Camera Settings.`
-      : `No ${type} cameras are configured. Set Camera Type to ${typeLabel} in Detections.`;
-    return { name, label, cameras, emptyMessage };
+    const cameras = (options || []).filter(camera => camera.checkType === checkType);
+    const departmentCameraIds = departmentId
+      ? cameras.filter(camera => camera.departmentIds.includes(String(departmentId))).map(camera => camera.id)
+      : [];
+    const emptyMessage = `No ${typeLabel.toLowerCase()} cameras are configured. Set Camera Type to ${typeLabel} in Detections.`;
+    return { name, label, cameras, departmentCameraIds, emptyMessage };
   }), [options, departmentId]);
 
   useEffect(() => {
-    if (!departmentId || !options) return;
-
-    for (const { name, cameras } of fields) {
-      if (!Array.isArray(values[name]) && cameras.length) onChange(name, cameras.map(camera => camera.id));
+    for (const { name, departmentCameraIds } of fields) {
+      if (!Array.isArray(values[name]) && departmentCameraIds.length) onChange(name, departmentCameraIds);
     }
-  }, [departmentId, options, fields, values, onChange]);
+  }, [fields, values, onChange]);
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      {fields.map(({ name, label, cameras, emptyMessage }) => {
-        const assigned = values[name] || [];
+      {fields.map(({ name, label, cameras, departmentCameraIds, emptyMessage }) => {
+        const assigned = values[name] ?? departmentCameraIds;
         const eligibleIds = new Set(cameras.map(camera => camera.id));
         const selected = assigned.map(String).filter(id => eligibleIds.has(id));
         const msg = error ? 'Could not load cameras. Use Retry below.'
@@ -88,7 +80,6 @@ export default function CameraAssignmentFields({ values, onChange, departmentId,
               placeholder={`Select ${label.toLowerCase()}`}
               searchPlaceholder="Search cameras"
               msg={msg}
-              onOpen={() => setRequested(true)}
               openUp={inline}
               disabled={disabled}
             />

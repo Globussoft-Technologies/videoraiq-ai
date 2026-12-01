@@ -456,6 +456,7 @@ class ChannelService {
         department = "",
         camType = "",
         engines = "",
+        view,
       } = req.query;
 
       let adminData = await adminModel.findOne({ _id: adminId });
@@ -624,11 +625,21 @@ class ChannelService {
         }
       }
 
-      // Step 1: Fetch channels with top-level populate and lean
-      const channels = await Channel.find(filter)
+      const page = Channel.find(filter)
         .sort({ createdAt: -1, _id: -1 })
         .skip(parseInt(skip))
-        .limit(parseInt(limit))
+        .limit(parseInt(limit));
+
+      if (view === "attendance-camera-options") {
+        const [channels, total] = await Promise.all([
+          page.select("_id name customName checkType department nvrId").populate("nvrId", "nvrName").lean(),
+          Channel.countDocuments(filter),
+        ]);
+        return res.status(200).json(Response.userSuccessResp("Channels retrieved successfully", { total, channels }));
+      }
+
+      // Step 1: Fetch channels with top-level populate and lean
+      const channels = await page
         .populate("nvrId")
         .populate("profile")
         .populate(toPopulateDetections)
