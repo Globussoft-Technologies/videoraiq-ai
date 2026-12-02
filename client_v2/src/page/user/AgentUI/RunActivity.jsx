@@ -26,7 +26,9 @@ function step(event) {
   const p = event.payload || {};
   if (event.kind === 'progress') return p.attempt > 1 ? 'Resumed from checkpoint' : 'Started';
   if (event.kind === 'routed') return p.request_type ? `Understood request · ${humanize(p.request_type)}` : null;
-  if (event.kind === 'model_call') return 'Reasoning';
+  if (event.kind === 'context_compacted') return p.manual ? 'Chat compacted' : 'Chat auto-compacted';
+  if (event.kind === 'command' && p.command) return `Command /${String(p.command).replace(/^\//, '')}`;
+  if (event.kind === 'model_call') return p.request_type === 'compaction' ? 'Writing a summary of the earlier chat' : 'Reasoning';
   if (event.kind === 'tool_started') return toolLabel(p.tool);
   if (event.kind === 'tool_completed') return toolLabel(p.tool);
   if (event.kind === 'more_tools') return 'Loading more tools';
@@ -54,7 +56,9 @@ function stepsFromEvents(events) {
     const completed = event.kind === 'tool_completed';
     const started = event.kind === 'tool_started';
     const failed = (completed && errorCode) || event.kind === 'budget_report_refused';
-    const detail = completed ? errorCode
+    const detail = event.kind === 'context_compacted' && Number.isInteger(event.payload?.compacted_messages)
+      ? `${event.payload.compacted_messages} older messages summarised`
+      : completed ? errorCode
       : event.kind === 'model_call' && Number.isFinite(seconds) ? seconds.toFixed(1) + 's'
       : event.kind === 'routed' && detector ? humanize(detector) : undefined;
     const index = callId == null ? undefined : open.get(String(callId));

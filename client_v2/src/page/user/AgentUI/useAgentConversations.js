@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { agentApi } from './agentApi';
 
+export const AGENT_WORKING_LOCK = 'The agent is working…';
+
 const ACTIVE_KEY = 'vq_detection_agent_active_id';
 const running = (status) => status === 'queued' || status === 'running';
 const locks = new Set(['queued', 'running', 'approval_required', 'verification_pending', 'recoverable']);
@@ -17,6 +19,7 @@ function publicError(error) {
   if (code === 'AGENT_PROXY_KEY_REQUIRED') return 'VideoraAI service authentication needs to be configured. Contact your administrator.';
   if (code === 'AGENT_PROXY_KEY_REJECTED') return 'VideoraAI service gateway rejected its key. Contact your administrator.';
   if (code === 'AGENT_NOT_ENABLED_FOR_USER' || status === 403) return "The assistant isn't enabled for your account.";
+  if (code === 'AGENT_TLS_UNTRUSTED') return 'The backend could not verify the agent gateway certificate.';
   if (code === 'AGENT_DISABLED' || status === 503) return 'The assistant is not enabled.';
   if (code === 'RATE_LIMITED' || status === 429) return 'Message limit reached. Try again later.';
   if (status === 401) return 'Session ended. Please sign in again.';
@@ -73,7 +76,7 @@ function runMessages(run, autoDownloadRunId = null) {
 const toMessages = (conversation, autoDownloadRunId = null) => (conversation?.runs || []).flatMap((run) => runMessages(run, autoDownloadRunId));
 const toConversation = (item) => ({
   id: item.id || item.conversation_id,
-  title: item.runs?.[0]?.message?.slice(0, 50) || item.first_message?.slice?.(0, 50) || 'New chat',
+  title: item.title || item.runs?.[0]?.message?.slice(0, 50) || item.first_message?.slice?.(0, 50) || 'New chat',
   preview: item.runs?.at(-1)?.message || '',
   messageCount: Array.isArray(item.runs) ? toMessages(item).length : item.messageCount ?? null,
   createdAt: timestamp(item.created_at || item.createdAt),
@@ -107,13 +110,28 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
   const dismissed = useRef(new Set());
 
   const syncApproval = (conversationId, run, timezone, autoOpen = true) => {
-    const prepared = run?.status === 'approval_required' ? (run.actions || []).filter((action) => action.status === 'prepared') : [];
+    const proposal = run?.result?.proposal;
+    const nvrProposal = proposal?.kind === 'nvr' ? proposal : null;
+    const prepared = run?.status === 'approval_required'
+      ? (run.actions || []).filter((action) => action.status === 'prepared').map((action) => (
+        nvrProposal && action.actionId === nvrProposal.actionId ? { ...action, ...nvrProposal } : action
+      ))
+      : [];
+    if (nvrProposal?.actionId && !prepared.some((action) => action.actionId === nvrProposal.actionId)) {
+      prepared.push(nvrProposal);
+    }
     if (prepared.length) approvals.current.set(conversationId, { runId: run.id || run.run_id, proposals: prepared, timezone });
     else approvals.current.delete(conversationId);
     if (selected.current === conversationId && mountedRef.current) {
       const next = approvals.current.get(conversationId);
       setHasPendingApproval(Boolean(next));
-      setApproval(autoOpen && next && next.proposals.find((proposal) => !dismissed.current.has(proposal.actionId)) ? next : null);
+      setApproval((current) => {
+        if (!next) return null;
+        if (next.proposals.some((item) => item.kind === 'nvr' || item.proposal?.kind === 'nvr')) {
+          return autoOpen ? next : current?.runId === next.runId ? current : null;
+        }
+        return autoOpen && next.proposals.some((item) => !dismissed.current.has(item.actionId)) ? next : null;
+      });
     }
   };
 
@@ -135,7 +153,7 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
       const detail = detailCache.current.get(id);
       const cachedTitle = (() => { try { return localStorage.getItem(`vq_agent_title_${id}`); } catch { return null; } })();
       const editedTitle = (() => { try { return localStorage.getItem(`vq_agent_edited_title_${id}`); } catch { return null; } })();
-      return { ...toConversation({ ...item, runs: detail?.runs || item.runs }), title: editedTitle || detail?.runs?.[0]?.message?.replace(/\s+/g, ' ').slice(0, 80) || cachedTitle || 'New chat', activeRun: item.active_run, createdAt: timestamp(item.created_at) };
+      return { ...toConversation({ ...item, runs: detail?.runs || item.runs }), title: item.title || editedTitle || detail?.runs?.[0]?.message?.replace(/\s+/g, ' ').slice(0, 80) || cachedTitle || 'New chat', activeRun: item.active_run, createdAt: timestamp(item.created_at) };
     });
     if (revision !== listRevision.current) return items;
     setConversations((current) => {
@@ -162,7 +180,7 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
             const title = detail.runs?.[0]?.message?.replace(/\s+/g, ' ').slice(0, 80) || 'New chat';
             try { localStorage.setItem(`vq_agent_title_${id}`, title); } catch { /* Cache is optional. */ }
             const editedTitle = (() => { try { return localStorage.getItem(`vq_agent_edited_title_${id}`); } catch { return null; } })();
-            return { ...toConversation({ ...item, runs: detail.runs }), title: editedTitle || title };
+            return { ...toConversation({ ...item, runs: detail.runs }), title: detail.title || item.title || editedTitle || title };
           } catch { return null; }
         }));
         if (revision !== listRevision.current) return;
@@ -199,9 +217,9 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
       const title = detail.runs?.[0]?.message?.replace(/\s+/g, ' ').slice(0, 80) || 'New chat';
       try { localStorage.setItem(`vq_agent_title_${id}`, title); } catch { /* Cache is optional. */ }
       const editedTitle = (() => { try { return localStorage.getItem(`vq_agent_edited_title_${id}`); } catch { return null; } })();
-      setConversations((current) => current.map((item) => item.id === id ? { ...item, title: editedTitle || title, messageCount: toMessages(detail).length } : item));
+      setConversations((current) => current.map((item) => item.id === id ? { ...item, title: detail.title || editedTitle || item.title || title, messageCount: toMessages(detail).length } : item));
       const latest = detail.runs?.at(-1);
-      const reason = { queued: 'The agent is working…', running: 'The agent is working…', approval_required: 'Approve or cancel the pending proposal to continue', verification_pending: 'Verifying the last change…', recoverable: 'Recover or cancel the interrupted request to continue' }[latest?.status] || '';
+      const reason = { queued: AGENT_WORKING_LOCK, running: AGENT_WORKING_LOCK, approval_required: 'Approve or cancel the pending proposal to continue', verification_pending: 'Verifying the last change…', recoverable: 'Recover or cancel the interrupted request to continue' }[latest?.status] || '';
       setLockReason(reason);
       if (reason) setSending(true);
       if (latest?.status === 'approval_required') {
@@ -216,7 +234,8 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
     } finally { if (selected.current === id && watch.current === revision) setThreadLoading(false); }
   }, []);
 
-  async function follow(runId, conversationId) {
+  async function follow(runId, conversationId, voiceTurn = false, requestId) {
+    const startedAt = Date.now();
     if (pendingRuns.current.has(conversationId)) return;
     pendingRuns.current.set(conversationId, runId);
     showSending(conversationId);
@@ -252,38 +271,41 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
         if (running(run.status) || run.status === 'verification_pending') {
           reconnecting(false);
           showMessages(conversationId, (messageCache.current.get(conversationId) || []).map((entry) => entry.runId === runId ? { ...entry, status: run.status, proposal: run.result?.proposal || entry.proposal, actionResult: run.result?.action_result || entry.actionResult } : entry));
-          if (selected.current === conversationId) setLockReason(run.status === 'verification_pending' ? 'Verifying the last change…' : 'The agent is working…');
-        }
-        if (run.status === 'approval_required') {
-          const detail = await agentApi.get(conversationId);
-          if (!mountedRef.current || pendingRuns.current.get(conversationId) !== runId) return;
-          if (!detail.runs?.some((entry) => (entry.id || entry.run_id) === runId && entry.status === run.status)) {
-            await new Promise((resolve) => setTimeout(resolve, 1000));
-            continue;
-          }
-          detailCache.current.set(conversationId, detail);
-          showMessages(conversationId, toMessages(detail));
-          syncApproval(conversationId, run, detail.timezone);
-          pendingRuns.current.delete(conversationId);
-          showSending(conversationId);
-          if (selected.current === conversationId) setLockReason('Approve or cancel the pending proposal to continue');
-          return;
+          if (selected.current === conversationId) setLockReason(run.status === 'verification_pending' ? 'Verifying the last change…' : AGENT_WORKING_LOCK);
         }
         if (!running(run.status) && run.status !== 'verification_pending') {
-          const detail = await agentApi.get(conversationId);
-          if (!mountedRef.current || pendingRuns.current.get(conversationId) !== runId) return;
-          if (!detail.runs?.some((entry) => (entry.id || entry.run_id) === runId && entry.status === run.status)) {
-            await new Promise((resolve) => setTimeout(resolve, 1000));
-            continue;
+          // Use the final run even when conversation history is stale or unavailable.
+          const cached = detailCache.current.get(conversationId);
+          const current = messageCache.current.get(conversationId) || [];
+          const runs = cached?.runs || [];
+          const previous = runs.find((entry) => (entry.id || entry.run_id) === runId);
+          const messageKey = requestId || run.request_id || run.requestId || previous?.request_id || previous?.requestId || runId;
+          const userKey = messageKey + '-user';
+          const agentKey = messageKey + '-agent';
+          const finalRun = {
+            ...previous, ...run, id: runId, request_id: messageKey,
+            message: run.message || current.find((entry) => entry.id === userKey)?.text || previous?.message || '',
+          };
+          if (cached) {
+            detailCache.current.set(conversationId, {
+              ...cached,
+              runs: previous ? runs.map((entry) => entry === previous ? finalRun : entry) : [...runs, finalRun],
+            });
           }
-          detailCache.current.set(conversationId, detail);
-          const next = toMessages(detail, runId);
+          const resultMessages = runMessages(finalRun, runId);
+          const matchesRun = (entry) => entry.id === userKey || entry.id === agentKey || entry.runId === runId;
+          const index = current.findIndex(matchesRun);
+          const next = index < 0 ? [...current, ...resultMessages]
+            : [...current.slice(0, index), ...resultMessages, ...current.slice(index).filter((entry) => !matchesRun(entry))];
           showMessages(conversationId, next);
-          syncApproval(conversationId, run, detail.timezone);
-          setConversations((current) => current.map((item) => item.id === conversationId ? { ...item, messageCount: next.length } : item));
+          syncApproval(conversationId, finalRun, cached?.timezone || run.result?.report?.timezone);
+          setConversations((items) => items.map((item) => item.id === conversationId ? { ...item, messageCount: next.length } : item));
           pendingRuns.current.delete(conversationId);
           showSending(conversationId);
-          if (selected.current === conversationId) setLockReason(locks.has(run.status) ? ({ approval_required: 'Approve or cancel the pending proposal to continue', recoverable: 'Recover or cancel the interrupted request to continue' }[run.status] || '') : '');
+          if (selected.current === conversationId) setLockReason({
+            approval_required: 'Approve or cancel the pending proposal to continue',
+            recoverable: 'Recover or cancel the interrupted request to continue',
+          }[run.status] || '');
           refreshList().catch(() => {});
           return;
         }
@@ -293,7 +315,12 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
         consecutiveFailures += 1;
         reconnecting(true);
       }
-      await new Promise((resolve) => setTimeout(resolve, 2000 * 2 ** Math.min(consecutiveFailures, 3)));
+      const quickVoicePoll = voiceTurn && consecutiveFailures === 0 && Date.now() - startedAt < 25000;
+      const shortVoiceRetry = voiceTurn && consecutiveFailures > 0 && consecutiveFailures <= 2;
+      const pollDelay = shortVoiceRetry ? consecutiveFailures * 1000
+        : quickVoicePoll ? (Date.now() - startedAt < 8000 ? 500 : 750)
+          : 2000 * 2 ** Math.min(consecutiveFailures, 3);
+      await new Promise((resolve) => setTimeout(resolve, pollDelay));
     }
   }
 
@@ -441,7 +468,7 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
       uncertainRef.current = null;
       setUncertain(null);
       showMessages(pending.conversationId, (messageCache.current.get(pending.conversationId) || []).map((entry) => entry.id === `${pending.requestId}-user` ? { ...entry, uncertain: false } : entry));
-      follow(accepted.run_id, pending.conversationId);
+      follow(accepted.run_id, pending.conversationId, pending.voiceTurn, pending.requestId);
     } catch (error) {
       if (error.response && error.response.status < 500 && error.response.status !== 504) {
         uncertainRef.current = null;
@@ -459,7 +486,7 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
     if (id) { showMessages(id, (messageCache.current.get(id) || []).filter((entry) => !entry.uncertain)); showSending(id); }
   }, []);
 
-  const send = useCallback(async (raw, { attachments = [] } = {}) => {
+  const send = useCallback(async (raw, { attachments = [], voiceTurn = false, voiceRequestId, canSubmit } = {}) => {
     const message = String(raw || '').trim();
     const origin = selected.current;
     const chatKey = origin || 'new';
@@ -470,16 +497,18 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
     sendingChats.current.add(chatKey);
     showSending(origin);
     let id = origin;
-    const key = requestId();
+    const key = voiceTurn && /^[a-f0-9]{32}$/i.test(voiceRequestId) ? voiceRequestId : requestId();
     try {
       if (!id) {
-        const created = await agentApi.create();
+        const created = await agentApi.create(voiceTurn ? { timeout: 60_000 } : undefined);
+        if (canSubmit && !canSubmit()) return false;
         id = created.conversation_id;
         if (selected.current === origin) {
           selected.current = id;
           setActiveId(id);
         }
       }
+      if (canSubmit && !canSubmit()) return false;
       sendingChats.current.delete(chatKey);
       sendingChats.current.add(id);
       showSending(id);
@@ -490,14 +519,17 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
         { id: `${key}-agent`, role: 'assistant', text: '', status: 'queued', at },
       ]);
       let accepted;
-      try { accepted = await agentApi.send(id, message, key); }
+      try {
+        accepted = await agentApi.send(id, message, key, voiceTurn ? { timeout: 60_000 } : undefined);
+        if (typeof accepted?.run_id !== 'string' || !accepted.run_id) throw new Error('Missing run ID.');
+      }
       catch (error) {
         if (error.response && error.response.status < 500 && error.response.status !== 504) throw error;
         showMessages(id, (messageCache.current.get(id) || []).filter((entry) => entry.id !== `${key}-agent`));
-        uncertainRef.current = { conversationId: id, message, requestId: key };
+        uncertainRef.current = { conversationId: id, message, requestId: key, voiceTurn };
         setUncertain(uncertainRef.current);
         showSending(id);
-        return { uncertain: true };
+        return { uncertain: true, conversationId: id, requestId: key };
       }
       showMessages(id, (messageCache.current.get(id) || []).map((entry) => entry.id === `${key}-user` ? { ...entry, uncertain: false } : entry));
       setConversations((current) => {
@@ -506,8 +538,8 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
         return [{ ...existing, id, title: existing?.title && existing.title !== 'New chat' ? existing.title : message.slice(0, 50), preview: message, messageCount: (existing?.messageCount ?? 0) + 1, createdAt: existing?.createdAt || now, updatedAt: now, lastActivityAt: now }, ...current.filter((item) => item.id !== id)];
       });
       showMessages(id, (messageCache.current.get(id) || []).map((entry) => entry.id === `${key}-agent` ? { ...entry, runId: accepted.run_id } : entry));
-      follow(accepted.run_id, id);
-      return accepted;
+      follow(accepted.run_id, id, voiceTurn, key);
+      return { ...accepted, conversationId: id, requestId: key };
     } catch (error) {
       const message = publicError(error);
       if (id) showMessages(id, [...(messageCache.current.get(id) || []).filter((entry) => entry.id !== `${key}-user` && entry.id !== `${key}-agent`), { id: `${key}-error`, role: 'assistant', text: message, at: new Date().toISOString(), error: true }]);
@@ -520,5 +552,5 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
   }, [reopenApproval]);
 
   return { conversations, activeId, messages, sending, lockReason, uncertain, retryUncertain, discardUncertain, historyLoading, historyError, threadLoading, threadError,
-    newChat, selectChat, deleteChat, renameChat, send, approval, hasPendingApproval, decisionError, dismissApproval, reopenApproval, decide, recover, stop };
+    newChat, selectChat, refreshList, deleteChat, renameChat, send, approval, hasPendingApproval, decisionError, dismissApproval, reopenApproval, decide, recover, stop };
 }

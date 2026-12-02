@@ -9,6 +9,11 @@ import ZoneSnapshot from './ZoneSnapshot';
 import ActionResult from './ActionResult';
 import AgentExport from './AgentExport';
 
+const nvrHistoryLabels = {
+  '[message withheld: contained NVR login details]': 'Message withheld because it contained NVR login details.',
+  '[Add NVR form requested]': 'Add NVR',
+};
+
 function StopRunButton({ onStop, waiting }) {
   const pending = useRef(false);
   const [submitting, setStopping] = useState(false);
@@ -63,6 +68,7 @@ function Question({ message, onSend, sending }) {
     try {
       const result = await onSend(revised);
       if (!result) throw new Error('Wait for the current answer before sending another question.');
+      setValue(message.text || '');
       setEditing(false);
     } catch (failure) { setError(failure?.message || 'Could not send the message.'); }
     finally { setSaving(false); }
@@ -73,6 +79,14 @@ function Question({ message, onSend, sending }) {
       {error && <p role="alert">{error}</p>}
       <div className="agent-inline-edit-actions"><button type="button" onClick={() => { setEditing(false); setValue(message.text || ''); setError(''); }}>Cancel</button><button type="submit" disabled={!value.trim() || saving || sending}>{saving ? 'Sending…' : 'Send message'}</button></div>
     </form> : <><div className="agent-message me"><span>{message.text}</span></div><div className="agent-message-actions"><button type="button" onClick={copyQuestion} title={copied ? 'Copied' : 'Copy question'} aria-label={copied ? 'Copied question' : 'Copy question'}>{copied ? <Check size={13} /> : <Copy size={13} />}</button><button type="button" onClick={() => setEditing(true)} title="Edit question" aria-label="Edit question"><Edit3 size={13} /></button></div></>}
+  </div>;
+}
+
+function UserMessage(props) {
+  const { text } = props.message;
+  if (!Object.hasOwn(nvrHistoryLabels, text)) return <Question {...props} />;
+  return <div className="agent-message-group me">
+    <div className="agent-message me"><span>{nvrHistoryLabels[text]}</span></div>
   </div>;
 }
 
@@ -190,7 +204,7 @@ export default function ChatLog({ messages, sending, onSend, onRecover, onStop, 
     setShowScrollDown(false);
   };
   return <div className="agent-log-shell"><section ref={logRef} className="agent-log flex flex-col" aria-live="polite" onScroll={updateScroll}>
-    {messages.map((message) => message.role === 'user' ? <Question key={message.id} message={message} onSend={onSend} sending={sending} /> : <div className={`agent-message-group ai ${['queued', 'running', 'verification_pending'].includes(message.status) ? 'agent-message-working' : ''}`} key={message.id}>
+    {messages.map((message) => message.role === 'user' ? <UserMessage key={message.id} message={message} onSend={onSend} sending={sending} /> : <div className={`agent-message-group ai ${['queued', 'running', 'verification_pending'].includes(message.status) ? 'agent-message-working' : ''}`} key={message.id}>
       {messageTime(message.at) && <div className="agent-response-meta"><time dateTime={message.at}>{messageTime(message.at)}</time></div>}
       {((!message.report && !message.actionResult && message.text) || ['queued', 'running', 'verification_pending'].includes(message.status) || message.errorCode || (message.status === 'approval_required' && message.proposal) || message.attachments?.length > 0) && <div className={`agent-message ai ${message.error ? 'error' : ''}`}>
         {['queued', 'running', 'verification_pending'].includes(message.status) && <RunActivity runId={message.runId} active status={message.status} reconnecting={message.reconnecting} stopping={message.stopping}>

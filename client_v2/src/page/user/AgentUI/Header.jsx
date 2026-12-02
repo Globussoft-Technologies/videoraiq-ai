@@ -42,7 +42,7 @@ export function VideoraBrand({ compact = false, sidebar = false }) {
     </span>
     <span aria-hidden="true" className="videora-spark right-1 top-0 [animation-delay:3.2s]" />
 
-    <span className="flex min-w-0 flex-col leading-none">
+    <span className="videora-brand-copy flex min-w-0 flex-col leading-none">
       <span className="agent-brand-title whitespace-nowrap">
         <span className="agent-word normal-case">{Array.from('Videora', (letter, index) => (
           <span key={index} style={{ '--agent-i': index }}>{letter}</span>
@@ -57,12 +57,18 @@ export function VideoraBrand({ compact = false, sidebar = false }) {
   </div>;
 }
 
-export default function Header({ compact, sidebarCollapsed, onToggleSidebar, onToggleExpand, onNew, onClose, onPanelPointerDown }) {
+export default function Header({ compact, conversationSwitch, sidebarCollapsed, onToggleSidebar, onToggleExpand, onNew, onClose, onPanelPointerDown }) {
   return <header className={`agent-header ${compact ? 'agent-drag-handle' : ''}`} onPointerDown={compact ? onPanelPointerDown : undefined}>
     <div className="agent-header-controls">
       {!compact && <button type="button" className="agent-mobile-sidebar-open" aria-label="Open chat history" onClick={onToggleSidebar}><PanelLeftOpen size={17} /></button>}
       {(compact || sidebarCollapsed) && <div className="agent-collapsed-brand"><VideoraBrand compact={compact} /></div>}
     </div>
-    <div className="agent-header-actions"><span className="agent-live"><i />Live</span><button type="button" className="agent-header-new" aria-label="New chat" title="New chat" onClick={onNew}><Plus size={16} />{!compact && "New chat"}</button><button type="button" className="agent-header-expand" aria-label={compact ? 'Expand VideoraAI to full view' : 'Collapse VideoraAI to floating chat'} title={compact ? 'Expand VideoraAI to full view' : 'Collapse VideoraAI to floating chat'} onClick={onToggleExpand}>{compact ? <Maximize2 size={17} /> : <Minimize2 size={17} />}</button><button type="button" className="agent-header-close" aria-label="Close VideoraAI" title="Close VideoraAI" onClick={onClose}><X size={17} /></button></div>
+    <div className="agent-header-actions">
+      {conversationSwitch}
+      <span className="agent-live"><i />Live</span>
+      <button type="button" className="agent-header-new" aria-label="New chat" title="New chat" onClick={onNew}><Plus size={16} />{!compact && "New chat"}</button>
+      <button type="button" className="agent-header-expand" aria-label={compact ? 'Expand VideoraAI to full view' : 'Collapse VideoraAI to floating chat'} title={compact ? 'Expand VideoraAI to full view' : 'Collapse VideoraAI to floating chat'} onClick={onToggleExpand}>{compact ? <Maximize2 size={17} /> : <Minimize2 size={17} />}</button>
+      <button type="button" className="agent-header-close" aria-label="Close VideoraAI" title="Close VideoraAI" onClick={onClose}><X size={17} /></button>
+    </div>
   </header>;
 }

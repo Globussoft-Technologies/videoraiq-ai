@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, CircleAlert, X } from 'lucide-react';
+import { MessageSquare, Mic } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAgentConversations } from './useAgentConversations';
+import { useAgentVoice } from './useAgentVoice';
 import { useTheme } from '@/theme/ThemeContext';
 import { useApi } from '@/hooks/useApi';
+import { usePermissions } from '@/context/PermissionContext';
+import { isLocalSetup } from '@/utils/jwt';
 import { getNvrs } from '@/helpers/configure';
+import AgentNvrForm from './AgentNvrForm';
+import CommandPanel from './CommandPanel';
+import { commandName, localCommands } from './slashCommands';
+import { hasRtspUrl } from './nvrIntent';
+import { credentialKind } from './credentialGuard';
 import { getRoles } from '@/helpers/administer';
 import { getDepartments, getLocations } from '@/helpers/monitoring';
 import { timings } from './data';
@@ -15,6 +24,7 @@ import LiveStats from './LiveStats';
 import ChatLog from './ChatLog';
 import ApprovalDialog from './ApprovalDialog';
 import ChatInput, { clearNewChatDraft } from './ChatInput';
+import VoicePanel from './VoicePanel';
 import Toasts from './Toasts';
 import { agentApi } from './agentApi';
 import { useAgentDashboardMetrics } from './useAgentDashboardMetrics';
@@ -34,13 +44,20 @@ function LiveAgentUI({ mode = 'full', onClose, onExpand, panelPosition, onPanelP
   const location = useLocation();
   const compact = mode === 'compact';
   const expandedSelection = compact ? undefined : location.state?.agentExpandedChatId;
-  const { conversations, activeId, messages, sending, lockReason, uncertain, retryUncertain, discardUncertain, historyLoading, historyError: historyApiError, threadLoading, threadError, newChat, selectChat, deleteChat, renameChat, send, approval, hasPendingApproval, decisionError, dismissApproval, reopenApproval, decide, recover, stop } = useAgentConversations({ loadHistory: !compact, restoreChat: !compact && expandedSelection === undefined, initialChatId: compact ? initialChatId : expandedSelection });
-  const { channels, cameras, detections, incidents, cameraBars, detectionBars, analyticsReady } = useAgentDashboardMetrics();
+  const { conversations, activeId, messages, sending, lockReason, uncertain, retryUncertain, discardUncertain, historyLoading, historyError: historyApiError, threadLoading, threadError, newChat, selectChat, refreshList, deleteChat, renameChat, send, approval, hasPendingApproval, decisionError, dismissApproval, reopenApproval, decide, recover, stop } = useAgentConversations({ loadHistory: !compact, restoreChat: !compact && expandedSelection === undefined, initialChatId: compact ? initialChatId : expandedSelection });
+  const { channels, refreshChannels, cameras, detections, incidents, cameraBars, detectionBars, analyticsReady } = useAgentDashboardMetrics();
+  const { permissions } = usePermissions();
+  const canAddNvr = permissions?.NVR?.create === true && !isLocalSetup() && import.meta.env.VITE_KHANBAS !== 'true';
+  const [nvrSetup, setNvrSetup] = useState(null);
+  const [commandResult, setCommandResult] = useState(null);
+  const [remoteCommands, setRemoteCommands] = useState([]);
+  const commandPending = useRef(false);
+  const retryCommand = useRef(null);
   const needsDeviceNames = hasPendingApproval || messages.some((message) => message.role === 'assistant' && (
     /\b[0-9a-f]{24}\b/i.test(message.text)
     || /\b(?:channel|camera|nvr|record|device)s?\s+ids?\b/i.test(message.text)
   ));
-  const { data: nvrInventory } = useApi(() => getNvrs(0, 500), [], { enabled: needsDeviceNames });
+  const { data: nvrInventory, refetch: refreshNvrs } = useApi(() => getNvrs(0, 500), [], { enabled: needsDeviceNames });
   const needsAdminNames = Boolean(approval?.proposals?.some((proposal) => proposal.kind === 'admin'));
   const { data: adminNames } = useApi(async () => {
     const results = await Promise.allSettled([getRoles(0, 200), getDepartments({ limit: 200 }), getLocations(0, 200)]);
@@ -79,6 +96,7 @@ function LiveAgentUI({ mode = 'full', onClose, onExpand, panelPosition, onPanelP
   const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [historyError, setHistoryError] = useState('');
+  const [voiceView, setVoiceView] = useState(false);
   const [composerVersion, setComposerVersion] = useState(0);
   const [showAnalyticsStatus, setShowAnalyticsStatus] = useState(false);
   const [activeCard, setActiveCard] = useState(-1);
@@ -94,6 +112,7 @@ function LiveAgentUI({ mode = 'full', onClose, onExpand, panelPosition, onPanelP
   const proposalExpiry = Date.parse(latestAssistant?.proposal?.expiresAt);
   const expiredProposal = hasPendingApproval && latestAssistant?.status === 'approval_required'
     && (!Number.isFinite(proposalExpiry) || proposalExpiry <= approvalNow);
+  const nvrApproval = approval?.proposals?.find((proposal) => proposal.kind === 'nvr' || proposal.proposal?.kind === 'nvr');
   const showInputToast = (message) => {
     const id = crypto.randomUUID();
     setToasts((current) => [...current.slice(-1), { id, text: message, type: 'error' }]);
@@ -105,10 +124,50 @@ function LiveAgentUI({ mode = 'full', onClose, onExpand, panelPosition, onPanelP
   useEffect(() => { if (threadError) showInputToast(threadError); }, [threadError]);
   useEffect(() => { if (historyError || historyApiError) showInputToast(historyError || historyApiError); }, [historyError, historyApiError]);
 
+  const composerLock = uncertain?.conversationId === activeId ? 'Delivery uncertain. Retry or discard to continue.'
+    : expiredProposal ? 'Proposal expired. Start a new chat to continue.' : lockReason;
+  const routeNvrRequest = (text) => {
+    const kind = credentialKind(text);
+    if (kind === 'account') {
+      showInputToast('Message withheld from chat. Keep account passwords, API keys, tokens, and verification codes out of chat.');
+      return true;
+    }
+    if (kind !== 'nvr') return false;
+    const setupMode = hasRtspUrl(text) ? 'direct' : 'discover';
+    if (canAddNvr) setNvrSetup({ mode: setupMode, withheld: kind === 'nvr' });
+    else showInputToast('Adding NVRs is unavailable for this account or setup.');
+    return true;
+  };
+  const refreshNvrInventory = () => {
+    if (needsDeviceNames) refreshNvrs();
+    refreshChannels();
+    window.dispatchEvent(new Event('nvr-cameras-changed'));
+  };
+  const voice = useAgentVoice({
+    activeId, messages, sending, lockReason: composerLock, uncertain,
+    blocked: threadLoading || hasPendingApproval || Boolean(nvrSetup), send,
+    onNvrRequest: (text) => {
+      if (routeNvrRequest(text)) return true;
+      if (commandName(text) === null) return false;
+      runCommand(text);
+      return true;
+    },
+    onToast: showInputToast,
+  });
+  const endVoice = voice.end;
+  const showChat = () => {
+    endVoice();
+    setVoiceView(false);
+  };
+  const openChat = (id) => {
+    if (id !== activeId) endVoice();
+    return selectChat(id);
+  };
+
   const changeMode = (mode) => { setSidebarMode(mode); try { localStorage.setItem(MODE_KEY, mode); } catch { /* The layout still works without storage. */ } };
   const closeMobile = useCallback(() => setMobileOpen(false), []);
   const toggleSidebar = () => { if (isNarrow) setMobileOpen((open) => !open); else changeMode(sidebarMode === 'collapsed' ? 'full' : 'collapsed'); };
-  const startNew = useCallback(async () => { try { clearNewChatDraft(); await newChat(); setComposerVersion((version) => version + 1); setHistoryError(''); } catch { setHistoryError('Could not create a conversation. Try again.'); } }, [newChat]);
+  const startNew = useCallback(async () => { try { endVoice(); clearNewChatDraft(); await newChat(); setComposerVersion((version) => version + 1); setHistoryError(''); } catch { setHistoryError('Could not create a conversation. Try again.'); } }, [endVoice, newChat]);
   useEffect(() => {
     const onShortcut = (event) => {
       if (event.ctrlKey && event.altKey && !event.shiftKey && !event.metaKey && !event.repeat && event.code === 'KeyN') {
@@ -121,9 +180,99 @@ function LiveAgentUI({ mode = 'full', onClose, onExpand, panelPosition, onPanelP
   }, [startNew]);
   const confirmDelete = async () => { if (!deleteTarget) return; setDeleting(true); try { await deleteChat(deleteTarget.id); setDeleteTarget(null); setHistoryError(''); } catch (error) { setHistoryError(error?.response?.data?.body?.message || 'Could not delete the conversation. Try again.'); } finally { setDeleting(false); } };
   const rename = async (id, title) => { try { await renameChat(id, title); setHistoryError(''); } catch (error) { setHistoryError(error?.response?.data?.body?.message || 'Could not rename the conversation. Try again.'); throw error; } };
-  const ask = (question, options) => send(question, options);
-  const closeAgent = () => { if (onClose) onClose(); else navigate(location.state?.agentReturnTo || '/dashboard', { state: { agentOpenCompact: false } }); };
+  const commands = (remoteCommands.length ? remoteCommands : localCommands)
+    .filter((entry) => canAddNvr || entry.name !== 'add_nvr');
+  useEffect(() => {
+    let active = true;
+    agentApi.commands().then((result) => {
+      if (active && Array.isArray(result?.commands)) setRemoteCommands(result.commands.filter((entry) => typeof entry?.name === 'string'));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const runCommand = async (text) => {
+    if (commandPending.current) {
+      showInputToast('Wait for the current command to finish.');
+      return true;
+    }
+    commandPending.current = true;
+    const name = commandName(text);
+    let id = activeId;
+    try {
+      if (name === 'new' || name === 'clear') {
+        await startNew();
+        setCommandResult(null);
+        return true;
+      }
+      if (name === 'delete') {
+        if (id) setDeleteTarget({ id });
+        else showInputToast('Open a chat before using /delete.');
+        return true;
+      }
+      if (name === 'stop') {
+        const running = [...messages].reverse().find((message) => message.role === 'assistant'
+          && message.runId && ['queued', 'running', 'verification_pending'].includes(message.status));
+        if (running) await stop(running.runId);
+        else showInputToast('There is no active run to stop.');
+        return true;
+      }
+      if (!id && (['add_nvr', 'add-nvr', 'addnvr', 'cameras', 'license', 'licence'].includes(name) || (name === 'report' && /\s+\S/.test(text.trim())))) {
+        const created = await agentApi.create();
+        id = created.conversation_id || created.id;
+        if (!id) throw new Error('Could not start a conversation for this command.');
+        await selectChat(id);
+        refreshList().catch(() => {});
+      }
+      const command = text.trim();
+      const previous = retryCommand.current;
+      const requestId = previous && previous.id === id && previous.command === command
+        ? previous.requestId : crypto.randomUUID().replaceAll('-', '');
+      retryCommand.current = { id, command, requestId };
+      const result = await agentApi.command(id, command, requestId);
+      retryCommand.current = null;
+      if (result.withheld) {
+        showInputToast('Command withheld from chat. Enter recorder credentials only in the NVR form.');
+      } else if (result.ok && (result.run_id || result.conversation_id || name === 'rename' || name === 'compact')) {
+        setCommandResult(null);
+        await selectChat(result.conversation_id || id);
+        refreshList().catch(() => {});
+      } else {
+        setCommandResult({ ...result, command: result.command || name, conversationId: id,
+          ...(name === 'help' && !result.commands?.length ? { commands } : {}) });
+      }
+    } catch (failure) {
+      if (failure?.response?.status < 500) retryCommand.current = null;
+      if (name === 'help' && [404, 405, 501].includes(failure?.response?.status)) {
+        setCommandResult({ command: 'help', commands });
+      } else {
+        showInputToast(failure?.response?.data?.message || failure.message || 'Could not run the command.');
+      }
+    } finally {
+      commandPending.current = false;
+    }
+    return true;
+  };
+  const ask = (question, options) => {
+    endVoice();
+    return routeNvrRequest(question) || (commandName(question) !== null ? runCommand(question) : send(question, options));
+  };
+  const downloadCommandExport = async (format) => {
+    if (!commandResult?.conversationId) return;
+    try {
+      const blob = await agentApi.exportConversation(commandResult.conversationId, format);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'chat.' + format;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch {
+      showInputToast('Could not download this chat.');
+    }
+  };
+  const closeAgent = () => { endVoice(); if (onClose) onClose(); else navigate(location.state?.agentReturnTo || '/dashboard', { state: { agentOpenCompact: false } }); };
   const toggleExpand = () => {
+    endVoice();
     if (compact) { onExpand?.(activeId); return; }
     navigate(location.state?.agentReturnTo || '/dashboard', { state: { agentOpenCompact: true, agentCompactChatId: activeId } });
   };
@@ -155,18 +304,41 @@ function LiveAgentUI({ mode = 'full', onClose, onExpand, panelPosition, onPanelP
   useEffect(() => { const id = window.setInterval(() => setActiveCard((current) => (current + 1) % 4), timings.card); return () => window.clearInterval(id); }, []);
   useEffect(() => () => { toastTimers.current.forEach(window.clearTimeout); }, []);
 
+  const switchInSidebar = !compact && (isNarrow ? mobileOpen : sidebarMode !== 'collapsed');
+  const conversationSwitch = null;
+  /* Temporarily hide the Text chat / Voice switcher in every layout.
+  const conversationSwitch = (
+    <div className="agent-conversation-switch" role="group" aria-label="Conversation mode">
+      <button type="button" title="Text chat" aria-pressed={!voiceView} onClick={() => { showChat(); closeMobile(); }}><MessageSquare size={15} aria-hidden="true" /><span className={compact ? 'sr-only' : undefined}>Text chat</span></button>
+      <button type="button" title="Voice" aria-pressed={voiceView} onClick={() => { setVoiceView(true); closeMobile(); }}><Mic size={15} aria-hidden="true" /><span className={compact ? 'sr-only' : undefined}>Voice</span></button>
+    </div>
+  );
+*/
+
   return <div ref={rootRef} className={`agent-ui agent-workspace ${messages.length ? 'agent-has-thread' : ''} ${compact ? 'agent-compact' : ''} ${isNarrow ? 'agent-narrow' : ''}`} data-agent-theme={theme} style={compact ? panelPosition : undefined}>
     <div className="agent-glow agent-g1" /><div className="agent-glow agent-g2" />
     <svg className="agent-watermark" viewBox="0 0 100 100" aria-hidden="true"><path d="M10 15 50 85 90 15" fill="none" stroke="var(--ac, #6a2fe0)" strokeWidth="14" strokeLinecap="round" strokeLinejoin="round" /></svg>
-    {!compact && <ChatHistorySidebar mode={sidebarMode} mobileOpen={mobileOpen} isNarrow={isNarrow} onModeChange={changeMode} onToggle={toggleSidebar} onMobileClose={closeMobile} conversations={conversations} activeId={activeId} onSelect={selectChat} onNew={startNew} onRename={rename} onDelete={setDeleteTarget} loading={historyLoading} onError={showInputToast} getConversation={agentApi.get} />}
+    {!compact && <ChatHistorySidebar conversationSwitch={switchInSidebar ? conversationSwitch : null} mode={sidebarMode} mobileOpen={mobileOpen} isNarrow={isNarrow} onModeChange={changeMode} onToggle={toggleSidebar} onMobileClose={closeMobile} conversations={conversations} activeId={activeId} onSelect={openChat} onNew={startNew} onRename={rename} onDelete={setDeleteTarget} loading={historyLoading} onError={showInputToast} getConversation={agentApi.get} />}
     <main className="agent-main">
       <div className="agent-main-content">
-        <div className="agent-page-header"><Header compact={compact} sidebarCollapsed={sidebarMode === 'collapsed' && !isNarrow && !mobileOpen} onToggleSidebar={toggleSidebar} onToggleExpand={toggleExpand} onNew={startNew} onClose={closeAgent} onPanelPointerDown={onPanelPointerDown} /></div>
-        <div className={`agent-app ${capabilitiesOpen ? 'show-capabilities' : ''}`}>{capabilitiesOpen && !isNarrow && !compact && <CapabilitiesDrawer onClose={() => setCapabilitiesOpen(false)} theme={theme} />}{threadLoading ? <div className="agent-thread-state" role="status">Loading conversation…</div> : messages.length ? <ChatLog messages={messages} sending={sending} onSend={ask} onRecover={(id) => recover(id).catch((error) => showInputToast(error.message))} onStop={(id) => stop(id).catch((error) => showInputToast(error.message))} onReview={reopenApproval} onNewChat={startNew} entityNames={entityNames} theme={theme} /> : <div className="agent-home-content"><Hero ticker={analyticsReady && showAnalyticsStatus ? 'Analytics report refreshed' : cameras === null ? 'Checking camera status…' : `Monitoring ${cameras} cameras live`} activeCard={activeCard} onAsk={ask} /><LiveStats cameras={cameras} detections={detections} incidents={incidents} cameraBars={cameraBars} detectionBars={detectionBars} /></div>}{uncertain?.conversationId === activeId && <div className="agent-pending-notice agent-delivery-notice" role="alert"><span className="agent-pending-icon"><CircleAlert size={17} /></span><span className="agent-pending-copy"><strong>Message delivery uncertain</strong><small>Retry safely uses the same message ID.</small></span><span className="agent-delivery-actions"><button type="button" onClick={() => retryUncertain().catch((error) => showInputToast(error.message))}>Retry</button><button type="button" onClick={discardUncertain}>Discard</button></span></div>}{hasPendingApproval && !approval && <div className="agent-pending-notice" role="status"><span className="agent-pending-icon"><CircleAlert size={16} /></span><span className="agent-pending-copy"><strong>{expiredProposal ? 'Proposal expired' : 'Change awaiting review'}</strong><small>{expiredProposal ? 'Start a new chat to continue.' : 'Nothing has changed yet.'}</small></span><button type="button" onClick={expiredProposal ? startNew : reopenApproval}>{expiredProposal ? 'Start new chat' : 'Review'} <ArrowRight size={14} /></button></div>}{(!activeId || !threadLoading) && <ChatInput key={`${activeId || 'new'}-${composerVersion}`} onSend={ask} sending={sending} lockReason={uncertain?.conversationId === activeId ? 'Delivery uncertain. Retry or discard to continue.' : expiredProposal ? 'Proposal expired. Start a new chat to continue.' : lockReason} conversationId={activeId} onToast={showInputToast} />}</div>
+        <div className="agent-page-header"><Header compact={compact} conversationSwitch={compact ? conversationSwitch : null} sidebarCollapsed={sidebarMode === 'collapsed' && !isNarrow && !mobileOpen} onToggleSidebar={toggleSidebar} onToggleExpand={toggleExpand} onNew={startNew} onClose={closeAgent} onPanelPointerDown={onPanelPointerDown} /></div>
+        <div className={`agent-app ${voiceView ? 'agent-voice-app' : ''} ${capabilitiesOpen ? 'show-capabilities' : ''}`}>{capabilitiesOpen && !isNarrow && !compact && <CapabilitiesDrawer onClose={() => setCapabilitiesOpen(false)} theme={theme} />}
+          {!compact && !switchInSidebar && conversationSwitch}
+          {voiceView ? <VoicePanel voice={voice} onShowChat={showChat} busy={sending || threadLoading || hasPendingApproval} lockReason={composerLock} />
+            : threadLoading ? <div className="agent-thread-state" role="status">Loading conversation…</div> : messages.length ? <ChatLog messages={messages} sending={sending} onSend={ask} onRecover={(id) => recover(id).catch((error) => showInputToast(error.message))} onStop={(id) => stop(id).catch((error) => showInputToast(error.message))} onReview={reopenApproval} onNewChat={startNew} entityNames={entityNames} theme={theme} /> : <div className="agent-home-content"><Hero ticker={analyticsReady && showAnalyticsStatus ? 'Analytics report refreshed' : cameras === null ? 'Checking camera status…' : `Monitoring ${cameras} cameras live`} activeCard={activeCard} onAsk={ask} /><LiveStats cameras={cameras} detections={detections} incidents={incidents} cameraBars={cameraBars} detectionBars={detectionBars} /></div>}{uncertain?.conversationId === activeId && <div className="agent-pending-notice agent-delivery-notice" role="alert"><span className="agent-pending-icon"><CircleAlert size={17} /></span><span className="agent-pending-copy"><strong>Message delivery uncertain</strong><small>Retry safely uses the same message ID.</small></span><span className="agent-delivery-actions"><button type="button" onClick={() => retryUncertain().catch((error) => showInputToast(error.message))}>Retry</button><button type="button" onClick={discardUncertain}>Discard</button></span></div>}{hasPendingApproval && !approval && <div className="agent-pending-notice" role="status"><span className="agent-pending-icon"><CircleAlert size={16} /></span><span className="agent-pending-copy"><strong>{expiredProposal ? 'Proposal expired' : 'Change awaiting review'}</strong><small>{expiredProposal ? 'Start a new chat to continue.' : 'Nothing has changed yet.'}</small></span><button type="button" onClick={expiredProposal ? startNew : reopenApproval}>{expiredProposal ? 'Start new chat' : 'Review'} <ArrowRight size={14} /></button></div>}{!voiceView && (!activeId || !threadLoading) && <ChatInput key={`${activeId || 'new'}-${composerVersion}`} onSend={ask} sending={sending} lockReason={composerLock} conversationId={activeId} commands={commands} onToast={showInputToast} />}</div>
       </div>
     </main>
     <Toasts items={toasts} />
-    <ApprovalDialog approval={approval} error={decisionError} entityNames={entityNames} onDecide={decide} onClose={dismissApproval} onNewChat={startNew} theme={theme} />
+    {commandResult && <CommandPanel key={commandResult.command} result={commandResult} onClose={() => setCommandResult(null)}
+      onOpenChat={(id) => { setCommandResult(null); openChat(id); }}
+      onDownload={downloadCommandExport} onReport={(command) => { setCommandResult(null); runCommand(command); }} />}
+    {nvrSetup && canAddNvr && <AgentNvrForm initialMode={nvrSetup.mode} withheld={nvrSetup.withheld} onClose={() => setNvrSetup(null)} onChanged={refreshNvrInventory} />}
+    {nvrApproval ? <AgentNvrForm key={nvrApproval.actionId}
+      actionId={nvrApproval.actionId} onClose={() => {
+        dismissApproval(nvrApproval.actionId);
+        selectChat(activeId).catch((error) => showInputToast(error.message));
+      }}
+      onChanged={refreshNvrInventory} /> : <ApprovalDialog approval={approval} error={decisionError} entityNames={entityNames} onDecide={decide} onClose={dismissApproval} onEndVoice={voice.status ? endVoice : undefined} onNewChat={startNew} theme={theme} />}
     {deleteTarget && <div className="agent-confirm-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDeleteTarget(null); }}><div className="agent-confirm" role="alertdialog" aria-modal="true" aria-labelledby="agent-delete-title" aria-describedby="agent-delete-desc"><button className="agent-confirm-close" type="button" aria-label="Cancel delete" onClick={() => setDeleteTarget(null)}><X size={17} /></button><h2 id="agent-delete-title">Delete conversation?</h2><p id="agent-delete-desc">This chat will be removed from your history, and you won’t be able to open it again here.</p><div><button type="button" onClick={() => setDeleteTarget(null)} disabled={deleting}>Cancel</button><button type="button" onClick={confirmDelete} disabled={deleting}>{deleting ? 'Deleting…' : 'Delete'}</button></div></div></div>}
   </div>;
 }

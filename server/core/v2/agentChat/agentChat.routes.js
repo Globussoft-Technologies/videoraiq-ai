@@ -1,13 +1,25 @@
 import { Router } from "express";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { performance } from "node:perf_hooks";
 import config from "config";
+import multer from "multer";
+import { transcribeAgentAudio } from "./agentSpeech.js";
 import { createHash, randomBytes } from "node:crypto";
 import InventoryExportGrant from './inventoryExportGrant.model.js';
 
 const router = Router();
+const audioUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 1, fieldSize: 128 } }).single("audio");
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_MESSAGE_LENGTH = 16_000;
+// Agent voice transcription is the only Gemini-backed part of Voice Mode. Its
+// credentials are deliberately independent from the Assistant provider.
+const DEFAULT_TRANSCRIPTION_MODEL = "gemini-3.8-flash";
+const TRANSCRIPTION_TLS_ERRORS = new Set([
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "SELF_SIGNED_CERT_IN_CHAIN", "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "CERT_HAS_EXPIRED", "ERR_TLS_CERT_ALTNAME_INVALID",
+]);
 const AGENT_PROXY_HEADER = 'X-Agent-Backend-Key';
 const sessionCache = new Map();
 const pendingSignIns = new Map();
@@ -17,6 +29,19 @@ const exportKey = () => randomBytes(16).toString('hex');
 
 function configured(name, fallback) {
   return process.env[name] ?? (config.has(name) ? config.get(name) : fallback);
+}
+
+function configuredAny(names, fallback) {
+  for (const name of names) {
+    const value = configured(name, undefined);
+    if (value !== undefined && value !== null && String(value).trim()) return value;
+  }
+  return fallback;
+}
+
+function recordTiming(stage, started, ids = {}) {
+  if (process.env.VIDEORAI_AGENT_TIMINGS !== 'true') return;
+  console.info('[agent-chat timing]', { stage, duration_ms: Math.round(performance.now() - started), ...ids });
 }
 
 function timeout(name, fallback) {
@@ -52,7 +77,7 @@ async function agentSession(token, baseUrl, refresh = false) {
   }
   const key = createHash('sha256').update(token).digest('hex');
   const cached = sessionCache.get(key);
-  if (!refresh && cached?.expiresAt - 300_000 > Date.now()) return cached.session;
+  if (!refresh && cached?.expiresAt - 30_000 > Date.now()) return cached.session;
   if (pendingSignIns.has(key)) return pendingSignIns.get(key);
   const signIn = (async () => {
     const response = await fetch(`${baseUrl}/agent/sign-in`, {
@@ -78,24 +103,39 @@ async function agentSession(token, baseUrl, refresh = false) {
   return signIn;
 }
 
-async function access(req, res, next) {
+function requireDashboardAccess(req, res, next) {
   if (String(configured("DETECTION_AGENT_ENABLED", configured("VIDEORAI_AGENT_ENABLED", false))) !== "true") {
     return error(res, 503, "AGENT_DISABLED", "VideoraAI chat is not enabled.");
   }
+  if (!req.get('x-access-token') || req.verified?.userData?.tokenType === 'detection-agent') {
+    return error(res, 401, 'UNAUTHENTICATED', 'A dashboard token is required.');
+  }
+  return next();
+}
+
+async function access(req, res, next) {
   const baseUrl = agentBaseUrl();
   if (!baseUrl) return error(res, 503, "AGENT_DISABLED", "VideoraAI chat is not configured.");
   const token = req.get('x-access-token');
-  if (!token || req.verified?.userData?.tokenType === 'detection-agent') return error(res, 401, 'UNAUTHENTICATED', 'A dashboard token is required.');
   if (req.path === '/sign-out' && !sessionCache.has(createHash('sha256').update(token).digest('hex'))) return res.json({ signed_out: true });
+  const started = performance.now();
   try {
     const session = await agentSession(token, baseUrl);
     res.locals.agentChat = { baseUrl, session, token };
+    res.locals.agentSessionElapsed = performance.now() - started;
     return next();
   } catch (cause) {
     if (cause.proxyKeyRequired) {
       const keyConfigured = Boolean(configured('VIDEORAI_AGENT_PROXY_KEY', ''));
       return error(res, 502, keyConfigured ? 'AGENT_PROXY_KEY_REJECTED' : 'AGENT_PROXY_KEY_REQUIRED',
         keyConfigured ? 'Agent service gateway rejected the proxy key.' : 'Agent service gateway key is missing.');
+    }
+    const certificateError = cause?.cause?.code;
+    if (["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "SELF_SIGNED_CERT_IN_CHAIN", "DEPTH_ZERO_SELF_SIGNED_CERT"].includes(certificateError)) {
+      return error(res, 502, "AGENT_TLS_UNTRUSTED", "The backend could not verify the agent gateway certificate.");
+    }
+    if (cause?.name === "TimeoutError" || cause?.name === "AbortError") {
+      return error(res, 504, "AGENT_TIMEOUT", "The agent gateway did not finish sign-in in time.");
     }
     const unauthorized = cause.status === 401 || cause.status === 403;
     return error(res, unauthorized ? 401 : 502, unauthorized ? 'UNAUTHENTICATED' : 'AGENT_UNAVAILABLE', 'Could not start an agent session.');
@@ -117,7 +157,9 @@ function agentError(res, upstream) {
   )).catch(() => error(res, 502, "AGENT_UNAVAILABLE", "The agent service returned an invalid response."));
 }
 
-async function forward(req, res, method, path, body) {
+async function forward(req, res, method, path, body, minimumTimeout = 0) {
+  const started = performance.now();
+  const ids = { request_id: body?.request_id, conversation_id: req.params.cid, run_id: req.params.rid };
   try {
     const send = () => fetch(`${res.locals.agentChat.baseUrl}${path}`, {
       method,
@@ -127,7 +169,7 @@ async function forward(req, res, method, path, body) {
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(timeout("DETECTION_AGENT_TIMEOUT_MS", timeout("VIDEORAI_AGENT_TIMEOUT_MS", 25_000))),
+      signal: AbortSignal.timeout(Math.max(minimumTimeout, timeout("DETECTION_AGENT_TIMEOUT_MS", timeout("VIDEORAI_AGENT_TIMEOUT_MS", 25_000)))),
     });
     let upstream = await send();
     if (upstream.status === 401) {
@@ -139,17 +181,113 @@ async function forward(req, res, method, path, body) {
     if (!upstream.headers.get("content-type")?.includes("application/json")) {
       return error(res, 502, "AGENT_UNAVAILABLE", "The agent service returned an invalid response.");
     }
-    return res.status(upstream.status).json(await upstream.json());
+    const result = await upstream.json();
+    if (body?.request_id || req.params.rid) {
+      const runId = result?.run_id;
+      if (typeof runId === 'string' && ID.test(runId)) ids.run_id = runId;
+      if (body?.request_id && res.locals.agentSessionElapsed != null && process.env.VIDEORAI_AGENT_TIMINGS === 'true') {
+        console.info('[agent-chat timing]', { stage: 'session', duration_ms: Math.round(res.locals.agentSessionElapsed), ...ids });
+      }
+    }
+    return res.status(upstream.status).json(result);
   } catch (cause) {
     const timedOut = cause?.name === "TimeoutError" || cause?.name === "AbortError";
     return error(res, timedOut ? 504 : 502, timedOut ? "AGENT_TIMEOUT" : "AGENT_UNAVAILABLE", "The agent service did not respond.");
+  } finally {
+    if (body?.request_id || req.params.rid) recordTiming(body?.request_id ? 'agent_submit' : 'run_read', started, ids);
   }
 }
 
+router.use(requireDashboardAccess);
+router.post("/transcribe", (req, res, next) => {
+  res.locals.audioUploadStarted = performance.now();
+  audioUpload(req, res, (cause) => {
+    if (cause?.code === "LIMIT_FILE_SIZE") return error(res, 413, "AUDIO_TOO_LARGE", "Recording exceeds the 10 MB upload limit.");
+    if (cause) return error(res, 400, "INVALID_AUDIO", "Upload one audio recording.");
+    return next();
+  });
+}, async (req, res) => {
+  const audio = req.file;
+  if (!audio?.buffer.length || !/^audio\/(?:webm|mp4|ogg|wav|mpeg|flac|aac|x-wav|m4a|x-m4a)(?:;|$)/i.test(audio.mimetype)) {
+    return error(res, 400, "INVALID_AUDIO", "Audio recording is required.");
+  }
+  const apiKey = String(configured("GEMINI_API_KEY", "") || "").trim();
+  if (!apiKey) return error(res, 503, "VOICE_UNAVAILABLE", "Agent voice transcription is not configured on this server.");
+  const requestId = typeof req.body?.request_id === 'string' && /^[a-f0-9]{32}$/i.test(req.body.request_id) ? req.body.request_id : undefined;
+  const ids = { request_id: requestId };
+  recordTiming('audio_upload', res.locals.audioUploadStarted, ids);
+  const started = performance.now();
+  const controller = new AbortController();
+  const onClose = () => controller.abort();
+  // Audio upload plus Gemini inference can legitimately take longer than the
+  // Agent sign-in timeout. Reuse the configured stream timeout (60s in
+  // development) unless a dedicated transcription timeout is provided.
+  const transcriptionTimeout = timeout(
+    "VIDEORAI_AGENT_TRANSCRIPTION_TIMEOUT_MS",
+    timeout("VIDEORAI_AGENT_STREAM_TIMEOUT_MS", 60_000),
+  );
+  const deadline = AbortSignal.timeout(transcriptionTimeout);
+  res.once('close', onClose);
+  try {
+    const text = await transcribeAgentAudio({
+      audio, apiKey, signal: AbortSignal.any([controller.signal, deadline]),
+      baseUrl: String(configured("GEMINI_BASE_URL", "") || "").trim(),
+      model: String(configuredAny([
+        "GEMINI_MODEL",
+        "VIDEORAI_AGENT_TRANSCRIPTION_MODEL",
+      ], DEFAULT_TRANSCRIPTION_MODEL) || "").trim() || DEFAULT_TRANSCRIPTION_MODEL,
+      timeout: transcriptionTimeout,
+    });
+    if (controller.signal.aborted) return;
+    if (deadline.aborted) return error(res, 504, "VOICE_TIMEOUT", "Voice transcription timed out. Try a shorter recording.");
+    if (!text) return error(res, 422, "NO_SPEECH", "No speech was detected in the recording.");
+    return res.set("Cache-Control", "no-store").json({ text });
+  } catch (cause) {
+    if (controller.signal.aborted) return;
+    const providerStatus = Number(cause?.status);
+    if (deadline.aborted || providerStatus === 504 || cause?.name === "TimeoutError" || cause?.name === "AbortError") {
+      return error(res, 504, "VOICE_TIMEOUT", "Voice transcription timed out. Try a shorter recording.");
+    }
+    const tlsCode = cause?.cause?.code;
+    if (TRANSCRIPTION_TLS_ERRORS.has(tlsCode)) {
+      console.warn('[agent-chat] Transcription gateway certificate verification failed', { ...ids, tlsCode });
+      return error(res, 503, "VOICE_UNAVAILABLE", "The server could not verify the transcription service certificate. Use Text chat or contact support.");
+    }
+    console.warn('[agent-chat] Transcription failed', { ...ids, providerStatus: Number.isInteger(providerStatus) ? providerStatus : undefined, invalidJson: cause instanceof SyntaxError });
+    return error(res, 502, "VOICE_FAILED", "Server transcription failed. Try again or use Text chat.");
+  } finally {
+    res.removeListener('close', onClose);
+    recordTiming('gemini_transcription', started, ids);
+  }
+});
 router.use(access);
-router.post("/conversations", (req, res) => forward(req, res, "POST", "/agent/conversations"));
-router.get("/conversations", (req, res) => forward(req, res, "GET", "/agent/conversations"));
-router.get("/conversations/:cid", checkIds, (req, res) => forward(req, res, "GET", `/agent/conversations/${req.params.cid}`));
+router.get('/nvr-forms/:aid', checkIds, (req, res) => forward(req, res, 'GET', `/agent/nvr-forms/${req.params.aid}`));
+for (const step of ['connect', 'cameras', 'direct', 'cancel']) {
+  router.post(`/nvr-forms/:aid/${step}`, checkIds, (req, res) => forward(
+    req, res, 'POST', `/agent/nvr-forms/${req.params.aid}/${step}`, step === 'cancel' ? undefined : req.body, step === 'cancel' ? 10_000 : 130_000,
+  ));
+}
+router.get('/commands', (req, res) => forward(req, res, 'GET', '/agent/commands', undefined, 60_000));
+function runCommand(req, res) {
+  const { command, request_id: requestId } = req.body || {};
+  if (typeof command !== 'string' || command.length > MAX_MESSAGE_LENGTH
+    || !/^\/[a-z][a-z0-9_-]*(?:\s|$)/i.test(command.trim()) || typeof requestId !== 'string' || !ID.test(requestId)) {
+    return error(res, 400, 'INVALID_COMMAND', 'A valid slash command and request ID are required.');
+  }
+  const path = req.params.cid ? `/agent/conversations/${req.params.cid}/commands` : '/agent/commands';
+  return forward(req, res, 'POST', path, { command: command.trim(), request_id: requestId }, 90_000);
+}
+router.post('/commands', runCommand);
+router.post('/conversations/:cid/commands', checkIds, runCommand);
+router.get('/conversations/:cid/export/:format', checkIds, (req, res) => {
+  const { cid, format } = req.params;
+  if (format !== 'md' && format !== 'pdf') return error(res, 400, 'INVALID_FORMAT', 'Choose Markdown or PDF.');
+  return forwardAgentImage(res, `/agent/conversations/${cid}/export/${format}`,
+    format === 'pdf' ? 'application/pdf' : ['text/markdown', 'text/plain'], 'The conversation export is unavailable.');
+});
+router.post("/conversations", (req, res) => forward(req, res, "POST", "/agent/conversations", undefined, 60_000));
+router.get("/conversations", (req, res) => forward(req, res, "GET", "/agent/conversations", undefined, 60_000));
+router.get("/conversations/:cid", checkIds, (req, res) => forward(req, res, "GET", `/agent/conversations/${req.params.cid}`, undefined, 60_000));
 router.delete("/conversations/:cid", checkIds, (req, res) => forward(req, res, "DELETE", `/agent/conversations/${req.params.cid}`));
 router.post("/conversations/:cid/messages", checkIds, (req, res) => {
   const { request_id: requestId, message } = req.body || {};
@@ -157,9 +295,9 @@ router.post("/conversations/:cid/messages", checkIds, (req, res) => {
     || !message.trim() || message.length > MAX_MESSAGE_LENGTH) {
     return error(res, 400, "INVALID_MESSAGE", "A valid request_id and message are required.");
   }
-  return forward(req, res, "POST", `/agent/conversations/${req.params.cid}/messages`, { request_id: requestId, message });
+  return forward(req, res, "POST", `/agent/conversations/${req.params.cid}/messages`, { request_id: requestId, message }, 90_000);
 });
-router.get("/runs/:rid", checkIds, (req, res) => forward(req, res, "GET", `/agent/runs/${req.params.rid}`));
+router.get("/runs/:rid", checkIds, (req, res) => forward(req, res, "GET", `/agent/runs/${req.params.rid}`, undefined, 60_000));
 router.post("/runs/:rid/cancel", checkIds, (req, res) => forward(req, res, "POST", `/agent/runs/${req.params.rid}/cancel`));
 router.post("/runs/:rid/recover", checkIds, (req, res) => forward(req, res, "POST", `/agent/runs/${req.params.rid}/recover`));
 
@@ -170,6 +308,12 @@ router.post('/actions/:aid/decision', checkIds, (req, res) => {
   return forward(req, res, 'POST', `/agent/actions/${req.params.aid}/decision`, { decision, proposalVersion, digest });
 });
 router.get('/capabilities', (req, res) => forward(req, res, 'GET', '/agent/capabilities'));
+router.get('/guides/:name', (req, res) => {
+  const { name } = req.params;
+  if (/^[a-z0-9-]{1,60}\.png$/.test(name)) return forwardAgentImage(res, '/agent/guides/' + name, 'image/png');
+  if (name === 'create-account' || name === 'login') return forward(req, res, 'GET', '/agent/guides/' + name);
+  return error(res, 404, 'NOT_FOUND', 'Guide not found.');
+});
 router.get('/camera-inventory/:inventoryId', (req, res) => {
   const { inventoryId } = req.params;
   if (!/^[a-f0-9]{32}$/i.test(inventoryId)) return error(res, 404, 'ROUTE_NOT_ALLOWED', 'Invalid inventory path.');
@@ -241,7 +385,7 @@ router.get('/reports/:reportId/:fileName', async (req, res) => {
     return res.status(200).set(headers).send(Buffer.from(await upstream.arrayBuffer()));
   } catch { return error(res, 502, 'AGENT_UNAVAILABLE', 'The report is unavailable.'); }
 });
-async function forwardAgentJpeg(res, path) {
+async function forwardAgentImage(res, path, contentType = 'image/jpeg', failureMessage = 'The preview is unavailable.') {
   try {
     const send = () => fetch(res.locals.agentChat.baseUrl + path, {
       headers: { ...gatewayHeaders(), Authorization: `Bearer ${res.locals.agentChat.session}` },
@@ -253,12 +397,13 @@ async function forwardAgentJpeg(res, path) {
       upstream = await send();
     }
     if (!upstream.ok) return agentError(res, upstream);
-    if (!upstream.headers.get('content-type')?.includes('image/jpeg')) return error(res, 502, 'AGENT_UNAVAILABLE', 'Invalid preview response.');
-    return res.status(200).set('Cache-Control', 'private, no-store').type('image/jpeg').send(Buffer.from(await upstream.arrayBuffer()));
-  } catch { return error(res, 502, 'AGENT_UNAVAILABLE', 'The preview is unavailable.'); }
+    const receivedType = upstream.headers.get('content-type')?.split(';')[0].trim();
+    if (![contentType].flat().includes(receivedType)) return error(res, 502, 'AGENT_UNAVAILABLE', failureMessage);
+    return res.status(200).set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }).type(receivedType).send(Buffer.from(await upstream.arrayBuffer()));
+  } catch { return error(res, 502, 'AGENT_UNAVAILABLE', failureMessage); }
 }
 router.get('/actions/:aid/preview', checkIds, (req, res) =>
-  forwardAgentJpeg(res, '/agent/actions/' + req.params.aid + '/preview'));
+  forwardAgentImage(res, '/agent/actions/' + req.params.aid + '/preview'));
 
 export async function serveInventoryExportImage(req, res) {
   const { grant, key } = req.params;
@@ -273,7 +418,7 @@ export async function serveInventoryExportImage(req, res) {
     const image = record?.images.find((item) => item.key === key);
     if (!image) return res.sendStatus(404);
     res.locals.agentChat = { baseUrl, session: record.session };
-    return forwardAgentJpeg(res, '/agent/camera-inventory/' + record.inventoryId + '/images/' + image.file);
+    return forwardAgentImage(res, '/agent/camera-inventory/' + record.inventoryId + '/images/' + image.file);
   } catch {
     return res.sendStatus(502);
   }
@@ -283,7 +428,7 @@ router.get('/camera-inventory/:inventoryId/images/:fileName', (req, res) => {
   if (!inventoryIdPattern.test(inventoryId) || !inventoryFilePattern.test(fileName)) {
     return error(res, 404, 'ROUTE_NOT_ALLOWED', 'Invalid inventory image path.');
   }
-  return forwardAgentJpeg(res, '/agent/camera-inventory/' + inventoryId + '/images/' + fileName);
+  return forwardAgentImage(res, '/agent/camera-inventory/' + inventoryId + '/images/' + fileName);
 });
 router.post('/sign-out', async (req, res) => {
   const { token, baseUrl, session } = res.locals.agentChat;

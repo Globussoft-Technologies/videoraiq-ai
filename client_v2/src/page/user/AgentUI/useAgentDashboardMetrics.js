@@ -54,6 +54,7 @@ export function useAgentDashboardMetrics() {
 
   return {
     channels,
+    refreshChannels: inventory.refetch,
     cameras: camerasOnline,
     detections: todayDetections.data && Number.isFinite(Number(todayDetections.data.totalDetections))
       ? Number(todayDetections.data.totalDetections) : null,

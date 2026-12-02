@@ -19,7 +19,7 @@ export const robotMoves = [
   { className: 'g-cheer', metric: 'criticalAlerts', text: 'Critical alerts', duration: 2500 },
 ];
 
-export const prompts = ['Show me today’s incidents…', 'Which camera is offline?', 'Summarize this week’s detections…'];
+export const prompts = ['Show me today’s incidents…', 'Which camera is offline?', 'Summarize this week’s detections…', 'Type / for commands…'];
 export const actionCards = [
   { title: 'Summarize incidents', description: 'Highlights from the last 7 days', query: 'Summarize all incidents from the last 7 days and highlight the busiest cameras', icon: 'incident', tone: 'i1' },
   { title: 'Camera health', description: 'Find detections that stopped', query: 'Which cameras have detection that is not running right now?', icon: 'camera', tone: 'i2' },

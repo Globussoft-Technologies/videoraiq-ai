@@ -6,12 +6,25 @@ const endpoint = (path = '') => `${base}${path}`;
 const data = (response) => response.data;
 
 export const agentApi = {
+  transcribe: ({ audio, signal, requestId, onUploadProgress }) => {
+    const form = new FormData();
+    form.append('audio', audio);
+    if (requestId) form.append('request_id', requestId);
+    return api.post(endpoint('/transcribe'), form, { signal, timeout: 65_000, onUploadProgress, headers: { 'Content-Type': undefined } }).then(data);
+  },
   list: () => api.get(endpoint('/conversations')).then(data),
-  create: () => api.post(endpoint('/conversations')).then(data),
+  commands: () => api.get(endpoint('/commands')).then(data),
+  nvrForm: (id) => api.get(endpoint(`/nvr-forms/${encodeURIComponent(id)}`)).then(data),
+  nvrStep: (id, step, body) => api.post(endpoint(`/nvr-forms/${encodeURIComponent(id)}/${step}`), body, { timeout: step === 'cancel' ? 10_000 : 150_000 }).then(data),
+  command: (id, command, requestId = crypto.randomUUID().replaceAll('-', '')) => api.post(endpoint(id ? `/conversations/${encodeURIComponent(id)}/commands` : '/commands'), {
+    command, request_id: requestId,
+  }).then(data),
+  exportConversation: (id, format) => api.get(endpoint(`/conversations/${encodeURIComponent(id)}/export/${format}`), { responseType: 'blob' }).then(data),
+  create: (options) => api.post(endpoint('/conversations'), undefined, options).then(data),
   get: (id) => api.get(endpoint(`/conversations/${encodeURIComponent(id)}`)).then(data),
   remove: (id) => api.delete(endpoint(`/conversations/${encodeURIComponent(id)}`)).then(data),
-  send: (id, message, requestId) => api.post(endpoint(`/conversations/${encodeURIComponent(id)}/messages`), { request_id: requestId, message }).then(data),
-  run: (id) => api.get(endpoint(`/runs/${encodeURIComponent(id)}`)).then(data),
+  send: (id, message, requestId, options) => api.post(endpoint(`/conversations/${encodeURIComponent(id)}/messages`), { request_id: requestId, message }, options).then(data),
+  run: (id) => api.get(endpoint(`/runs/${encodeURIComponent(id)}`), { timeout: 35_000 }).then(data),
   cancel: (id) => api.post(endpoint(`/runs/${encodeURIComponent(id)}/cancel`)).then(data),
   recover: (id) => api.post(endpoint(`/runs/${encodeURIComponent(id)}/recover`)).then(data),
   decision: (id, proposal) => api.post(endpoint(`/actions/${encodeURIComponent(id)}/decision`), proposal).then(data),
@@ -25,6 +38,8 @@ export const agentApi = {
     }),
   }).then((response) => response.data),
   capabilities: (signal) => api.get(endpoint('/capabilities'), { signal }).then(data),
+  guide: (name, signal) => api.get(endpoint('/guides/' + encodeURIComponent(name)), { signal, timeout: 10_000 }).then(data),
+  guideImage: (file, signal) => api.get(endpoint('/guides/' + encodeURIComponent(file)), { responseType: 'blob', signal, timeout: 12_000 }).then(data),
   cameraInventory: (id, signal) => api.get(endpoint('/camera-inventory/' + encodeURIComponent(id)), { signal }).then(data),
   cameraInventoryExportLinks: async (id) => {
     const response = await api.post(endpoint('/camera-inventory/' + encodeURIComponent(id) + '/export-links'));

@@ -46,7 +46,7 @@ export function targetLines(proposal, target, entityNames) {
   return changed.length ? changed.map((line) => `${prefix}: ${line}`) : [`${prefix}: ${readable(proposal.operation)}`];
 }
 
-export default function ApprovalDialog({ approval, error, entityNames, onDecide, onClose, onNewChat, theme }) {
+export default function ApprovalDialog({ approval, error, entityNames, onDecide, onClose, onNewChat, onEndVoice, theme }) {
   const proposal = approval?.proposals?.[0];
   const [reviewed, setReviewed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -83,6 +83,6 @@ export default function ApprovalDialog({ approval, error, entityNames, onDecide,
     </div>
     {!expired && <label className="agent-approval-check"><input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} /> I reviewed all {targets.length} {targets.length === 1 ? 'change' : 'changes'}.</label>}
     {(localError || error) && <p className="agent-approval-error" role="alert">{localError || error}</p>}
-    <div className="agent-approval-actions">{!expired && <><button type="button" onClick={() => submit('approve')} disabled={!reviewed || busy}>Approve</button><button type="button" onClick={() => submit('cancel')} disabled={busy}>Cancel change</button></>}{expired && <button type="button" onClick={onNewChat} disabled={busy}>Start new chat</button>}<button type="button" onClick={() => onClose(proposal.actionId)} disabled={busy}>{expired ? 'Close' : 'Later'}</button></div>
+    <div className="agent-approval-actions">{!expired && <><button type="button" onClick={() => submit('approve')} disabled={!reviewed || busy}>Approve</button><button type="button" onClick={() => submit('cancel')} disabled={busy}>Cancel change</button></>}{expired && <button type="button" onClick={onNewChat} disabled={busy}>Start new chat</button>}<button type="button" onClick={() => onClose(proposal.actionId)} disabled={busy}>{expired ? 'Close' : 'Later'}</button>{onEndVoice && <button type="button" onClick={onEndVoice}>End voice mode</button>}</div>
   </section></div>, document.body);
 }

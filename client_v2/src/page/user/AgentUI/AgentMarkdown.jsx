@@ -12,6 +12,7 @@ import { oneLight, oneDark } from 'react-syntax-highlighter/dist/esm/styles/pris
 import 'katex/dist/katex.min.css';
 import { downloadAgentReport } from './AgentExport';
 import { agentApi } from './agentApi';
+import GuideSlides from './GuideSlides';
 import CameraInventoryButton, { inventoryLink } from './CameraInventory';
 import { saveBlob, yieldToBrowser } from './downloadUtils.js';
 
@@ -311,6 +312,12 @@ function MarkdownLink({ href, children, node, ...props }) {
 }
 
 const baseComponents = {
+  p: ({ node, children, ...props }) => {
+    const link = node?.children?.length === 1 ? node.children[0] : null;
+    const href = link?.tagName === 'a' ? link.properties?.href : '';
+    const guide = /^\/agent\/guides\/(create-account|login)$/.exec(href)?.[1];
+    return guide ? <GuideSlides key={guide} guide={guide} /> : <p {...props}>{children}</p>;
+  },
   a: MarkdownLink,
   img: ({ alt }) => <span>{alt || ''}</span>,
   table: ({ children }) => <div className="agent-md-table-wrap" tabIndex={0}><table>{children}</table></div>,
