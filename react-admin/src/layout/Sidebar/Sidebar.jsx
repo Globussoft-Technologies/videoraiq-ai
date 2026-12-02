@@ -45,6 +45,7 @@ const Sidebar = () => {
   const [clientCount, setClientCount] = useState(null);
   const menuRef = useRef(null);
   const triggerRef = useRef(null);
+  const signOutDialogRef = useRef(null);
 
   // The menu exposes two actions, with standard menu keyboard navigation.
   useEffect(() => {
@@ -114,6 +115,11 @@ const Sidebar = () => {
     clearAuthUser();
     setMenuOpen(false);
     navigate("/login", { replace: true });
+  };
+
+  const confirmSignOut = () => {
+    setMenuOpen(false);
+    signOutDialogRef.current.showModal();
   };
 
   // Theme-aware full logo (color in light mode, white in dark mode).
@@ -333,7 +339,8 @@ const Sidebar = () => {
               <button
                 type="button"
                 role="menuitem"
-                onClick={handleLogout}
+                aria-haspopup="dialog"
+                onClick={confirmSignOut}
                 className="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2.5 text-sm font-semibold text-red-600 transition-colors hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10"
               >
                 <LogOut size={16} strokeWidth={2.2} />
@@ -343,6 +350,38 @@ const Sidebar = () => {
           )}
         </div>
       </div>
+      <dialog
+        ref={signOutDialogRef}
+        aria-labelledby="sign-out-title"
+        aria-describedby="sign-out-description"
+        onClose={() => triggerRef.current?.focus()}
+        className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-gray-200 bg-white p-6 text-gray-900 shadow-xl backdrop:bg-black/50 dark:border-white/10 dark:bg-[#12151d] dark:text-white"
+      >
+        <h2 id="sign-out-title" className="text-base font-semibold">
+          Sign out?
+        </h2>
+        <p id="sign-out-description" className="mt-2 text-sm text-gray-600 dark:text-gray-400">
+          Are you sure you want to sign out?
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <form method="dialog">
+            <button
+              type="submit"
+              autoFocus
+              className="cursor-pointer rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold hover:bg-gray-50 dark:border-white/10 dark:hover:bg-white/6"
+            >
+              Cancel
+            </button>
+          </form>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="cursor-pointer rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+          >
+            Sign Out
+          </button>
+        </div>
+      </dialog>
     </aside>
   );
 };
