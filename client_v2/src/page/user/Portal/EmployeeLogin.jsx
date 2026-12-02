@@ -6,19 +6,20 @@ import Cookies from "js-cookie";
 import { Mail, Lock, ShieldCheck, ArrowUpRight, ArrowLeft, CheckCircle2 } from "lucide-react";
 import logo from "@/assets/logo.svg";
 import KhanbasLogo from "@/components/KhanbasLogo";
+import WaveIqLogo from "@/components/WaveIqLogo";
 import heroShot from "@/assets/21.jpg";
+import { IS_ALLWAVE, IS_KHANBAS as isKhanbas } from "@/lib/branding";
 import { PInput, PEye, PButton } from "./PortalFields";
 import { userLogin, forgotPassword } from "@/page/user/Users/api/post/Index";
 import AuthLoader from "@/page/user/Users/AuthLoader";
 import { isLocalSetup } from "@/utils/jwt";
 import "./portal.css";
 
-const isKhanbas = import.meta.env.VITE_KHANBAS === "true";
-
-
 const envValue = (key) => String(import.meta.env[key] || "").trim();
 
 const adminLoginUrl = () => {
+  if (IS_ALLWAVE) return "/admin-login";
+
   const frontendUrl = envValue("VITE_FRONTEND").replace(/\/+$/, "");
 
   if (!isLocalSetup() && frontendUrl === "https://pridehonda.videoraiq.com") {
@@ -196,7 +197,13 @@ export default function EmployeeLogin() {
 
         {/* top bar */}
         <div className="relative z-[2] flex items-center justify-between">
-          {isKhanbas ? <KhanbasLogo /> : <img src={logo} alt="VideoraIQ" className="h-[38px] w-auto block" />}
+          {IS_ALLWAVE ? (
+            <WaveIqLogo width={156} decorative />
+          ) : isKhanbas ? (
+            <KhanbasLogo />
+          ) : (
+            <img src={logo} alt="VideoraIQ" className="h-[38px] w-auto block" />
+          )}
           <div className="inline-flex items-center gap-2 px-3 py-1.5 border border-[rgba(120,160,230,0.24)] rounded-full bg-[rgba(9,13,24,0.5)] backdrop-blur-[6px]">
             <span className="relative w-[7px] h-[7px]">
               <span className="absolute inset-0 rounded-full bg-[#22c55e]" />
@@ -334,7 +341,9 @@ export default function EmployeeLogin() {
             <>
               {/* logo + heading */}
               <div className="flex flex-col items-center text-center mb-6">
-                {isKhanbas ? (
+                {IS_ALLWAVE ? (
+                  <div className="mb-4"><WaveIqLogo /></div>
+                ) : isKhanbas ? (
                   <div className="mb-4"><KhanbasLogo /></div>
                 ) : (
                   <div className="relative w-[66px] h-[66px] flex items-center justify-center mb-4 rounded-full">
@@ -356,7 +365,7 @@ export default function EmployeeLogin() {
               </div>
 
               {/* form */}
-              <form onSubmit={onSubmit} className="flex flex-col gap-[15px]">
+              <form onSubmit={onSubmit} className="vqp-sign-in flex flex-col gap-[15px]">
                 <div className="flex flex-col gap-[7px]">
                   <label className="text-[12.5px] font-semibold text-[#334155]">Username or Email</label>
                   <PInput icon={Mail} name="login" placeholder="you@company.com" value={form.login} onChange={set("login")} />
@@ -416,9 +425,11 @@ export default function EmployeeLogin() {
                 <ArrowUpRight size={15} />
               </button>
 
-              <p className="text-center mt-[14px] font-['JetBrains_Mono',monospace] text-[10.5px] tracking-[0.08em] text-[#9aa4b8]">
-                {isKhanbas ? "© 2026 · SECURE SESSION" : "© 2026 VIDEORAIQ · SECURE SESSION"}
-              </p>
+              {!IS_ALLWAVE && (
+                <p className="text-center mt-[14px] font-['JetBrains_Mono',monospace] text-[10.5px] tracking-[0.08em] text-[#9aa4b8]">
+                  {isKhanbas ? "© 2026 · SECURE SESSION" : "© 2026 VIDEORAIQ · SECURE SESSION"}
+                </p>
+              )}
             </>
           )}
         </div>

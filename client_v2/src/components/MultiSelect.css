@@ -1,0 +1,286 @@
+.vq-multiselect {
+  position: relative;
+}
+
+.vq-multiselect-trigger,
+.vq-multiselect-panel button,
+.vq-multiselect-search input {
+  font: inherit;
+}
+
+.vq-multiselect-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  background: var(--bg2);
+  color: var(--tx);
+  font-size: 14px;
+  line-height: 20px;
+  cursor: pointer;
+  transition: background-color .15s, border-color .15s, color .15s;
+}
+
+.vq-multiselect-trigger:hover:not(:disabled) {
+  border-color: var(--brand);
+}
+
+.vq-multiselect-trigger:disabled {
+  cursor: not-allowed;
+  opacity: .6;
+}
+
+.vq-multiselect-wrap {
+  height: auto;
+  min-height: 40px;
+  padding-block: 8px;
+  text-align: left;
+}
+
+.vq-multiselect-placeholder,
+.vq-multiselect-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vq-multiselect-placeholder {
+  color: var(--ph);
+  font-weight: 500;
+}
+
+.vq-multiselect-selection {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vq-multiselect-wrap .vq-multiselect-selection {
+  flex: 1;
+  flex-wrap: wrap;
+}
+
+.vq-multiselect-wrap .vq-multiselect-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.vq-multiselect-count {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.vq-multiselect-icons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  color: var(--tx3);
+}
+
+.vq-multiselect-chevron {
+  width: 16px;
+  height: 16px;
+  transition: transform .15s;
+}
+
+.vq-multiselect-trigger[aria-expanded='true'] .vq-multiselect-chevron {
+  transform: rotate(180deg);
+}
+
+.vq-multiselect-clear-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.vq-multiselect-clear-icon:hover {
+  color: var(--crit);
+}
+
+.vq-multiselect-panel {
+  z-index: 10030;
+  overflow: hidden;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: var(--bg1solid);
+  box-shadow: 0 10px 15px -3px rgb(0 0 0 / 10%), 0 4px 6px -4px rgb(0 0 0 / 10%);
+}
+
+.vq-multiselect-inline {
+  margin-top: 4px;
+}
+
+.vq-multiselect-dialog-panel {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  min-width: 220px;
+  margin-top: 4px;
+}
+
+.vq-multiselect-panel-above {
+  top: auto;
+  bottom: 100%;
+  margin: 0 0 4px;
+}
+
+.vq-multiselect-actions,
+.vq-multiselect-search {
+  border-bottom: 1px solid var(--bd);
+}
+
+.vq-multiselect-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+}
+
+.vq-multiselect-actions button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.vq-multiselect-actions .vq-multiselect-clear-action {
+  color: var(--crit);
+}
+
+.vq-multiselect-actions button:hover {
+  opacity: .8;
+}
+
+.vq-multiselect-search {
+  padding: 8px;
+}
+
+.vq-multiselect-search > div {
+  position: relative;
+}
+
+.vq-multiselect-search svg {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  transform: translateY(-50%);
+  color: var(--tx3);
+}
+
+.vq-multiselect-search input {
+  width: 100%;
+  height: 32px;
+  padding: 0 8px 0 32px;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  background: var(--bg2);
+  color: var(--tx);
+  font-size: 12px;
+}
+
+.vq-multiselect-search input:focus {
+  outline: none;
+  border-color: var(--brand);
+}
+
+/* Keep the default below the caller's optional max-height utility. */
+@layer components {
+  .vq-multiselect-options {
+    max-height: 220px;
+  }
+}
+
+.vq-multiselect-options {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: 4px;
+}
+
+.vq-multiselect-empty,
+.vq-multiselect-loading {
+  padding: 8px 12px;
+  color: var(--tx3);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.vq-multiselect-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.vq-multiselect-loading svg {
+  animation: vq-multiselect-spin 1s linear infinite;
+}
+
+@keyframes vq-multiselect-spin {
+  to { transform: rotate(360deg); }
+}
+
+.vq-multiselect-header {
+  position: sticky;
+  top: 0;
+  padding: 6px 12px;
+  background: var(--bg2);
+  color: var(--tx2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .025em;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.vq-multiselect-panel .vq-multiselect-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--tx);
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color .15s;
+}
+
+.vq-multiselect-option:hover {
+  background: var(--bg3);
+}
+
+.vq-multiselect-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--bd2);
+  border-radius: 4px;
+}
+
+.vq-multiselect-check-selected {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
+}

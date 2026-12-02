@@ -3,9 +3,9 @@ import logo from "@/assets/logo.svg";
 import logoWhite from "@/assets/videoraiq-logo-white.png";
 import logoColor from "@/assets/videoraiq-logo-color.png";
 import KhanbasLogo from "@/components/KhanbasLogo";
+import WaveIqLogo from "@/components/WaveIqLogo";
+import { IS_ALLWAVE, IS_KHANBAS as isKhanbas } from "@/lib/branding";
 import "./authLoader.css";
-
-const isKhanbas = import.meta.env.VITE_KHANBAS === "true";
 
 // Matches the HTML prototype's boot sequence exactly (VideoraIQ Command.dc.html,
 // this._boot) — message rotates on its own 520ms clock, independent of the
@@ -82,8 +82,8 @@ export default function AuthLoader({ onComplete, pending = false }) {
           <circle cx="120" cy="120" r="114" fill="none" stroke="url(#vqauth-arc)" strokeWidth="2.4" strokeDasharray="120 600" strokeLinecap="round" />
           <defs>
             <linearGradient id="vqauth-arc" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stopColor="#3b82f6" />
-              <stop offset="1" stopColor="#d946ef" />
+              <stop offset="0" stopColor="var(--vq-brand-navy, #3b82f6)" />
+              <stop offset="1" stopColor="var(--vq-brand-orange, #d946ef)" />
             </linearGradient>
           </defs>
         </svg>
@@ -105,14 +105,14 @@ export default function AuthLoader({ onComplete, pending = false }) {
           <div className="vqauth-core-glow" />
           <div className="vqauth-core-float">
             <div className="vqauth-core" style={isKhanbas ? { background: '#090c10', borderRadius: 16 } : undefined}>
-              {isKhanbas ? <KhanbasLogo /> : <img src={logo} alt="VideoraIQ" />}
+              {IS_ALLWAVE ? <WaveIqLogo width={110} decorative onDark={!isLight} /> : isKhanbas ? <KhanbasLogo /> : <img src={logo} alt="VideoraIQ" />}
             </div>
           </div>
         </div>
       </div>
 
       <div className="vqauth-brand">
-        {isKhanbas ? <KhanbasLogo /> : <img src={isLight ? logoColor : logoWhite} alt="VideoraIQ" className="vqauth-brand-logo" />}
+        {IS_ALLWAVE ? <WaveIqLogo onDark={!isLight} /> : isKhanbas ? <KhanbasLogo /> : <img src={isLight ? logoColor : logoWhite} alt="VideoraIQ" className="vqauth-brand-logo" />}
       </div>
 
       <div className="vqauth-progress">

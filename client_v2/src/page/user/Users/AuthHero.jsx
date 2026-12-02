@@ -1,6 +1,8 @@
 import { useMemo } from "react";
 import logo from "@/assets/logo.svg";
 import KhanbasLogo from "@/components/KhanbasLogo";
+import WaveIqLogo from "@/components/WaveIqLogo";
+import { IS_ALLWAVE, IS_KHANBAS as isKhanbas } from "@/lib/branding";
 import camShot1 from "@/assets/1.jpg";
 import camShot3 from "@/assets/3.jpg";
 import camShot7 from "@/assets/7.jpg";
@@ -25,7 +27,6 @@ const CAM_SHOTS = [
   camShot28,
 ];
 
-const isKhanbas = import.meta.env.VITE_KHANBAS === "true";
 
 /* ------- left hero: animated CCTV-style montage ------- */
 const CAM_TINTS = [
@@ -95,7 +96,7 @@ function CctvColumn({ nums, anim, dotColor }) {
  * Marketing / brand hero shown on the left of the auth screen. Purely
  * decorative — split out of UserForm to keep that file focused on the form.
  */
-export default function AuthHero() {
+export default function AuthHero({ useDarkLogo = false }) {
   const colA = useMemo(() => [1, 4, 7, 10, 13, 16, 19, 22], []);
   const colB = useMemo(() => [2, 5, 8, 11, 14, 17, 20, 23], []);
   const colC = useMemo(() => [3, 6, 9, 12, 15, 18, 21, 24], []);
@@ -258,7 +259,7 @@ export default function AuthHero() {
           animation: "vqfade .7s ease both",
         }}
       >
-        {isKhanbas ? <KhanbasLogo /> : <img src={logo} alt="VideoraIQ" style={{ height: 40, width: "auto", display: "block" }} />}
+        {IS_ALLWAVE ? <WaveIqLogo width={140} onDark={useDarkLogo} /> : isKhanbas ? <KhanbasLogo /> : <img src={logo} alt="VideoraIQ" style={{ height: 40, width: "auto", display: "block" }} />}
       </div>
 
       {/* headline */}

@@ -86,8 +86,8 @@ export default function AlertLogs({ model, rows, range }) {
         ))}
         <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ ...mono, fontSize: 10.5, color: 'var(--tx3)' }}>{shown.length} FILTERED</span>
-          <Chip on={!grid} color="var(--blue)" onClick={() => setGrid(false)}><List size={13} />List</Chip>
-          <Chip on={grid} color="var(--blue)" onClick={() => setGrid(true)}><LayoutGrid size={13} />Grid</Chip>
+          <Chip on={!grid} color="var(--blue)" className={!grid ? 'vq-primary-gradient' : undefined} onClick={() => setGrid(false)}><List size={13} />List</Chip>
+          <Chip on={grid} color="var(--blue)" className={grid ? 'vq-primary-gradient' : undefined} onClick={() => setGrid(true)}><LayoutGrid size={13} />Grid</Chip>
           <DownloadButton disabled={!shown.some((r) => r.image)} action={() => downloadSnapshotsZip(shown)} description="snapshots ZIP" title="Download all filtered snapshots as ZIP" style={{ ...mono, fontSize: 10.5, fontWeight: 700 }}>SNAPSHOTS .ZIP</DownloadButton>
           <DownloadButton disabled={!shown.length} action={() => downloadXlsx(exportRows(), fileName, { title: logTitle, subtitle: exportSubtitle })} description="Excel report">XLSX</DownloadButton>
           <DownloadButton disabled={!shown.length} action={() => downloadPdf({ title: logTitle, subtitle: exportSubtitle, rows: exportRows(), filename: fileName })} description="PDF report">PDF</DownloadButton>

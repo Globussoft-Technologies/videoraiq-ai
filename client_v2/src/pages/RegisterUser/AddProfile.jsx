@@ -512,7 +512,7 @@ const AddProfile = () => {
   };
 
   const actionBtn =
-    'flex grow shrink-0 items-center justify-center focus:outline-none gap-1.5 h-10 px-3 whitespace-nowrap bg-[var(--blue)] hover:opacity-95 active:scale-95 text-white rounded-lg text-xs font-medium transition-all cursor-pointer shadow-sm shadow-[var(--blue)]/20';
+    'vq-primary-gradient flex grow shrink-0 items-center justify-center focus:outline-none gap-1.5 h-10 px-3 whitespace-nowrap bg-[var(--blue)] hover:opacity-95 active:scale-95 text-white rounded-lg text-xs font-medium transition-all cursor-pointer shadow-sm shadow-[var(--blue)]/20';
 
   const normalizedSearch = normalizeEmployeeSearch(search);
   const suggestionsReady = normalizedSearch && normalizedSearch === normalizeEmployeeSearch(debouncedSearch) && !loading;
@@ -726,7 +726,7 @@ const AddProfile = () => {
                   onClick={() => setShowRegLinkModal(true)}
                   title="Regenerate registration link"
                   aria-label="Regenerate registration link"
-                  className="flex items-center justify-center gap-2 h-full px-5 rounded-lg bg-[var(--blue)] text-xs font-semibold text-white hover:opacity-90 cursor-pointer transition-all shadow-sm"
+                  className="vq-primary-gradient flex items-center justify-center gap-2 h-full px-5 rounded-lg bg-[var(--blue)] text-xs font-semibold text-white hover:opacity-90 cursor-pointer transition-all shadow-sm"
                 >
                   <RefreshCw className="w-4 h-4" />
                   <span>Regenerate</span>
@@ -915,7 +915,7 @@ const AddProfile = () => {
         confirmClass={
           statusConfirm?.currentStatus === 'active'
             ? 'bg-[var(--crit)] text-white hover:opacity-90 shadow-sm shadow-[var(--crit)]/20'
-            : 'bg-[var(--blue)] text-white hover:opacity-90 shadow-sm shadow-[var(--blue)]/20'
+            : 'vq-primary-gradient bg-[var(--blue)] text-white hover:opacity-90 shadow-sm shadow-[var(--blue)]/20'
         }
       />
 

@@ -130,7 +130,7 @@ export default function RefreshControl({
     return {
       textAlign: 'center', padding: '5px 4px', borderRadius: 6, cursor: 'pointer',
       border: `1px solid ${active ? 'var(--blue)' : 'var(--bd)'}`,
-      background: active ? 'var(--blue)' : 'transparent',
+      background: active ? 'var(--vq-brand-gradient, var(--blue))' : 'transparent',
       color: active ? '#fff' : 'var(--tx3)',
       fontFamily: 'var(--mono)', fontSize: 10, fontWeight: 600,
       transition: 'background .15s, color .15s, border-color .15s',

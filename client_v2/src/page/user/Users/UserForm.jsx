@@ -10,13 +10,13 @@ import { userLoginSchema } from "./Schema/UserLoginSchema";
 import { userLoginByPass } from "./api/post/Index";
 import logo from "@/assets/logo.svg";
 import KhanbasLogo from "@/components/KhanbasLogo";
+import WaveIqLogo from "@/components/WaveIqLogo";
+import { BRAND_NAME, IS_ALLWAVE, IS_KHANBAS as isKhanbas } from "@/lib/branding";
 import AuthLoader from "./AuthLoader";
 import AuthHero from "./AuthHero";
 import RegisterForm from "./RegisterForm";
 import { Txt, labelStyle, fieldWrap, errStyle, EyeToggle, CtaButton } from "./AuthFields";
 import "./login.css";
-
-const isKhanbas = import.meta.env.VITE_KHANBAS === "true";
 
 
 const REMEMBER_COOKIE = "admin_remember_me";
@@ -165,7 +165,7 @@ const LoginForm = () => {
       }}
     >
       {/* ============ LEFT HERO ============ */}
-      <AuthHero />
+      <AuthHero useDarkLogo />
 
       {/* ============ RIGHT AUTH ============ */}
       <div
@@ -199,7 +199,9 @@ const LoginForm = () => {
         <div style={{ position: "relative", width: "100%", maxWidth: 392, animation: "vqfade .7s ease both .1s" }}>
           {/* logo + heading */}
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", marginBottom: 26 }}>
-            {isKhanbas ? (
+            {IS_ALLWAVE ? (
+              <div style={{ marginBottom: 16 }}><WaveIqLogo onDark /></div>
+            ) : isKhanbas ? (
               <div style={{ marginBottom: 16 }}><KhanbasLogo /></div>
             ) : (
               <div
@@ -259,8 +261,8 @@ const LoginForm = () => {
             </h2>
             <p style={{ fontSize: 13, color: "#98a2bd", margin: "6px 0 0" }}>
               {isLogin
-                ? (isKhanbas ? "Sign in to your command center" : "Sign in to your VideoraIQ command center")
-                : "Set up your VideoraIQ surveillance workspace"}
+                ? (isKhanbas ? "Sign in to your command center" : `Sign in to your ${BRAND_NAME} command center`)
+                : `Set up your ${IS_ALLWAVE ? BRAND_NAME : 'VideoraIQ'} surveillance workspace`}
             </p>
           </div>
 
@@ -465,8 +467,8 @@ const LoginForm = () => {
                   inset: 0,
                   borderRadius: "50%",
                   border: "3px solid transparent",
-                  borderTopColor: "#7c5cff",
-                  borderRightColor: "#3b82f6",
+                  borderTopColor: "var(--vq-brand-orange, #7c5cff)",
+                  borderRightColor: "var(--vq-brand-navy, #3b82f6)",
                   animation: "vqspin .8s linear infinite",
                 }}
               />
@@ -475,18 +477,18 @@ const LoginForm = () => {
                   position: "absolute",
                   inset: 6,
                   borderRadius: "50%",
-                  background: "#ffffff",
+                  background: IS_ALLWAVE ? "#090c10" : "#ffffff",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
                   boxShadow: "0 4px 14px rgba(0,0,0,.35)",
                 }}
               >
-                <img
+                {IS_ALLWAVE ? <WaveIqLogo width={42} decorative onDark /> : <img
                   src={logo}
                   alt=""
                   style={{ width: 28, height: 28, objectFit: "contain", filter: "grayscale(1) drop-shadow(0 0 8px rgba(59,130,246,.5))" }}
-                />
+                />}
               </div>}
             </div>
             <div style={{ fontFamily: "'Space Grotesk',sans-serif", fontSize: 14, color: "#cbd4ea", letterSpacing: ".02em" }}>

@@ -164,7 +164,7 @@ const Departments = () => {
               initialValues={row.original}
               onSave={handleSave}
               trigger={
-                <button className="text-[var(--blue)] hover:opacity-80 cursor-pointer p-1 rounded hover:bg-[var(--bg2)] transition-colors">
+                <button className="vq-button-no-gradient text-[var(--blue)] hover:opacity-80 cursor-pointer p-1 rounded hover:bg-[var(--bg2)] transition-colors">
                   <FiEdit3 strokeWidth={1.5} className="w-4 h-4 md:w-4 md:h-4 2xl:w-5 2xl:h-5" />
                 </button>
               }
@@ -176,7 +176,7 @@ const Departments = () => {
                 setDeleteTarget(row.original);
                 setShowDeleteModal(true);
               }}
-              className="text-[var(--crit)] hover:opacity-80 cursor-pointer p-1 rounded hover:bg-[var(--bg2)] transition-colors"
+              className="vq-button-no-gradient text-[var(--crit)] hover:opacity-80 cursor-pointer p-1 rounded hover:bg-[var(--bg2)] transition-colors"
             >
               <Trash strokeWidth={1.5} size={18} className="w-4 h-4 md:w-4 md:h-4 2xl:w-[18px] 2xl:h-[18px]" />
             </button>
@@ -190,7 +190,7 @@ const Departments = () => {
   if (!canView) return <AccessDenied />;
 
   return (
-    <div className="p-3 sm:p-4 lg:p-[22px] flex flex-col gap-[18px] min-h-full">
+    <div className="vq-gradient-buttons p-3 sm:p-4 lg:p-[22px] flex flex-col gap-[18px] min-h-full">
       <div className="w-full flex-1 flex flex-col justify-between p-3 sm:p-6 bg-[var(--bg1)] border border-[var(--bd)] rounded-[16px] space-y-4">
         <div className="space-y-4 flex-1">
           <div className="flex flex-wrap items-center gap-3 justify-between">
@@ -246,6 +246,7 @@ const Departments = () => {
       </div>
 
       <DeleteConfirmation
+        className="vq-gradient-buttons"
         open={showDeleteModal}
         icon={<Trash className="w-7 h-7 text-[var(--crit)]" />}
         message={

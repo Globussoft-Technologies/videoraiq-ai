@@ -217,7 +217,7 @@ function RoleNameModal({ mode, initialName, onClose, onSubmit }) {
   };
 
   return (
-    <div onClick={onClose} style={{
+    <div data-vq-button-gradient={isEdit ? undefined : 'off'} onClick={onClose} style={{
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200, padding: 20,
     }}>
@@ -306,6 +306,7 @@ function DeleteRoleModal({ role, onClose, onConfirm }) {
           <button
             onClick={handleConfirm}
             disabled={deleting}
+            className="vq-button-no-gradient"
             style={{ flex: 1, height: 36, borderRadius: 8, fontSize: 12.5, fontWeight: 600, background: 'rgba(239,68,68,.14)', border: '1px solid rgba(239,68,68,.5)', cursor: deleting ? 'default' : 'pointer', color: '#ef4444', opacity: deleting ? 0.7 : 1 }}
           >
             {deleting ? 'Deleting…' : 'Delete'}
@@ -698,6 +699,7 @@ function RoleRow({ role, perms, isOwnRole, canConfigureThisRole, onToggleField, 
           <button
             onClick={onEdit}
             title="Edit"
+            className="vq-button-no-gradient"
             style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 7, background: 'var(--bg2)', border: '1px solid var(--bd)', color: 'var(--blue)', cursor: 'pointer' }}
           >
             <Pencil size={14} strokeWidth={1.8} />
@@ -707,6 +709,7 @@ function RoleRow({ role, perms, isOwnRole, canConfigureThisRole, onToggleField, 
           <button
             onClick={onDelete}
             title="Delete"
+            className="vq-button-no-gradient"
             style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 7, background: 'var(--bg2)', border: '1px solid rgba(255,77,77,.3)', color: 'var(--crit)', cursor: 'pointer' }}
           >
             <Trash2 size={14} strokeWidth={1.8} />
@@ -786,7 +789,7 @@ function SyncDefaultsModal({ onClose, onSynced }) {
   const upToDate = preview && preview.rolesTouched === 0;
 
   return (
-    <div onClick={syncing ? undefined : onClose} style={{
+    <div data-vq-button-gradient="off" onClick={syncing ? undefined : onClose} style={{
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200,
     }}>
@@ -1114,7 +1117,7 @@ export default function RolesPermission() {
   }
 
   return (
-    <div style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div className="vq-gradient-buttons" style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div data-tour="roles-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div style={{ position: 'relative', flex: 1, minWidth: 220, maxWidth: 400 }}>
           <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--tx3)' }} />
@@ -1275,10 +1278,11 @@ export default function RolesPermission() {
         </div>
 
         {pages > 1 ? (
-          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 4 }}>
+          <div data-slot="pagination" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 4 }}>
             {Array.from({ length: pages }, (_, i) => (
               <button
                 key={i}
+                aria-current={page === i ? 'page' : undefined}
                 onClick={() => setPage(i)}
                 style={{
                   width: 30, height: 30, borderRadius: 7, fontSize: 12,

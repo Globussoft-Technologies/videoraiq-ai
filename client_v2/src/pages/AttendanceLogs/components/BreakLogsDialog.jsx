@@ -196,7 +196,7 @@ const BreakLogsDialog = ({ open, onOpenChange, log, region, selectedDate, canEdi
               <button
                 type="button"
                 onClick={exportToPDF}
-                className="flex items-center gap-1.5 bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white rounded-[8px] px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors"
+                className="vq-primary-gradient flex items-center gap-1.5 bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white rounded-[8px] px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors"
                 title="Export to PDF"
               >
                 <FileText className="w-3.5 h-3.5" />

@@ -1,15 +1,19 @@
 import videoraiqIcon from '@/assets/logo.svg';
 import khanbasLogo from '@/assets/khanbas-logo.png';
+import allwaveLogo from '@/assets/waveIQ Tech-Eye Logo with Tagline.png';
 
-export const IS_KHANBAS = import.meta.env.VITE_KHANBAS === 'true';
-export const BRAND_NAME = IS_KHANBAS ? 'KHANBAS' : 'VideoraIQ';
+export const IS_ALLWAVE = import.meta.env.VITE_ALLWAVE === 'true';
+export const IS_KHANBAS = !IS_ALLWAVE && import.meta.env.VITE_KHANBAS === 'true';
+export const BRAND_NAME = IS_ALLWAVE ? 'waveIQ' : IS_KHANBAS ? 'KHANBAS' : 'VideoraIQ';
+export { allwaveLogo };
 
 export function applyBrowserBranding() {
-  document.title = IS_KHANBAS ? BRAND_NAME : 'VideoraIQ 2.0';
+  if (IS_ALLWAVE) document.documentElement.dataset.vqBrand = 'allwave';
+  document.title = IS_ALLWAVE || IS_KHANBAS ? BRAND_NAME : 'VideoraIQ 2.0';
   const favicon = document.querySelector('link[rel="icon"]');
   if (favicon) {
-    favicon.type = IS_KHANBAS ? 'image/png' : 'image/svg+xml';
-    favicon.href = IS_KHANBAS ? khanbasLogo : videoraiqIcon;
+    favicon.type = IS_ALLWAVE || IS_KHANBAS ? 'image/png' : 'image/svg+xml';
+    favicon.href = IS_ALLWAVE ? allwaveLogo : IS_KHANBAS ? khanbasLogo : videoraiqIcon;
     if (IS_KHANBAS) {
       // The full logo has wide transparent margins and a wordmark below it.
       // Crop to the emblem so it fills the square browser icon without stretching.

@@ -239,7 +239,7 @@ function HourlyPackingLog({ rows, dateRange }) {
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 18px', borderBottom: '1px solid var(--bd)', flexWrap: 'wrap' }}>
       <strong style={{ fontSize: 15 }}>{period.unit === 'hour' ? 'Hourly' : period.label[0].toUpperCase() + period.label.slice(1)} activity log</strong>
       <span style={{ fontSize: 12, color: 'var(--tx3)' }}>Packed boxes and cycle times by {period.label}</span>
-      <button type="button" disabled={!rows.length} onClick={exportActivity}
+      <button type="button" className="vq-primary-gradient" disabled={!rows.length} onClick={exportActivity}
         style={{ marginLeft: 'auto', height: 32, padding: '0 12px', borderRadius: 8, border: '1px solid var(--bd2)', background: 'var(--bg2)', color: 'var(--tx2)', ...mono, fontSize: 10, cursor: 'pointer' }}>XLSX</button>
     </div>
     <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', minWidth: 650, borderCollapse: 'collapse', fontSize: 12 }}>

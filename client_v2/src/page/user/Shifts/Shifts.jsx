@@ -297,7 +297,7 @@ const Shifts = () => {
                 trigger={
                   <button
                     data-tour="shifts-assign-row"
-                    className={`text-[var(--violet)] ${iconButton}`}
+                    className={`vq-primary-gradient text-[var(--violet)] ${iconButton}`}
                     title={`Assign staff to ${row.original.name}`}
                   >
                     <Users strokeWidth={1.5} className="w-4 h-4 2xl:w-[18px] 2xl:h-[18px]" />
@@ -361,8 +361,11 @@ const Shifts = () => {
                 <AssignShiftModal
                   onAssigned={loadShifts}
                   trigger={
-                    <button data-tour="shifts-bulk-assign" className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border border-[var(--bd)] bg-[var(--bg2)] text-[var(--tx)] hover:bg-[var(--bg3)] active:scale-95 transition-all cursor-pointer">
-                      <Users className="w-4 h-4 text-[var(--violet)]" />
+                    <button
+                      data-tour="shifts-bulk-assign"
+                      className="vq-primary-gradient flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border border-[var(--bd)] bg-[var(--bg2)] text-[var(--tx)] hover:bg-[var(--bg3)] active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Users className="w-4 h-4" style={{ color: 'var(--vq-primary-ink, var(--violet))' }} />
                       <span>Bulk Assign</span>
                     </button>
                   }

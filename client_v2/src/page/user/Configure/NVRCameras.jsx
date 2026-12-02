@@ -1078,6 +1078,7 @@ export function ManageCamerasModal({ nvr, onClose, onSaved, zIndex = 200 }) {
           <button
             onClick={handleSave}
             disabled={saving || loading}
+            className="vq-primary-gradient"
             style={{
               display: 'flex', alignItems: 'center', gap: 7,
               fontSize: 12.5, fontWeight: 600, color: '#fff',
@@ -2010,7 +2011,7 @@ function AddNvrModal({ onClose, onSaved, editingNvr }) {
               <button
                 onClick={handleConnect}
                 disabled={connecting || khanbasActionDisabled}
-                className={khanbasActionDisabled ? 'khanbas-disabled-action' : undefined}
+                className={khanbasActionDisabled ? 'khanbas-disabled-action' : 'vq-primary-gradient'}
                 style={{
                   display: 'flex', alignItems: 'center', gap: 7,
                   fontSize: 12.5, fontWeight: 600, color: '#fff',
@@ -2026,6 +2027,7 @@ function AddNvrModal({ onClose, onSaved, editingNvr }) {
               <button
                 onClick={handleSaveCameras}
                 disabled={saving}
+                className="vq-primary-gradient"
                 style={{
                   display: 'flex', alignItems: 'center', gap: 7,
                   fontSize: 12.5, fontWeight: 600, color: '#fff',
@@ -2241,6 +2243,7 @@ export default function NVRCameras() {
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 7 }}>
             <button
               data-tour="nvr-add"
+              className="vq-primary-gradient"
               onClick={() => setNvrModal(true)}
               style={{
                 display: 'flex', alignItems: 'center', gap: 7,

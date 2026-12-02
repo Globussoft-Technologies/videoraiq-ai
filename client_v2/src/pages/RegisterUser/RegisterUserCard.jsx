@@ -431,7 +431,7 @@ const RegisterUserCard = ({ departments = [], locations = [], onCreated }) => {
             data-tour="reg-next"
             onClick={handleNext}
             disabled={checkingEmail}
-            className="w-full h-12 rounded-xl font-semibold text-white flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-70"
+            className="vq-primary-gradient w-full h-12 rounded-xl font-semibold text-white flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-70"
             style={{ background: GRADIENT }}
           >
             {checkingEmail && <Loader className="w-4 h-4 animate-spin" />}
@@ -486,7 +486,7 @@ const RegisterUserCard = ({ departments = [], locations = [], onCreated }) => {
                     <button
                       type="button"
                       onClick={() => openCameraFor(captureAngles[0], 'camera')}
-                      className="inline-flex items-center gap-2 h-10 px-5 rounded-xl text-white text-sm font-semibold hover:opacity-95 transition-opacity cursor-pointer"
+                      className="vq-primary-gradient inline-flex items-center gap-2 h-10 px-5 rounded-xl text-white text-sm font-semibold hover:opacity-95 transition-opacity cursor-pointer"
                       style={{ background: GRADIENT }}
                     >
                       <Camera className="w-4 h-4" /> Take Photos
@@ -566,7 +566,7 @@ const RegisterUserCard = ({ departments = [], locations = [], onCreated }) => {
                     <button
                       type="button"
                       onClick={() => openCameraFor(angle)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 rounded-lg bg-[var(--blue)] text-white text-[13px] font-medium hover:opacity-95 transition-opacity cursor-pointer"
+                      className="vq-primary-gradient flex-1 inline-flex items-center justify-center gap-1.5 h-9 rounded-lg bg-[var(--blue)] text-white text-[13px] font-medium hover:opacity-95 transition-opacity cursor-pointer"
                     >
                       <Camera className="w-3.5 h-3.5" /> {filled ? 'Retake' : 'Take photo'}
                     </button>
@@ -600,7 +600,7 @@ const RegisterUserCard = ({ departments = [], locations = [], onCreated }) => {
             type="button"
             onClick={handleRegister}
             disabled={isKhanbas || isSubmitting}
-            className={`w-full h-12 rounded-xl font-semibold text-white flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${isKhanbas ? 'khanbas-disabled-action' : ''}`}
+            className={`vq-primary-gradient w-full h-12 rounded-xl font-semibold text-white flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${isKhanbas ? 'khanbas-disabled-action' : ''}`}
             style={{ background: GRADIENT }}
           >
             {isSubmitting && <Loader className="w-4 h-4 animate-spin" />}

@@ -1,0 +1,80 @@
+:root[data-vq-brand='allwave'] {
+  --vq-brand-navy: #102f56;
+  --vq-brand-orange: #ff741f;
+  --vq-brand-gradient: linear-gradient(100deg, var(--vq-brand-orange), #d55718 49%, #30317b);
+  --vq-selection-surface: linear-gradient(100deg, #ffead7, #e7e7f3);
+  --vq-selection-ink: #16244f;
+  --vq-selection-outline: var(--vq-brand-orange);
+}
+
+:root[data-vq-brand='allwave'][data-vq-theme],
+:root[data-vq-brand='allwave'] [data-vq-theme] {
+  --blue: var(--vq-brand-navy);
+  --violet: #b84604;
+  --magenta: #c6520b;
+  --brand: var(--vq-brand-navy);
+  --brand-hover: #234773;
+}
+
+:root[data-vq-brand='allwave'][data-vq-theme='dark'],
+:root[data-vq-brand='allwave'] [data-vq-theme='dark'] {
+  --blue: #8db7e9;
+  --violet: #ff914f;
+  --magenta: #ffa361;
+  --brand: #8db7e9;
+  --brand-hover: #b1d1f4;
+  --vq-selection-surface: linear-gradient(100deg, #35251e, #242b47);
+  --vq-selection-ink: #f2f4fe;
+}
+
+:root[data-vq-brand='allwave'] .vq-root :is(button[aria-pressed='true'], button[aria-selected='true'], [role='tab'][data-state='active'], a[aria-current='page']):not(:disabled):not([aria-disabled='true']) {
+  color: var(--vq-selection-ink) !important;
+  background: var(--vq-selection-surface) !important;
+  border-color: var(--vq-selection-outline) !important;
+  box-shadow: inset 0 0 0 1px var(--vq-selection-outline) !important;
+}
+
+.vq-waveiq-logo {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+
+:root[data-vq-brand='allwave'] .vqauth-loader:not([data-theme='light']) .vqauth-core {
+  background: #090c10;
+}
+
+:root[data-vq-brand='allwave'] .vqauth-loader .vqauth-core img.vq-waveiq-logo {
+  height: auto;
+  filter: none;
+}
+
+:root[data-vq-brand='allwave'] .vqauth-bar-fill {
+  background: var(--vq-brand-gradient);
+  box-shadow: 0 0 12px rgba(255, 116, 31, .35);
+}
+
+:root[data-vq-brand='allwave'] .vq-primary-gradient {
+  --vq-primary-ink: #fff;
+  background-image: var(--vq-brand-gradient) !important;
+}
+
+:root[data-vq-brand='allwave'] button.vq-primary-gradient {
+  color: var(--vq-primary-ink) !important;
+}
+
+:root[data-vq-brand='allwave'] .vq-gradient-buttons button:enabled:not(
+  .vq-button-no-gradient,
+  [aria-disabled='true'],
+  [data-slot='pagination'] *,
+  [data-vq-button-gradient='off'] *
+) {
+  background-image: var(--vq-brand-gradient) !important;
+  color: #fff !important;
+}
+
+:root[data-vq-brand='allwave'] :is(.vqlogin-cta, .vqp-sign-in .vqp-cta-primary) {
+  background: var(--vq-brand-gradient) !important;
+  box-shadow: 0 10px 26px rgba(255, 116, 31, .2) !important;
+}

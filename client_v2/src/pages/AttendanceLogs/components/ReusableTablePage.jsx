@@ -249,7 +249,7 @@ const ReusableTablePage = ({
                   onClick={() => setViewMode('table')}
                   className={`flex items-center gap-1.5 h-full px-3 rounded-[6px] text-xs font-semibold transition-colors cursor-pointer ${
                     currentViewMode === 'table'
-                      ? 'bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] text-white shadow-sm'
+                      ? 'vq-primary-gradient bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] text-white shadow-sm'
                       : 'text-[var(--tx2)] hover:text-[var(--tx)]'
                   }`}
                   title="List view"
@@ -263,7 +263,7 @@ const ReusableTablePage = ({
                   onClick={() => setViewMode('grid')}
                   className={`flex items-center gap-1.5 h-full px-3 rounded-[6px] text-xs font-semibold transition-colors cursor-pointer ${
                     currentViewMode === 'grid'
-                      ? 'bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] text-white shadow-sm'
+                      ? 'vq-primary-gradient bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] text-white shadow-sm'
                       : 'text-[var(--tx2)] hover:text-[var(--tx)]'
                   }`}
                   title="Grid view"

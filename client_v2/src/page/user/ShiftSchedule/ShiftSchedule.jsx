@@ -561,7 +561,7 @@ const ShiftSchedule = () => {
         message="This date is configured as a weekly off. Do you want to assign this shift anyway?"
         confirmLabel="Assign shift"
         cancelLabel="Keep week off"
-        confirmClass="bg-[var(--blue)] text-white hover:opacity-90 shadow-sm"
+        confirmClass="vq-primary-gradient bg-[var(--blue)] text-white hover:opacity-90 shadow-sm"
         onClose={() => setOffDayConfirmation(null)}
         onConfirm={() => {
           if (offDayConfirmation) {

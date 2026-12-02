@@ -186,7 +186,7 @@ const GuardLog = () => {
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 w-full">
           <button
             onClick={handleExport}
-            className="flex items-center gap-1.5 px-4 h-10 bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] text-white rounded-md text-sm font-medium shadow-sm hover:opacity-95 cursor-pointer transition-opacity"
+            className="vq-primary-gradient flex items-center gap-1.5 px-4 h-10 bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] text-white rounded-md text-sm font-medium shadow-sm hover:opacity-95 cursor-pointer transition-opacity"
           >
             <Download className="w-4 h-4" />
             Export Logs

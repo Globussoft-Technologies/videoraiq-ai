@@ -3,7 +3,7 @@ import { Download, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 /** Box Packing download feedback keeps progress details in the toast, not the button label. */
-export default function BoxPackingDownloadButton({ action, children, description, disabled = false, style, ...props }) {
+export default function BoxPackingDownloadButton({ action, children, description, disabled = false, className = '', style, ...props }) {
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
 
@@ -28,7 +28,7 @@ export default function BoxPackingDownloadButton({ action, children, description
   };
 
   return (
-    <button {...props} type="button" disabled={disabled || busy} aria-busy={busy} onClick={download}
+    <button {...props} type="button" disabled={disabled || busy} aria-busy={busy} onClick={download} className={`vq-primary-gradient ${className}`}
       style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, height: 40, padding: '0 14px', borderRadius: 8, color: '#fff', background: 'linear-gradient(135deg, var(--blue), var(--violet))', border: 0, fontSize: 11, ...style, cursor: busy ? 'wait' : disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1 }}>
       {busy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
       {busy ? 'Preparing...' : children}

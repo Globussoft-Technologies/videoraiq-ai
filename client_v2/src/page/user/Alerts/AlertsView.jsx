@@ -74,9 +74,9 @@ function tab(active) {
     padding: '6px 12px',
     borderRadius: 8,
     cursor: 'pointer',
-    color: active ? 'var(--blue)' : 'var(--tx2)',
-    background: active ? 'rgba(59,130,246,.14)' : 'var(--bg2)',
-    border: `1px solid ${active ? 'rgba(59,130,246,.45)' : 'var(--bd)'}`,
+    color: active ? 'var(--vq-selection-ink, var(--blue))' : 'var(--tx2)',
+    background: active ? 'var(--vq-selection-surface, rgba(59,130,246,.14))' : 'var(--bg2)',
+    border: `1px solid ${active ? 'var(--vq-selection-outline, rgba(59,130,246,.45))' : 'var(--bd)'}`,
   };
 }
 

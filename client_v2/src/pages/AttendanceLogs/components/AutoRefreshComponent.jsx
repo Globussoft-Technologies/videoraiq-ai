@@ -95,7 +95,7 @@ const AutoRefreshComponent = ({
                       className={cn(
                         'text-[10px] font-medium py-1 rounded border transition-all cursor-pointer',
                         isActive && refreshInterval === val
-                          ? 'bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] text-white border-transparent'
+                          ? 'vq-primary-gradient bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] text-white border-transparent'
                           : 'bg-[var(--bg2)] text-[var(--tx2)] border-[var(--bd)] hover:border-[var(--violet)]'
                       )}
                     >

@@ -576,7 +576,7 @@ function ReportFormModal({
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 9, padding: '13px 18px', borderTop: '1px solid var(--bd)', background: 'var(--bg1)' }}>
           <button type="button" onClick={onClose} style={{ minHeight: 36, padding: '0 14px', border: '1px solid var(--bd)', borderRadius: 8, background: 'var(--bg2)', color: 'var(--tx2)', cursor: 'pointer', fontSize: 12.5, fontWeight: 600 }}>Cancel</button>
-          <button type="button" disabled={saving} onClick={() => { const message = reportFormError(form, adminTimezone); if (message) toast.error(message); else onSave(buildPayload(form)); }} style={{ minHeight: 36, padding: '0 16px', border: 0, borderRadius: 8, background: !saving ? 'linear-gradient(135deg,var(--blue),var(--violet))' : 'var(--bg3)', color: !saving ? '#fff' : 'var(--tx3)', cursor: !saving ? 'pointer' : 'not-allowed', fontSize: 12.5, fontWeight: 700 }}>{saving ? 'Saving...' : report ? 'Update Report' : 'Save Report'}</button>
+          <button type="button" className={!report && !saving ? 'vq-primary-gradient' : undefined} disabled={saving} onClick={() => { const message = reportFormError(form, adminTimezone); if (message) toast.error(message); else onSave(buildPayload(form)); }} style={{ minHeight: 36, padding: '0 16px', border: 0, borderRadius: 8, background: !saving ? 'linear-gradient(135deg,var(--blue),var(--violet))' : 'var(--bg3)', color: !saving ? '#fff' : 'var(--tx3)', cursor: !saving ? 'pointer' : 'not-allowed', fontSize: 12.5, fontWeight: 700 }}>{saving ? 'Saving...' : report ? 'Update Report' : 'Save Report'}</button>
         </div>
       </div>
     </div>
@@ -988,7 +988,7 @@ export default function AutoEmailReports() {
     <div style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
       <div className="vq-auto-report-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         {canCreateReports && (
-          <button type="button" data-tour="reports-create" onClick={openCreate} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, minHeight: 36, padding: '0 15px', border: 0, borderRadius: 9, background: 'linear-gradient(135deg,var(--blue),var(--violet))', color: '#fff', cursor: 'pointer', fontSize: 12.5, fontWeight: 700, boxShadow: '0 8px 18px rgba(59,130,246,.22)' }}>
+          <button type="button" data-tour="reports-create" className="vq-primary-gradient" onClick={openCreate} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, minHeight: 36, padding: '0 15px', border: 0, borderRadius: 9, background: 'linear-gradient(135deg,var(--blue),var(--violet))', color: '#fff', cursor: 'pointer', fontSize: 12.5, fontWeight: 700, boxShadow: '0 8px 18px rgba(59,130,246,.22)' }}>
             <Plus size={15} /> Create New Report
           </button>
         )}

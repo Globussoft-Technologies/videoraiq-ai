@@ -120,7 +120,7 @@ export const UserCard = ({ user, handleEdit, handleDelete, onRequestStatusChange
       <div
         className={`relative h-20 shrink-0 ${
           user.verified
-            ? 'bg-gradient-to-r from-[var(--blue)] to-[var(--violet)]'
+            ? 'vq-primary-gradient bg-gradient-to-r from-[var(--blue)] to-[var(--violet)]'
             : 'bg-gradient-to-r from-[var(--tx3)] to-[var(--tx2)]'
         }`}
       >

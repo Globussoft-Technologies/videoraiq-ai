@@ -22,9 +22,9 @@ import { ENGINE_PALETTE } from '@/lib/engineMeta';
 import videoraiqLogoColor from '@/assets/videoraiq-logo-color.png';
 import videoraiqLogoWhite from '@/assets/videoraiq-logo-white.png';
 import khanbasLogo from '@/assets/khanbas-logo.png';
+import WaveIqLogo from '@/components/WaveIqLogo';
+import { IS_ALLWAVE, IS_KHANBAS as isKhanbas } from '@/lib/branding';
 import { useTour } from '@/context/TourContext';
-
-const isKhanbas = import.meta.env.VITE_KHANBAS === 'true';
 
 const navItemStyle = (active, collapsed) => ({
   display: 'flex',
@@ -39,11 +39,11 @@ const navItemStyle = (active, collapsed) => ({
   fontSize: 13,
   letterSpacing: '.01em',
   textDecoration: 'none',
-  color: active ? 'var(--blue)' : 'var(--tx2)',
+  color: active ? 'var(--vq-selection-ink, var(--blue))' : 'var(--tx2)',
   background: active
-    ? 'linear-gradient(90deg,rgba(59,130,246,.16),rgba(168,85,247,.07))'
+    ? 'var(--vq-selection-surface, linear-gradient(90deg,rgba(59,130,246,.16),rgba(168,85,247,.07)))'
     : 'transparent',
-  boxShadow: active ? 'inset 0 0 0 1px rgba(59,130,246,.45)' : 'none',
+  boxShadow: active ? 'inset 0 0 0 1px var(--vq-selection-outline, rgba(59,130,246,.45))' : 'none',
   transition: 'background .15s,color .15s',
   position: 'relative',
 });
@@ -258,7 +258,7 @@ export default function Sidebar({ badges = {}, isMobile = false, mobileOpen = fa
       >
         {!collapsed && (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0 }}>
-            {isKhanbas ? (
+            {IS_ALLWAVE ? <WaveIqLogo width={144} onDark={theme === 'dark'} /> : isKhanbas ? (
               <div style={{ width: 102, height: 84, overflow: 'hidden' }}>
                 <img
                   src={khanbasLogo}
@@ -692,7 +692,7 @@ export default function Sidebar({ badges = {}, isMobile = false, mobileOpen = fa
                 fontSize: 12,
                 fontWeight: 600,
                 color: '#fff',
-                background: 'linear-gradient(135deg,var(--blue),var(--violet))',
+                background: 'var(--vq-brand-gradient, linear-gradient(135deg,var(--blue),var(--violet)))',
               }}
             >
               {initials}
@@ -742,7 +742,7 @@ export default function Sidebar({ badges = {}, isMobile = false, mobileOpen = fa
                       fontSize: 12,
                       fontWeight: 600,
                       color: '#fff',
-                      background: 'linear-gradient(135deg,var(--blue),var(--violet))',
+                      background: 'var(--vq-brand-gradient, linear-gradient(135deg,var(--blue),var(--violet)))',
                     }}
                   >
                     {initials}

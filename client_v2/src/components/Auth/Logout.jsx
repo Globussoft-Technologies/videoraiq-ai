@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { logout } from '@/hooks/logout';
 import { useAuth } from '@/context/AuthContext';
 import { isLocalSetup } from '@/utils/jwt';
+import { IS_ALLWAVE } from '@/lib/branding';
 
 const envValue = (key) => String(import.meta.env[key] || '').trim();
 
@@ -45,7 +46,7 @@ export default function Logout() {
       await logout();
       if (!mounted) return;
       setUser(null);
-      if (localSetup && !envValue('VITE_AMEMBER_LOGIN_URL')) {
+      if (IS_ALLWAVE || (localSetup && !envValue('VITE_AMEMBER_LOGIN_URL'))) {
         navigate('/admin-login', { replace: true });
       } else {
         window.location.replace(logoutRedirectUrl());

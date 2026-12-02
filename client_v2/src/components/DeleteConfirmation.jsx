@@ -14,6 +14,7 @@ import { Loader2 } from 'lucide-react';
  * - onClose: function (called on cancel/close)
  * - onConfirm: function (called on confirm)
  * - confirmClass: string (optional, extra classes for confirm button)
+ * - className: string (optional, extra classes for the dialog panel)
  * - loading: boolean (optional, show spinner in confirm button)
  * - title: string (optional, title for the modal)
  */
@@ -25,14 +26,15 @@ const ConfirmationModal = ({
   cancelLabel = 'Cancel',
   onClose,
   onConfirm,
-  confirmClass = 'bg-[var(--crit)] text-white hover:opacity-90 shadow-sm shadow-[var(--crit)]/20',
+  confirmClass = 'vq-button-no-gradient bg-[var(--crit)] text-white hover:opacity-90 shadow-sm shadow-[var(--crit)]/20',
+  className = '',
   loading = false,
   title = 'Confirm Delete',
 }) => {
   if (!open) return null;
   return ReactDOM.createPortal(
     <div className="fixed inset-0 z-[9999] pointer-events-auto flex items-center justify-center bg-black/60 backdrop-blur-sm transition-opacity duration-300 animate-fade-in">
-      <div className="bg-[var(--bg1solid)] border border-[var(--bd)] rounded-2xl shadow-2xl p-4 sm:p-6 w-[86vw] max-w-[380px] flex flex-col transition-all duration-300 animate-fade-in-up">
+      <div className={`bg-[var(--bg1solid)] border border-[var(--bd)] rounded-2xl shadow-2xl p-4 sm:p-6 w-[86vw] max-w-[380px] flex flex-col transition-all duration-300 animate-fade-in-up ${className}`}>
         {/* Header with icon and title */}
         <div className="flex flex-col items-center mb-3 sm:mb-4">
           {icon !== undefined ? (

@@ -516,7 +516,7 @@ const MeasurementRecords = ({ onRowsChange, dateRange }) => {
               onClick={() => setView('list')}
               style={view === 'list' ? { background: 'linear-gradient(135deg,var(--blue),var(--violet))' } : undefined}
               className={`flex items-center gap-1 text-[11px] font-semibold px-[9px] py-[5px] rounded-[6px] cursor-pointer transition-colors ${
-                view === 'list' ? 'text-white' : 'text-[var(--tx2)] hover:text-[var(--tx)]'
+                view === 'list' ? 'vq-primary-gradient text-white' : 'text-[var(--tx2)] hover:text-[var(--tx)]'
               }`}
             >
               <List size={13} />List
@@ -526,7 +526,7 @@ const MeasurementRecords = ({ onRowsChange, dateRange }) => {
               onClick={() => setView('grid')}
               style={view === 'grid' ? { background: 'linear-gradient(135deg,var(--blue),var(--violet))' } : undefined}
               className={`flex items-center gap-1 text-[11px] font-semibold px-[9px] py-[5px] rounded-[6px] cursor-pointer transition-colors ${
-                view === 'grid' ? 'text-white' : 'text-[var(--tx2)] hover:text-[var(--tx)]'
+                view === 'grid' ? 'vq-primary-gradient text-white' : 'text-[var(--tx2)] hover:text-[var(--tx)]'
               }`}
             >
               <Grid2x2 size={13} />Grid
@@ -538,7 +538,7 @@ const MeasurementRecords = ({ onRowsChange, dateRange }) => {
               type="button"
               onClick={() => exportMeasurementRecords(DL_KEY[d.fmt], filtered)}
               title={`Export ${shown} record${shown === 1 ? '' : 's'} as ${d.fmt}`}
-                 className="flex items-center gap-[6px] shrink-0 font-[var(--mono)] text-[11px] font-semibold rounded-[9px] px-[13px] py-[7px] cursor-pointer border-0 text-white transition-all hover:brightness-105 active:scale-95"
+              className="vq-primary-gradient flex items-center gap-[6px] shrink-0 font-[var(--mono)] text-[11px] font-semibold rounded-[9px] px-[13px] py-[7px] cursor-pointer border-0 text-white transition-all hover:brightness-105 active:scale-95"
               style={DL_STYLE[d.fmt]}
             >
               <Download size={13} />{d.fmt}

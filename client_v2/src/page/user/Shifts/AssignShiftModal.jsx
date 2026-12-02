@@ -847,7 +847,7 @@ const AssignShiftModal = ({ trigger, shift = null, onAssigned }) => {
             type="button"
             onClick={handleAssign}
             disabled={!canSubmit || checkingConflicts || submitting || preview?.matched === 0}
-            className="bg-[var(--blue)] hover:opacity-95 active:scale-95 text-white rounded-[10px] transition-all cursor-pointer shadow-sm shadow-[var(--blue)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="vq-primary-gradient bg-[var(--blue)] hover:opacity-95 active:scale-95 text-white rounded-[10px] transition-all cursor-pointer shadow-sm shadow-[var(--blue)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {checkingConflicts
               ? 'Checking…'

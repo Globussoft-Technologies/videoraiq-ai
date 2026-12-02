@@ -105,9 +105,9 @@ export function StatusPill({ active, text, color }) {
   );
 }
 
-export function Chip({ on, color = '#475569', onClick, children }) {
+export function Chip({ on, color = '#475569', onClick, className, children }) {
   return (
-    <button type="button" onClick={onClick} style={{
+    <button type="button" onClick={onClick} className={className} style={{
       display: 'flex', alignItems: 'center', gap: 6, height: 30, padding: '0 12px', borderRadius: 8, cursor: 'pointer', whiteSpace: 'nowrap',
       ...mono, fontSize: 10.5, fontWeight: 700, color: on ? '#fff' : 'var(--tx3)', background: on ? color : 'var(--bg2)',
       border: `1px solid ${on ? 'transparent' : 'var(--bd2)'}`,

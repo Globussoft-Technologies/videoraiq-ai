@@ -905,7 +905,7 @@ function UserFormModal({ mode, user, roles, rolesLoading, requireUserEmailVerifi
           <button
             onClick={handleSave}
             disabled={saving || (isKhanbas && !isEdit)}
-            className={isKhanbas && !isEdit ? 'khanbas-disabled-action' : undefined}
+            className={!isEdit ? (isKhanbas ? 'khanbas-disabled-action' : 'vq-primary-gradient') : undefined}
             style={{
               flex: 1, height: 38, borderRadius: 9, fontSize: 12.5, fontWeight: 600,
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
@@ -1223,6 +1223,7 @@ export default function UsersPage() {
           {canCreate && (
             <button
               data-tour="users-add"
+              className="vq-primary-gradient"
               onClick={() => setShowAddModal(true)}
               style={{
                 display: 'flex', alignItems: 'center', gap: 7,

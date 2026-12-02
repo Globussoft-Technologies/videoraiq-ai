@@ -24,7 +24,7 @@ const Pagination = ({ currentPage, totalPages, onPageChange, className = "mt-6 f
   };
 
   return (
-    <div className={className}>
+    <div className={className} data-slot="pagination">
       <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
         {/* First Page Button */}
         <button
@@ -93,6 +93,7 @@ const Pagination = ({ currentPage, totalPages, onPageChange, className = "mt-6 f
             ) : (
               <button
                 key={page}
+                aria-current={currentPage === page ? "page" : undefined}
                 onClick={() => goToPage(page)}
                 className={`flex items-center justify-center min-w-[2.25rem] h-8 px-2 rounded text-xs sm:text-sm cursor-pointer font-medium transition-colors ${currentPage === page
                   ? "bg-[var(--blue)] text-white shadow-sm shadow-[var(--blue)]/30"
