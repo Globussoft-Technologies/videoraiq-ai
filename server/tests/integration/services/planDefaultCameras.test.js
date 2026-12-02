@@ -29,7 +29,9 @@ const { DETECTION_TYPES } = await import("../../../constants/detectionTypes.js")
 const { redis } = await import("../../../utils/database.js");
 const mongoose = (await import("mongoose")).default;
 
-const ALL_TYPES = Object.keys(DETECTION_TYPES);
+// These opt-in products require an explicit Super Admin grant.
+const OPT_IN_TYPES = ['personPostureDetectionSettings', 'cansStackDetectionSettings', 'personSittingOnCanDetectionSettings'];
+const STANDARD_TYPES = Object.keys(DETECTION_TYPES).filter(type => !OPT_IN_TYPES.includes(type));
 
 // The real dev catalogue: 5 Basic, 6 Free Trial, 7 Pro. Production may number
 // them differently — which is exactly why the match is on the name.
@@ -203,7 +205,7 @@ describe("grantPlanDefaultCameras", () => {
     expect((await Admin.findById(admin._id).lean()).purchasedCameras).toBe(2);
   });
 
-  it("backfills EVERY detection type at the granted count, not only ones already running", async () => {
+  it("backfills standard detection types at the granted count, not only ones already running", async () => {
     const admin = await makeAdmin({ purchasedCameras: 0 });
     await makeCamera(admin.user_id, {
       vehicleDetectionSettings: { enabled: true },
@@ -213,7 +215,8 @@ describe("grantPlanDefaultCameras", () => {
     expect(await grantPlanDefaultCameras(admin, { [PRO]: "x" })).toBe(2);
 
     const rows = await DetectionAllocation.find({ adminId: admin._id }).lean();
-    expect(rows).toHaveLength(ALL_TYPES.length);
+    expect(rows).toHaveLength(STANDARD_TYPES.length);
+    expect(rows.some(row => OPT_IN_TYPES.includes(row.settingType))).toBe(false);
     for (const row of rows) {
       expect(row).toMatchObject({ enabled: true, cameraAllocation: 2 });
     }
@@ -224,12 +227,13 @@ describe("grantPlanDefaultCameras", () => {
     expect(byType.countPersonsSettings).toMatchObject({ enabled: true, cameraAllocation: 2 });
   });
 
-  it("backfills every type for a brand-new client too, at their starting allowance", async () => {
+  it("backfills standard types for a brand-new client too, at their starting allowance", async () => {
     const admin = await makeAdmin({ purchasedCameras: 0 });
     expect(await grantPlanDefaultCameras(admin, { [TRIAL]: "x" })).toBe(5);
 
     const rows = await DetectionAllocation.find({ adminId: admin._id }).lean();
-    expect(rows).toHaveLength(ALL_TYPES.length);
+    expect(rows).toHaveLength(STANDARD_TYPES.length);
+    expect(rows.some(row => OPT_IN_TYPES.includes(row.settingType))).toBe(false);
     expect(rows.every((r) => r.enabled === true && r.cameraAllocation === 5)).toBe(true);
   });
 
@@ -255,7 +259,7 @@ describe("grantPlanDefaultCameras", () => {
     // Every OTHER type is still backfilled — the pre-existing row is the only
     // one left untouched.
     const total = await DetectionAllocation.countDocuments({ adminId: admin._id });
-    expect(total).toBe(ALL_TYPES.length);
+    expect(total).toBe(STANDARD_TYPES.length);
   });
 
   it("pushes the grant live to any client already connected over the socket", async () => {
@@ -338,7 +342,7 @@ describe("reconcileAddedCameraLicenses — boot-time fix for clients already dep
     expect(fresh.planCamerasGranted).toBe(true);
     expect(
       await DetectionAllocation.countDocuments({ adminId: admin._id }),
-    ).toBe(ALL_TYPES.length);
+    ).toBe(STANDARD_TYPES.length);
     // The whole point: it happens now, and is pushed live, not deferred to login.
     expect(redis.publish).toHaveBeenCalled();
   });

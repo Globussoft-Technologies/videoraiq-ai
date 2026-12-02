@@ -85,7 +85,21 @@ generated.paths["/api/v2/audit-events"] = {
   get: { tags: ["Agent Actions"], description: "List scoped agent and product audit events.", security: [{ EncryptedAuthToken: [] }], responses: { 200: { description: "Audit events and pagination" } } },
 };
 generated.paths["/api/v2/channel/detection-status"] = {
-  get: { tags: ["Agent Actions"], description: "List camera detector configuration and runtime observations.", security: [{ EncryptedAuthToken: [] }], responses: { 200: { description: "Detector statuses and pagination" } } },
+  get: {
+    tags: ["Agent Actions"],
+    description: "List camera detector configuration and runtime observations. adminId enables account synchronization including inactive cameras by default. Account tokens may only select their own admin; trusted Python backend tokens must supply adminId. cameras includes cameras with no configured detections; statuses/items retain the flat detector list. Pagination is by camera, up to 100 per page.",
+    security: [{ EncryptedAuthToken: [] }],
+    parameters: [
+      { name: 'adminId', in: 'query', type: 'string', description: 'Admin MongoDB ID, not the numeric aMember user ID.' },
+      { name: 'channelIds', in: 'query', type: 'string', description: 'Optional comma-separated camera MongoDB IDs, up to 100.' },
+      { name: 'includeInactive', in: 'query', type: 'boolean', description: 'Include cameras not added to monitoring. Defaults to true with adminId, otherwise false.' },
+      { name: 'detectionType', in: 'query', type: 'string', description: 'Optional detector configuration key.' },
+      { name: 'configuredEnabled', in: 'query', type: 'boolean', description: 'Optional saved enable state; requires detectionType.' },
+      { name: 'skip', in: 'query', type: 'integer', default: 0 },
+      { name: 'limit', in: 'query', type: 'integer', default: 100, maximum: 100 },
+    ],
+    responses: { 200: { description: "Camera inventory, nested and flat detector statuses, total matching cameras, and pagination" } },
+  },
 };
 const targetFailure = {
   type: "object",

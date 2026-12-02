@@ -5,9 +5,17 @@ export function normalizeV2Error(payload, httpStatus) {
   const body = payload.body || payload;
   const status = Number(payload.statusCode) >= 400 ? Number(payload.statusCode) : httpStatus;
   if (status < 400 && !["failed", "error"].includes(body.status)) return payload;
+  const subscriptionCode = [body.code, body.errorCode].find(code =>
+    ['SUBSCRIPTION_EXPIRED', 'SUBSCRIPTION_INACTIVE'].includes(code)) ||
+    (body.expired === true || body.reason === 'subscription_expired' ? 'SUBSCRIPTION_EXPIRED' : null);
   const errorCode = body.errorCode || body.error?.code || codes[status] || (status >= 500 ? "INTERNAL_ERROR" : "REQUEST_FAILED");
   return { statusCode: status >= 400 ? status : 400, body: {
-    status: "failed", message: body.message || "Request failed.", errorCode,
+    status: "failed", message: body.message || "Request failed.", errorCode: subscriptionCode || errorCode,
+    ...(subscriptionCode ? {
+      code: subscriptionCode,
+      ...Object.fromEntries(['expired', 'reason', 'authenticated', 'access', 'latestExpiry']
+        .filter(key => body[key] !== undefined).map(key => [key, body[key]])),
+    } : {}),
     ...(body.data !== undefined ? { data: body.data } : {}),
   } };
 }

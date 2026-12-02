@@ -1,3 +1,4 @@
+import { subscriptionHasStarted } from '../../../services/subscriptionStart.js';
 import { generateToken } from "../../../middlewares/decodeToken.js";
 import { grantPlanDefaultCameras } from "../../v2/clientConfig/detectionLicense.service.js";
 import { encrypt } from "../../../utils/cryptoUtils.js";
@@ -55,13 +56,14 @@ class AUTHService {
     this.topUpPlanID = config.get("aMember.topUpPlanID");
   }
 
-  extractSubscriptions(accessResponse) {
+  extractSubscriptions(accessResponse, now = new Date()) {
     const subscriptions = {};
 
     for (const key in accessResponse) {
       if (key === "_total") continue;
 
       const record = accessResponse[key];
+      if (!subscriptionHasStarted(record, now)) continue;
       const productId = record.product_id;
       const expireDate = record.expire_date;
 

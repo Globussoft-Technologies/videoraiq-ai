@@ -1,9 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadAmemberSubscriptions } from '../../../services/amemberSubscriptionAccess.js';
+import renewedAccess from '../../fixtures/amember-renewed-access.json';
 
 afterEach(() => vi.unstubAllGlobals());
 const respond = body => vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => body }));
 describe('background aMember access lookup', () => {
+  it('reads the renewed product using expire_date rather than historical expiry metadata', async () => {
+    respond(renewedAccess);
+    expect(await loadAmemberSubscriptions('13', new Date('2026-12-02T10:53:00Z')))
+      .toEqual({ 4: '2026-04-09', 6: '2026-10-31', 7: '2034-12-16' });
+  });
+
   it('uses authoritative access dates and ignores future access', async () => {
     respond({ _total: 3,
       0: { product_id: 3, expire_date: '2030-01-01' },

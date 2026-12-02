@@ -1,4 +1,5 @@
 import config from 'config';
+import { subscriptionHasStarted } from './subscriptionStart.js';
 
 // Read current access, rather than relying on the expiry copied at login.
 export async function loadAmemberSubscriptions(userId, now = new Date()) {
@@ -23,7 +24,7 @@ export async function loadAmemberSubscriptions(userId, now = new Date()) {
     if (record.begin_date) {
       const begin = Date.parse(record.begin_date);
       if (Number.isNaN(begin)) throw new Error('Invalid aMember access start date');
-      if (begin > now.getTime()) continue;
+      if (!subscriptionHasStarted(record, now)) continue;
     }
     const id = String(record.product_id);
     if (!subscriptions[id] || Date.parse(record.expire_date) > Date.parse(subscriptions[id])) {

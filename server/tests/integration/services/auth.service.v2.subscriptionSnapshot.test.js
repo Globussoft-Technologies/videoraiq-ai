@@ -1,5 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearCollections, connectMongo, disconnectMongo } from "../dbSetup.js";
+import renewedAccess from '../../fixtures/amember-renewed-access.json';
+import jwt from 'jsonwebtoken';
+import config from 'config';
+vi.mock('../../../services/amemberSubscriptionAccess.js', () => ({ loadAmemberSubscriptions: vi.fn() }));
 vi.mock('../../../utils/database.js', () => ({ redis: {} }));
 vi.mock('../../../utils/stopStreams.js', () => ({ stopAllStreams: vi.fn() }));
 vi.mock('../../../core/v2/Auth/refreshToken.service.js', () => ({
@@ -8,6 +12,10 @@ vi.mock('../../../core/v2/Auth/refreshToken.service.js', () => ({
 const { refreshBrowserTokens } = await import('../../../core/v2/Auth/refreshToken.service.js');
 const { default: Channel } = await import('../../../core/v1/channels/channels.model.js');
 const { default: mongoose } = await import('mongoose');
+const { loadAmemberSubscriptions } = await import('../../../services/amemberSubscriptionAccess.js');
+const { runSubscriptionExpirySweep } = await import('../../../services/subscriptionExpiry.js');
+const { default: sessionsService } = await import('../../../core/v2/sessions/sessions.service.js');
+const { checkActivePlan } = await import('../../../middlewares/checkActivePlan.js');
 
 const { default: AUTHService } = await import(
   "../../../core/v2/Auth/auth.service.js"
@@ -22,6 +30,61 @@ beforeEach(clearCollections);
 afterEach(() => vi.restoreAllMocks());
 
 describe("v2 subscription snapshot persistence", () => {
+  it('blocks an existing future-dated JWT after aMember access is deleted', async () => {
+    const admin = await Admin.create({ user_id: '13', login: 'removed-plan-test', email: 'removed@example.test' });
+    await AUTHService.persistSubscriptionSnapshot(admin._id, { 7: '2034-12-16' });
+    const claims = { adminId: String(admin._id), userSubscriptionType: { 7: '2034-12-16' } };
+    const token = jwt.sign(claims, config.get('jwt.secretKey'), { expiresIn: '1h' });
+    vi.spyOn(sessionsService, 'enforceRequestSession').mockResolvedValue({ allowed: true });
+    const req = { body: { token }, header: () => token, headers: {} };
+    const response = () => { const res = { status: vi.fn(), json: vi.fn() }; res.status.mockReturnValue(res); return res; };
+    const before = response();
+    await AUTHService.decodeToken(req, before);
+    expect(before.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
+
+    // The same still-valid token must fail after the authoritative sweep.
+    loadAmemberSubscriptions.mockResolvedValue({});
+    await runSubscriptionExpirySweep();
+    const after = response();
+    await AUTHService.decodeToken(req, after);
+    expect(after.status).toHaveBeenCalledWith(403);
+    expect(after.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'SUBSCRIPTION_EXPIRED' }));
+    const protectedResponse = response();
+    const next = vi.fn();
+    await checkActivePlan({ verified: { userData: claims } }, protectedResponse, next);
+    expect(protectedResponse.status).toHaveBeenCalledWith(403);
+    expect(next).not.toHaveBeenCalled();
+  });
+  it('accepts the renewed product despite older expired access and persists its actual expiry', async () => {
+    const now = new Date('2026-12-02T10:53:00Z');
+    vi.spyOn(Date, 'now').mockReturnValue(now.getTime());
+    const subscriptions = AUTHService.extractSubscriptions(renewedAccess, now);
+    expect(subscriptions).toEqual({ 4: '2026-04-09', 6: '2026-10-31', 7: '2034-12-16' });
+    expect(AUTHService.isPlanActive({ subscriptions })).toBe(true);
+    const admin = await Admin.create({ user_id: '13', login: 'renewed-access', email: 'renewed@example.test' });
+    await AUTHService.persistSubscriptionSnapshot(admin._id, subscriptions);
+    expect((await Admin.findById(admin._id).lean()).subscriptionSnapshot).toMatchObject({
+      planId: '7', subscriptions, expiresAt: new Date('2034-12-16T23:59:59.999Z'), source: 'amember_login',
+    });
+  });
+
+  it('does not grant access across the gap between an expired plan and an advance purchase', () => {
+    const subscriptions = AUTHService.extractSubscriptions({
+      _total: 2,
+      0: { product_id: 3, begin_date: '2020-01-01', expire_date: '2020-01-31' },
+      1: { product_id: 3, begin_date: '2099-01-01', expire_date: '2099-01-31' },
+    });
+    expect(subscriptions).toEqual({ 3: '2020-01-31' });
+    expect(AUTHService.isPlanActive({ subscriptions })).toBe(false);
+  });
+  it('keeps currently active access when the same product has a future renewal', () => {
+    const subscriptions = AUTHService.extractSubscriptions({
+      0: { product_id: 3, begin_date: '2020-01-01', expire_date: '2098-12-31' },
+      1: { product_id: 3, begin_date: '2099-01-01', expire_date: '2099-01-31' },
+    });
+    expect(subscriptions).toEqual({ 3: '2098-12-31' });
+    expect(AUTHService.isPlanActive({ subscriptions })).toBe(true);
+  });
   it('pauses detection and resets camera types when session refresh discovers expired access', async () => {
     const admin = await Admin.create({ user_id: '42', login: 'expired-refresh', email: 'expired-refresh@test.test',
       subscriptionSnapshot: { expiresAt: new Date('2099-01-01') } });

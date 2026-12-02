@@ -10,17 +10,8 @@ import User from '../core/v1/users/users.model.js';
 import { stopAllStreams } from '../utils/stopStreams.js';
 import logger from '../utils/logger.js';
 import config from 'config';
+import { subscriptionSnapshotUpdate } from './subscriptionSnapshot.js';
 import { loadAmemberSubscriptions } from './amemberSubscriptionAccess.js';
-
-function subscriptionExpiry(subscriptions) {
-  const expiries = Object.values(subscriptions || {}).filter(Boolean).map(value => {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return null;
-    date.setUTCHours(23, 59, 59, 999);
-    return date;
-  }).filter(Boolean);
-  return expiries.length ? new Date(Math.max(...expiries.map(date => date.getTime()))) : null;
-}
 
 // Persist the scheduler barrier before removing schedules or stopping streams.
 // Repeated expired requests retry cleanup; one failed write must not skip others.
@@ -70,13 +61,10 @@ export async function activateSubscription(owner, subscriptions) {
   if (owner.streamsStopped || (previousExpiry && new Date(previousExpiry) < new Date())) {
     await expireSubscription(owner._id);
   }
-  const entries = Object.entries(subscriptions || {}).filter(([, value]) => value);
-  const expiresAt = subscriptionExpiry(Object.fromEntries(entries));
+  const snapshot = subscriptionSnapshotUpdate(subscriptions, { previous: owner.subscriptionSnapshot });
   await Admin.updateOne({ _id: owner._id }, { $set: {
     streamsStopped: false,
-    'subscriptionSnapshot.subscriptions': Object.fromEntries(entries),
-    'subscriptionSnapshot.expiresAt': expiresAt,
-    'subscriptionSnapshot.syncedAt': new Date(),
+    ...snapshot,
   } });
 }
 
@@ -94,13 +82,12 @@ export async function runSubscriptionExpirySweep(now = new Date()) {
       }
       if (!/^\d+$/.test(String(owner.user_id)) || owner.subscriptionSnapshot?.source === 'bypass_login' || bypassLogins.has(owner.login)) return;
       const subscriptions = await loadAmemberSubscriptions(owner.user_id, now);
-      const expiresAt = subscriptionExpiry(subscriptions);
+      const snapshot = subscriptionSnapshotUpdate(subscriptions, { previous: owner.subscriptionSnapshot, now });
+      const expiresAt = snapshot['subscriptionSnapshot.expiresAt'];
       if (!expiresAt || expiresAt < now) await expireSubscription(owner._id);
       // Background checks never clear streamsStopped or camera pause flags.
       await Admin.updateOne({ _id: owner._id }, { $set: {
-        'subscriptionSnapshot.subscriptions': subscriptions,
-        'subscriptionSnapshot.expiresAt': expiresAt,
-        'subscriptionSnapshot.syncedAt': now,
+        ...snapshot,
       } });
     } catch (error) {
       logger.error(`[PLAN_EXPIRED] subscription check failed for ${owner._id}: ${error.message}`);

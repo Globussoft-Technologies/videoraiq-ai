@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import mongoose from "mongoose";
 import Channel from "../channels/channels.model.js";
+import Admin from "../admin/admin.model.js";
 import ChannelService from "../channels/channels.service.js";
 import ChannelValidator from "../channels/channels.validate.js";
 import { DetectionSetting } from "../detectionSettings/detectionSettings.model.js";
@@ -350,24 +351,48 @@ class AgentActionsService {
   }
   async detectionStatus(req, res) {
     if (!can(req, "view")) return fail(res, 403, "You do not have permission to view camera detections.");
+    const principal = req.verified?.userData || {};
+    const requestedAdminId = String(req.query.adminId || '');
+    const trustedDs = principal.system === true && principal.service === 'python-backend';
+    if (requestedAdminId && !objectId(requestedAdminId)) return fail(res, 400, 'Invalid adminId.', 'INVALID_FILTER');
+    if (requestedAdminId && !trustedDs && requestedAdminId.toLowerCase() !== accountId(req).toLowerCase()) return fail(res, 403, 'You cannot read another admin’s camera detections.', 'ACCESS_DENIED');
+    const targetAdminId = requestedAdminId || accountId(req);
+    if (!objectId(targetAdminId)) return fail(res, 400, 'A valid adminId is required for camera synchronization.', 'INVALID_FILTER');
+    const owner = await Admin.findById(targetAdminId).select('user_id').lean();
+    if (!owner?.user_id) return fail(res, 404, 'Admin not found.', 'NOT_FOUND');
+    if (req.query.includeInactive !== undefined && !['true', 'false'].includes(String(req.query.includeInactive))) return fail(res, 400, 'includeInactive must be true or false.', 'INVALID_FILTER');
+    const includeInactive = req.query.includeInactive === undefined ? Boolean(requestedAdminId) : String(req.query.includeInactive) === 'true';
     const requestedIds = String(req.query.channelIds || "").split(",").filter(Boolean);
     const detectionType = String(req.query.detectionType || "");
     if (requestedIds.length > MAX_TARGETS || requestedIds.some((id) => !objectId(id)) || (detectionType && !Object.hasOwn(DETECTION_TYPES, detectionType))) return fail(res, 400, "Up to 100 valid channelIds and an optional real detector key are supported.", "INVALID_FILTER");
     const skip = Math.max(Number(req.query.skip) || 0, 0);
     const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), MAX_TARGETS);
     const filter = requestedIds.length ? accessibleFilter(req, requestedIds.map((id) => new mongoose.Types.ObjectId(id))) : accessibleScopeFilter(req);
+    // Resolve ownership from the account, never from a caller-supplied userId.
+    filter.userId = String(owner.user_id);
     if (req.query.configuredEnabled !== undefined && !["true", "false"].includes(String(req.query.configuredEnabled))) return fail(res, 400, "configuredEnabled must be true or false.", "INVALID_FILTER");
     if (req.query.configuredEnabled !== undefined && !detectionType) return fail(res, 400, "configuredEnabled requires detectionType.", "INVALID_FILTER");
     if (req.query.configuredEnabled !== undefined) filter[`detections.${detectionType}.enabled`] = String(req.query.configuredEnabled) === "true";
     if (detectionType) filter[`detections.${detectionType}.id`] = { $exists: true, $ne: null };
     const [total, channels] = await Promise.all([
-      Channel.countDocuments(filter),
-      Channel.find(filter).select("_id detections configurationVersion").sort({ _id: 1 }).skip(skip).limit(limit).lean(),
+      Channel.countDocuments(filter).setOptions({ includeInactive }),
+      Channel.find(filter).setOptions({ includeInactive }).select("_id name customName nvrId channelId localChannelId isAdded control subscriptionPaused detectionBulkPaused detections configurationVersion").sort({ _id: 1 }).skip(skip).limit(limit).lean(),
     ]);
     const pairs = channels.flatMap((channel) => (detectionType ? [detectionType] : Object.keys(channel.detections || {}).filter((key) => Object.hasOwn(DETECTION_TYPES, key) && channel.detections[key]?.id)).map((key) => ({ channel, key })));
-    const observations = await Promise.all(pairs.map(({ channel, key }) => AgentRuntimeObservation.findOne({ accountId: accountId(req), channelId: channel._id, detectionType: key }).sort({ observedAt: -1 }).lean()));
+    const observations = await Promise.all(pairs.map(({ channel, key }) => AgentRuntimeObservation.findOne({ accountId: targetAdminId, channelId: channel._id, detectionType: key }).sort({ observedAt: -1 }).lean()));
     const statuses = pairs.map(({ channel, key }, index) => runtimeStatus(channel, key, observations[index]));
-    return ok(res, "Detection runtime status retrieved. Runtime telemetry is unavailable for unknown states.", { statuses, items: statuses, total, hasMore: skip + channels.length < total, skip, limit, paginationUnit: "camera", sort: "_id asc, detectionType asc", appliedFilters: req.query, dataFreshAt: new Date().toISOString(), requestId: String(req.header("x-request-id") || crypto.randomUUID()) });
+    const cameras = channels.map(channel => ({
+      cameraId: String(channel._id), cameraName: channel.customName || channel.name || null,
+      nvrId: channel.nvrId ? String(channel.nvrId) : null,
+      channelId: channel.channelId || null, localChannelId: channel.localChannelId || null,
+      isAdded: Boolean(channel.isAdded), control: channel.control,
+      subscriptionPaused: Boolean(channel.subscriptionPaused), detectionBulkPaused: Boolean(channel.detectionBulkPaused),
+      configurationVersion: String(channel.configurationVersion ?? 0),
+      detections: statuses.filter(status => status.channelId === String(channel._id)).map(status => ({
+        ...status, settingId: String(channel.detections[status.detectionType].id),
+      })),
+    }));
+    return ok(res, "Detection runtime status retrieved. Runtime telemetry is unavailable for unknown states.", { adminId: targetAdminId, cameras, statuses, items: statuses, total, hasMore: skip + channels.length < total, skip, limit, paginationUnit: "camera", sort: "_id asc, detectionType asc", appliedFilters: req.query, dataFreshAt: new Date().toISOString(), requestId: String(req.header("x-request-id") || crypto.randomUUID()) });
   }
   async #findScoped(req, id) { if (!objectId(id) || !objectId(accountId(req))) return null; return AgentAction.findOne({ _id: id, accountId: accountId(req), ...actionTargetScope(req), $or: [{ "requester.subject": subject(req).subject }, { "approver.subject": subject(req).subject }] }); }
   async #executeTarget(req, action, target) {

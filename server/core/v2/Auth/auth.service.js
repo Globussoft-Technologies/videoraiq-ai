@@ -1,3 +1,5 @@
+import { subscriptionHasStarted } from '../../../services/subscriptionStart.js';
+import { subscriptionSnapshotUpdate } from '../../../services/subscriptionSnapshot.js';
 import { issueBrowserTokens, refreshBrowserTokens, logoutBrowserSession } from './refreshToken.service.js';
 import { generateToken } from "../../../middlewares/decodeToken.js";
 import { grantPlanDefaultCameras } from "../clientConfig/detectionLicense.service.js";
@@ -587,13 +589,14 @@ class AUTHService {
     }
   }
 
-  extractSubscriptions(accessResponse) {
+  extractSubscriptions(accessResponse, now = new Date()) {
     const subscriptions = {};
 
     for (const key in accessResponse) {
       if (key === "_total") continue;
 
       const record = accessResponse[key];
+      if (!subscriptionHasStarted(record, now)) continue;
       const productId = record.product_id;
       const expireDate = record.expire_date;
 
@@ -827,30 +830,9 @@ class AUTHService {
   ) {
     if (!adminId) return;
 
-    const normalizedSubscriptions = {};
-    for (const [planId, expiry] of Object.entries(subscriptions || {})) {
-      if (expiry != null) normalizedSubscriptions[String(planId)] = String(expiry);
-    }
-
-    const expiresAt = currentPlan?.expiresAt
-      ? new Date(currentPlan.expiresAt)
-      : null;
-
     await adminModel.updateOne(
       { _id: adminId },
-      {
-        $set: {
-          subscriptionSnapshot: {
-            subscriptions: normalizedSubscriptions,
-            planId: currentPlan?.id == null ? null : String(currentPlan.id),
-            planName: currentPlan?.name || null,
-            expiresAt:
-              expiresAt && !Number.isNaN(expiresAt.getTime()) ? expiresAt : null,
-            syncedAt: new Date(),
-            source,
-          },
-        },
-      },
+      { $set: subscriptionSnapshotUpdate(subscriptions, { currentPlan, source }) },
     );
   }
 
@@ -1950,6 +1932,20 @@ return bypassUsers.find(
           success: false,
           ...sessionAccess.body,
         });
+      }
+
+      // The current account state overrides the subscription cached in a JWT.
+      // In particular, aMember access may have been deleted since login.
+      if (decoded.adminId) {
+        const owner = await Admin.findById(decoded.adminId).select('streamsStopped').lean();
+        if (owner?.streamsStopped) {
+          return res.status(403).json({
+            success: false,
+            code: 'SUBSCRIPTION_EXPIRED',
+            expired: true,
+            message: 'Your subscription is no longer active',
+          });
+        }
       }
 
       return res
