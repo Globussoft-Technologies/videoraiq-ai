@@ -51,6 +51,7 @@ const LOG_PERMISSION_KEYS = [
   'boxPackingLogs',
   'hygieneSanitationFoodSafetyLogs', 'lightingVisibilitySiteConditionsLogs',
   'personPostureLogs', 'cansStackLogs', 'doorDetectionLogs',
+  'movementLogs',
 ];
 const NAV_LOG_ITEMS = NAV_GROUPS.find(group => group.label === LOGS_GROUP_LABEL)?.items || [];
 const LOG_SUBMODULES = [...new Set([
@@ -102,6 +103,7 @@ const MODULE_LABELS = {
   lightingVisibilitySiteConditionsLogs: 'Lighting / Visibility / Site Conditions Logs',
   personPostureLogs: 'Person Posture Logs', cansStackLogs: 'Cans Stack Logs',
   doorDetectionLogs: 'Door Logs',
+  movementLogs: 'Movement History',
   vehicleFuelOilLeakageLogs: 'Vehicle Fuel/Oil Leakage Logs',
   wrongLocationLogs: 'Gunny Bags/Materials Wrong Location Logs',
   wasteDisposalLogs: 'Sand, Dust, Waste & Scrap Disposal Logs',

@@ -38,6 +38,8 @@ const logsConfigSchema = new mongoose.Schema(
       lineCrossingLogs: { type: Boolean, default: true },
       waterSpillLogs: { type: Boolean, default: true },
       unauthorizedAccessLogs: { type: Boolean, default: true },
+      // Off until the AI sends the first visit for this admin (auto-enabled in the service).
+      movementLogs: { type: Boolean, default: false },
       ...detectionLogFields,
     },
   },

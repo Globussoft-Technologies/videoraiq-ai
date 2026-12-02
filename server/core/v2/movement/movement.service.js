@@ -1,0 +1,193 @@
+import Joi from "joi";
+import mongoose from "mongoose";
+import moment from "moment-timezone";
+import MovementVisit from "./movement.model.js";
+import AuthorizedUsers from "../authorizedUsers/authorizedUsers.model.js";
+import Channel from "../channels/channels.model.js";
+import Response from "../../../utils/response.js";
+import logger from "../../../utils/logger.js";
+
+// An open visit with no update for this long is over (5x the AI's ~2 min update interval).
+export const STALE_MS = 10 * 60_000;
+
+const objectId = Joi.string().hex().length(24);
+
+// Unknown fields are rejected (Joi's default), so the AI and backend must use the same names.
+const visitSchema = Joi.object({
+  visitId: Joi.string().guid({ version: "uuidv4" }).required(),
+  seq: Joi.number().integer().min(1).required(),
+  adminId: objectId.required(),
+  userId: objectId.required(),
+  personName: Joi.string().trim().required(),
+  cameraId: objectId.required(),
+  cameraName: Joi.string().trim().required(),
+  nvrId: objectId.required(),
+  start: Joi.date().iso().required(),
+  end: Joi.date().iso().min(Joi.ref("start")).required(),
+  status: Joi.string().valid("open", "closed", "cancelled").required(),
+  source: Joi.string().valid("FACE", "BODY").required(),
+  score: Joi.number().min(0).max(1).required(),
+});
+
+const querySchema = Joi.object({
+  userId: objectId.required(),
+  date: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required(),
+  tz: Joi.string().required(),
+});
+
+/** API 1: POST /api/v2/movement/visits — one message for one visit, from the AI. */
+export async function saveVisit(req, res, next) {
+  try {
+    const { value, error } = visitSchema.validate(req.body);
+    if (error) return res.status(400).json({ success: false, message: error.message });
+
+    // A user token may only write its own admin's visits. The AI's service token carries no admin.
+    const tokenAdminId = req.verified?.userData?.adminId;
+    if (tokenAdminId && String(tokenAdminId) !== value.adminId) {
+      return res.status(403).json({ success: false, message: "adminId does not match the access token" });
+    }
+
+    const { visitId, seq, adminId, userId, cameraId, nvrId, start, ...latest } = value;
+    // Applies only to a still-open visit with an older seq; start/ids are fixed on insert.
+    const filter = { visitId, adminId, status: "open", seq: { $lt: seq } };
+    const update = {
+      $set: { seq, ...latest, ...(latest.status === "closed" && { closedBy: "ai" }) },
+      $setOnInsert: { userId, cameraId, nvrId, start },
+    };
+    try {
+      await MovementVisit.updateOne(filter, update, { upsert: true });
+    } catch (err) {
+      if (err?.code !== 11000) throw err;
+      // The visit already exists (or another message for it was inserted a moment ago):
+      // apply as a plain update. No match means an old/duplicate seq or a final visit.
+      await MovementVisit.updateOne(filter, update);
+    }
+    return res.status(200).json({ success: true });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+const formatIn = (date, tz) => moment(date).tz(tz).format(); // 2026-12-01T09:03:05+05:30
+
+/**
+ * The day view for one employee: visits clipped to the local day, time per camera,
+ * and (today only) the camera the person is on now. `visits` are sorted by start
+ * and already exclude cancelled ones; `names` maps cameraId → current camera name.
+ */
+export function summarizeDay({ visits, names = {}, date, tz, now = new Date() }) {
+  const dayStart = moment.tz(date, "YYYY-MM-DD", tz).startOf("day").toDate();
+  const dayEnd = moment.tz(date, "YYYY-MM-DD", tz).endOf("day").toDate();
+  const nameOf = (visit) => names[String(visit.cameraId)] || visit.cameraName;
+
+  const rows = visits.map((visit) => {
+    const clippedStart = visit.start < dayStart;
+    const clippedEnd = visit.end > dayEnd;
+    const start = clippedStart ? dayStart : visit.start;
+    const end = clippedEnd ? dayEnd : visit.end;
+    return {
+      visitId: visit.visitId,
+      cameraId: String(visit.cameraId),
+      cameraName: nameOf(visit),
+      start: formatIn(start, tz),
+      end: formatIn(end, tz),
+      durationSec: Math.round((end - start) / 1000),
+      status: visit.status,
+      source: visit.source,
+      clippedStart,
+      clippedEnd,
+    };
+  });
+
+  const perCamera = new Map();
+  for (const row of rows) {
+    const total = perCamera.get(row.cameraId) || { cameraId: row.cameraId, cameraName: row.cameraName, totalSec: 0, visitCount: 0 };
+    total.totalSec += row.durationSec;
+    total.visitCount += 1;
+    perCamera.set(row.cameraId, total);
+  }
+
+  const isToday = moment(now).tz(tz).format("YYYY-MM-DD") === date;
+  const current = isToday
+    ? visits.filter((v) => v.status === "open" && now - v.updatedAt < STALE_MS).sort((a, b) => b.start - a.start)[0]
+    : null;
+
+  return {
+    visits: rows,
+    timePerCamera: [...perCamera.values()].sort((a, b) => b.totalSec - a.totalSec),
+    totalTrackedSec: rows.reduce((sum, row) => sum + row.durationSec, 0),
+    currentLocation: current
+      ? { cameraId: String(current.cameraId), cameraName: nameOf(current), since: formatIn(current.start, tz), lastSeen: formatIn(current.end, tz) }
+      : null,
+  };
+}
+
+/** API 2: GET /api/v2/movement?userId=&date=YYYY-MM-DD&tz=Area/City — for the dashboard. */
+export async function getMovement(req, res, next) {
+  try {
+    const { value, error } = querySchema.validate(req.query);
+    if (error) return res.status(400).json(Response.userFailResp(error.message));
+    const { userId, date, tz } = value;
+    if (!moment.tz.zone(tz)) return res.status(400).json(Response.userFailResp("tz must be an IANA time zone, e.g. Asia/Kolkata"));
+    if (!moment(date, "YYYY-MM-DD", true).isValid()) return res.status(400).json(Response.userFailResp("date must be a valid YYYY-MM-DD day"));
+
+    const user = req.verified?.userData;
+    if (!user?.adminId) return res.status(403).json(Response.accessDeniedResp("A user login is required"));
+    const logs = req.verified.permissionConfig?.[0]?.permissionConfig?.logs;
+    if (user.memberId && !(logs?.movementLogs?.view ?? logs?.global?.view ?? logs?.view ?? false)) {
+      return res.status(403).json(Response.accessDeniedResp("You do not have permission to view Movement History"));
+    }
+
+    const employee = await AuthorizedUsers.findOne({ _id: userId, adminId: user.adminId }).select("firstName lastName").lean();
+    if (!employee) return res.status(404).json(Response.userFailResp("Employee not found"));
+
+    const match = {
+      adminId: user.adminId,
+      userId,
+      status: { $ne: "cancelled" },
+      start: { $lte: moment.tz(date, "YYYY-MM-DD", tz).endOf("day").toDate() },
+      end: { $gt: moment.tz(date, "YYYY-MM-DD", tz).startOf("day").toDate() },
+    };
+    // Members only see visits on the cameras assigned to them.
+    if (user.memberId) {
+      const allowed = (req.verified.authorizedChannel?.channels || []).map(String).filter(mongoose.isValidObjectId);
+      match.cameraId = { $in: allowed };
+    }
+    const visits = await MovementVisit.find(match).sort({ start: 1 }).lean();
+
+    // Show the camera's current name, falling back to the name the AI sent.
+    const cameraIds = [...new Set(visits.map((v) => String(v.cameraId)))];
+    const cameras = cameraIds.length
+      ? await Channel.find({ _id: { $in: cameraIds } }).setOptions({ includeInactive: true }).select("name customName").lean()
+      : [];
+    const names = Object.fromEntries(cameras.map((c) => [String(c._id), c.customName || c.name]));
+
+    const personName = [employee.firstName, employee.lastName].filter(Boolean).join(" ") || visits.at(-1)?.personName || "";
+    return res.status(200).json(Response.userSuccessResp("Movement history fetched", {
+      userId,
+      personName,
+      date,
+      timezone: tz,
+      ...summarizeDay({ visits, names, date, tz }),
+    }));
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/** Close open visits the AI stopped updating (AI server or network down mid-visit). */
+export async function closeStaleVisits(now = new Date()) {
+  const { modifiedCount } = await MovementVisit.updateMany(
+    { status: "open", updatedAt: { $lt: new Date(now - STALE_MS) } },
+    { $set: { status: "closed", closedBy: "auto" } },
+    { timestamps: false }, // keep updatedAt as the last AI update
+  );
+  return modifiedCount;
+}
+
+export function scheduleMovementAutoClose() {
+  const run = () => closeStaleVisits()
+    .then((count) => count && logger.info(`[MOVEMENT] auto-closed ${count} stale visits`))
+    .catch((error) => logger.error(`[MOVEMENT] auto-close failed: ${error?.message || error}`));
+  setInterval(run, 2 * 60_000).unref();
+}

@@ -41,6 +41,7 @@ import MeasurementAutoEmailReportService from "./core/v2/measurementAutoEmailRep
 import SolderAutoEmailReportService from "./core/v2/solderAutoEmailReport/solderAutoEmailReport.service.js";
 import { startMeasurementMediaRetryWorker } from "./core/v2/measurementMedia/measurementMedia.service.js";
 import { startOneTimeScheduleRunner } from "./core/v2/agentData/oneTimeSchedule.service.js";
+import { scheduleMovementAutoClose } from "./core/v2/movement/movement.service.js";
 
 if (process.env.T === "D") mustRunInsideContainer();
 
@@ -274,6 +275,7 @@ const startServer = async () => {
     scheduleEmpExitSync();
     DetectionSettingService.startDetectionScheduleRunner();
     startOneTimeScheduleRunner();
+    scheduleMovementAutoClose();
     AttendanceAutoEmailReportService.startRunner();
     MeasurementAutoEmailReportService.startRunner();
     SolderAutoEmailReportService.startRunner();

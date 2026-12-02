@@ -71,6 +71,7 @@ const HygieneLogs = lazy(() => import('./pages/HygieneLogs/HygieneLogs'));
 const LightingLogs = lazy(() => import('./pages/LightingLogs/LightingLogs'));
 const ProductivityLog = lazy(() => import('./pages/ProductivityLog/ProductivityLog'));
 const TrackLog = lazy(() => import('./pages/TrackLog/TrackLog'));
+const MovementHistory = lazy(() => import('./pages/MovementHistory/MovementHistory'));
 const VisibilityLog = lazy(() => import('./pages/VisibilityLog/VisibilityLog'));
 const GuardLog = lazy(() => import('./pages/GuardLog/GuardLog'));
 const EmotionLogs = lazy(() => import('./pages/EmotionLogs/EmotionLogs'));
@@ -159,6 +160,7 @@ export const v2Routes = (
     {/* Logs & Records (nested under /logs/*) */}
     <Route path="logs/attendance" element={guard('logs', 'attendanceLogs', <AttendanceLogs />)} />
     <Route path="logs/access" element={guard('logs', 'accessLogs', <AccessLogs />)} />
+    <Route path="logs/movement-history" element={guard('logs', 'movementLogs', <MovementHistory />)} />
     <Route path="logs/tagged-users" element={guard('logs', 'taggedUsersLogs', <TaggedUsers />)} />
     <Route path="logs/detected-users" element={guard('logs', 'detectedUsersLogs', <DetectedUsers />)} />
     <Route path="logs/anpr" element={guard('logs', 'ANPRLogs', <ANPRLogs />)} />

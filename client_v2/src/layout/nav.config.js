@@ -56,6 +56,7 @@ import {
   FileChartColumn,
   Package,
   Armchair,
+  Footprints,
 } from 'lucide-react';
 
 import { ADMIN_STORAGE_UI_ENABLED } from '../lib/featureFlags';
@@ -216,6 +217,8 @@ export const NAV_GROUPS = [
     items: [
       { key: 'attendance', label: 'Attendance Logs', path: 'logs/attendance', icon: CalendarCheck, permissionKey: 'logs', permissionSubKey: 'attendanceLogs', logsConfigKey: 'attendanceLogs' },
       { key: 'access', label: 'Access Logs', path: 'logs/access', icon: DoorOpen, permissionKey: 'logs', permissionSubKey: 'accessLogs', logsConfigKey: 'accessLogs' },
+      // Shown once the AI has sent movement data for this admin (see logsConfiguration.service).
+      { key: 'movement-history', label: 'Movement History', path: 'logs/movement-history', icon: Footprints, permissionKey: 'logs', permissionSubKey: 'movementLogs', logsConfigKey: 'movementLogs' },
       { key: 'door-detection', label: 'Door Logs', path: 'logs/door', icon: DoorOpen, permissionKey: 'logs', permissionSubKey: 'doorDetectionLogs', logsConfigKey: 'doorDetectionLogs' },
       { key: 'tagged-users', label: 'Tagged Users', path: 'logs/tagged-users', icon: Tags, permissionKey: 'logs', permissionSubKey: 'taggedUsersLogs', logsConfigKey: 'taggedUsers' },
       { key: 'detected-users', label: 'Detected Users', path: 'logs/detected-users', icon: ScanFace, permissionKey: 'logs', permissionSubKey: 'detectedUsersLogs', logsConfigKey: 'detectedUsers' },
@@ -312,6 +315,7 @@ export const VIEW_META = {
   'emotion-detection': { title: 'Emotion Detection Logs', sub: 'Review facial emotion events across your sites' },
   'gender-age-detection': { title: 'Gender & Age Logs', sub: 'Review gender and age detection events across your sites' },
   anpr: { title: 'ANPR / Vehicle Logs', sub: 'Vehicle entry / exit & plate matches' },
+  'movement-history': { title: 'Movement History', sub: 'Where an employee was seen during the day, and for how long' },
   'machine-ops-detection': { title: 'Machine Operations Logs', sub: 'Review machine operation and activity detection events across your sites' },
   'desk-absence': { title: 'Desk Absence Logs', sub: 'Post & seat absence detections' },
   // productivity: { title: 'Productivity Logs', sub: 'Productive vs. non-productive hours by employee' },

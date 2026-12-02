@@ -211,7 +211,8 @@ export let writeConfig = {
 // future detection log additions out of four duplicated role matrices and,
 // crucially, makes sync-defaults see the new key automatically.
 const addDetectionLogPermissions = (config, permission) => {
-    for (const key of DETECTION_LOG_PERMISSION_KEYS) {
+    // movementLogs (Movement History) is not detection-backed but follows the same role defaults.
+    for (const key of [...DETECTION_LOG_PERMISSION_KEYS, "movementLogs"]) {
         if (!config.logs[key]) config.logs[key] = { ...permission };
     }
 };

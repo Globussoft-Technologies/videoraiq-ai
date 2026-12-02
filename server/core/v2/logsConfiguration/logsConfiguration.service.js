@@ -1,6 +1,7 @@
 import logsConfigModel from "./logsConfiguration.model.js";
 import adminModel from "../admin/admin.model.js";
 import channelsModel from "../channels/channels.model.js";
+import MovementVisit from "../movement/movement.model.js";
 import Response from "../../../utils/response.js";
 import logger from "../../../utils/logger.js";
 import { sendPayloadToUser } from "../../../socket.js";
@@ -103,6 +104,7 @@ class LogsConfigurationService {
         logs.attendanceLogs = true;
         logs.accessLogs = true;
       }
+      if (await MovementVisit.exists({ adminId })) logs.movementLogs = true;
 
       // Auto-enable logs based on enabled detections
       for (const [detectionField, logType] of Object.entries(DETECTION_TO_LOGS_MAP)) {
@@ -161,6 +163,8 @@ class LogsConfigurationService {
       logs.attendanceLogs = true;
       logs.accessLogs = true;
     }
+    // Movement History appears once the AI has sent a visit for this admin.
+    if (await MovementVisit.exists({ adminId })) logs.movementLogs = true;
 
     // Auto-enable logs based on enabled detections for each camera
     const detectionEntries = Object.entries(DETECTION_TO_LOGS_MAP);

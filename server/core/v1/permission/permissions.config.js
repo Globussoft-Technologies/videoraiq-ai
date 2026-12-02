@@ -172,7 +172,8 @@ export let writeConfig = {
 };
 
 const addDetectionLogPermissions = (config, permission) => {
-    for (const key of DETECTION_LOG_PERMISSION_KEYS) {
+    // movementLogs (Movement History) is not detection-backed but follows the same role defaults.
+    for (const key of [...DETECTION_LOG_PERMISSION_KEYS, "movementLogs"]) {
         if (!config.logs[key]) config.logs[key] = { ...permission };
     }
 };
