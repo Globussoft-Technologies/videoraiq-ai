@@ -70,6 +70,9 @@ export function buildSessionRows(usersLogs = []) {
   (Array.isArray(usersLogs) ? usersLogs : []).forEach((log) => {
     const name = log.userInfo?.userName || log.personName || 'Unknown';
     const email = log.userInfo?.email || '--';
+    const employeeId = log.userInfo?.emp_id || '--';
+    const department = log.department?.departmentName || '--';
+    const location = log.userInfo?.location || '--';
     const photo = log.userInfo?.profilePics?.[0] || '';
     (Array.isArray(log.sessions) ? log.sessions : []).forEach((session, i) => {
       const at = session?.timestamp || log.date || null;
@@ -79,6 +82,9 @@ export function buildSessionRows(usersLogs = []) {
         photo: sessionSnap(session) || photo,
         name,
         email,
+        employeeId,
+        department,
+        location,
         date: at ? moment.tz(at, getConfiguredTimezone()).format('DD MMM YYYY') : '--',
         checkIn: session?.checkIn && session.checkIn !== session?.timestamp
           ? moment(session.checkIn).format('HH:mm:ss')

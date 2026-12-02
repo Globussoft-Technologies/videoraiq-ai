@@ -8,10 +8,13 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
+  FileText,
   ExternalLink,
   FileVideo,
   ImagePlus,
   Loader,
+  LayoutGrid,
+  List,
   Maximize2,
   Minimize2,
   Minus,
@@ -26,7 +29,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { Toaster, toast as sonnerToast } from 'sonner';
 import { buildDetectionModels, DETECTION_CATEGORIES } from '@/page/user/Configure/Detections/detectionsData';
 import { useDetectionCatalog } from '@/page/user/Configure/Detections/useDetectionCatalog';
 import { IS_LICENSING_ENABLED } from '@/helpers/license';
@@ -43,12 +46,19 @@ import { createVideoRecord, getDemoAttendanceLogs, getDemoIncidentsForVideo, get
 import howToTakeFacePhotos from './assets/howto.jpg';
 import { useSocket } from '@/context/SocketContext';
 import { useAuth } from '@/context/AuthContext';
-import { buildAttendanceRows, buildSessionRows, handleLiveDemoExport, handleLiveDemoExportAll } from './liveDemoExport';
+import { buildAttendanceRows, buildSessionRows } from './liveDemoExport';
+import { downloadIncidentReports, ppeDetails } from './liveDemoIncidentExport';
 import { clearLiveDemoSession, readLiveDemoSession, updateLiveDemoSession } from './liveDemoSession';
 import SessionAnalyticsPanel from './SessionAnalyticsPanel';
 import DemoIncidentReportsPanel from './DemoIncidentReportsPanel';
 import VideoProcessingLoader from './VideoProcessingLoader';
 import PresetDateRangePicker from '@/components/PresetDateRangePicker';
+
+const LIVE_DEMO_TOASTER_ID = 'live-demo';
+const toast = {
+  success: (message, options) => sonnerToast.success(message, { ...options, toasterId: LIVE_DEMO_TOASTER_ID }),
+  error: (message, options) => sonnerToast.error(message, { ...options, toasterId: LIVE_DEMO_TOASTER_ID }),
+};
 
 const categories = [{ key: 'all', label: 'All', color: null }, ...DETECTION_CATEGORIES];
 
@@ -162,6 +172,9 @@ function alertsFromAttendance(attendance) {
         key: `${log?.userId || personName}-${session?.timestamp || session?._id || alerts.length}`,
         personName,
         department,
+        employeeId: log?.userInfo?.emp_id || '',
+        location: log?.userInfo?.location || '',
+        email: log?.userInfo?.email || '',
         cameraName: session?.channelName || session?.channel || '',
         timestamp: session?.timestamp || log?.date || null,
         images: session?.images || {},
@@ -1176,7 +1189,23 @@ function alertText(value, keys = []) {
   return '';
 }
 
-function MatchedAlertsPanel({ alerts }) {
+function MatchedAlertsPanel({ alerts, onViewEvent }) {
+  const [selectedAlert, setSelectedAlert] = useState(null);
+  const detailDialogRef = useRef(null);
+
+  useEffect(() => {
+    const dialog = detailDialogRef.current;
+    if (selectedAlert && !dialog.open) dialog.showModal();
+    if (!selectedAlert && dialog.open) dialog.close();
+  }, [selectedAlert]);
+
+  const detailImage = selectedAlert && (
+    selectedAlert.images?.personImage || selectedAlert.images?.faceImage || selectedAlert.images?.face
+    || selectedAlert.images?.frameImage || selectedAlert.Image || selectedAlert.imageUrl
+    || selectedAlert.profilePics?.[0]
+  );
+  const department = selectedAlert ? alertText(selectedAlert.department, ['departmentName', 'name']) : '';
+
   return (
     <section className="rounded-2xl border border-[var(--bd)] bg-[var(--bg1solid)] p-4 shadow-sm">
       <div className="mb-3 flex items-center justify-between gap-3">
@@ -1212,14 +1241,60 @@ function MatchedAlertsPanel({ alerts }) {
                     {time}{cameraName ? ` · ${cameraName}` : ''}{department ? ` · ${department}` : ''}
                   </div>
                 </div>
-                <span className="shrink-0 rounded-md border border-[var(--blue)]/40 px-2 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--blue)]">
+                <button type="button" onClick={() => setSelectedAlert(alert)}
+                  aria-label={`View details for ${alert.personName}`}
+                  className="shrink-0 cursor-pointer rounded-md border border-[var(--blue)]/40 bg-[var(--blue)]/10 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--blue)] transition-colors hover:border-[var(--blue)] hover:bg-[var(--blue)]/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--blue)]">
                   Info
-                </span>
+                </button>
               </div>
             );
           })}
         </div>
       )}
+      <dialog ref={detailDialogRef} aria-labelledby="demo-match-detail-title"
+        onCancel={(event) => { event.preventDefault(); setSelectedAlert(null); }}
+        onClick={(event) => { if (event.target === event.currentTarget) setSelectedAlert(null); }}
+        className="fixed inset-0 m-auto max-h-[90vh] w-[calc(100%_-_2rem)] max-w-sm overflow-y-auto rounded-2xl border border-[var(--bd2)] bg-[var(--bg1solid)] p-0 text-[var(--tx)] shadow-2xl backdrop:bg-slate-950/70">
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--bd)] p-4">
+          <h3 id="demo-match-detail-title" className="text-sm font-bold">Face match details</h3>
+          <button type="button" onClick={() => setSelectedAlert(null)} aria-label="Close match details"
+            className="grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-lg text-[var(--tx2)] hover:bg-[var(--bg2)] focus-visible:outline-2 focus-visible:outline-[var(--blue)]">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="p-4">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-4">
+            <div className="grid aspect-[3/5] min-h-[210px] place-items-center overflow-hidden rounded-xl bg-[var(--bg2)]">
+              {detailImage ? (
+                <img src={dsVideoSrc(detailImage)} alt={`Detected image of ${selectedAlert?.personName || 'matched person'}`}
+                  className="h-full max-h-[290px] w-full object-contain" />
+              ) : <span className="px-2 text-center text-xs text-[var(--tx3)]">No match image available</span>}
+            </div>
+            <div className="min-w-0 space-y-5 py-1">
+              <span className="inline-flex w-full items-center gap-2 rounded-full bg-emerald-500/20 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Matched
+              </span>
+              <div className="break-words text-xl font-bold text-[var(--tx)]">{selectedAlert?.personName}</div>
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--tx3)]">Department</div>
+                <div className="mt-1 break-words text-xs font-semibold text-[var(--tx)]">{department || '--'}</div>
+              </div>
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--tx3)]">Detected at</div>
+                <div className="mt-1 text-xs font-semibold text-[var(--tx)]">
+                  {selectedAlert?.timestamp ? formatUtcInConfiguredTimezone(selectedAlert.timestamp, 'DD MMM YYYY, hh:mm:ss A') : '--'}
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <button type="button" onClick={() => setSelectedAlert(null)}
+              className="h-9 cursor-pointer rounded-lg bg-[var(--bg2)] text-xs font-semibold text-[var(--tx)] hover:bg-[var(--bd)]">Close</button>
+            <button type="button" onClick={() => { onViewEvent?.(selectedAlert); setSelectedAlert(null); }}
+              className="h-9 cursor-pointer rounded-lg bg-gradient-to-r from-[var(--blue)] to-[var(--violet)] text-xs font-semibold text-white hover:opacity-90">View event</button>
+          </div>
+        </div>
+      </dialog>
     </section>
   );
 }
@@ -1240,8 +1315,20 @@ function incidentTime(item) {
 }
 
 function DemoEventLogPanel({ incidents, detectionName, loading, error }) {
-  const items = Array.isArray(incidents?.items) ? incidents.items : [];
-  const total = incidents?.totalCount ?? items.length;
+  const [range, setRange] = useState({ start: null, end: null });
+  const allItems = Array.isArray(incidents?.items) ? incidents.items : [];
+  const hasRange = Boolean(range.start && range.end);
+  const start = hasRange ? new Date(range.start).setHours(0, 0, 0, 0) : null;
+  const end = hasRange ? new Date(range.end).setHours(23, 59, 59, 999) : null;
+  const items = hasRange ? allItems.filter((item) => {
+    const time = new Date(item?.timeOfIncident || item?.createdAt).getTime();
+    return Number.isFinite(time) && time >= start && time <= end;
+  }) : allItems;
+  const isCountPerson = items[0]?.incidentType === 'countPersons' || detectionName === 'Count Person Detection';
+  const isCrowd = items[0]?.incidentType === 'crowdDetection' || detectionName === 'Crowd Detection';
+  const isPpe = items[0]?.incidentType === 'personalProtectiveEquipment' || detectionName === 'PPE Detection';
+  const isZoneIntrusion = items[0]?.incidentType === 'unauthorizedAccess' || detectionName === 'Zone Intrusion Detection';
+  const total = hasRange ? items.length : (incidents?.totalCount ?? items.length);
   const [previewKey, setPreviewKey] = useState(null);
   const rows = items.map((item, index) => ({
     item,
@@ -1266,7 +1353,17 @@ function DemoEventLogPanel({ incidents, detectionName, loading, error }) {
             {detectionName}
           </span>
         </div>
-        <span className="text-[11px] text-[var(--tx3)]">{total} {total === 1 ? 'event' : 'events'}</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="w-[240px] max-w-full [&>div]:!w-full">
+            <PresetDateRangePicker
+              startDate={range.start}
+              endDate={range.end}
+              maxDate={new Date()}
+              onRangeChange={({ start: nextStart, end: nextEnd }) => setRange({ start: nextStart, end: nextEnd })}
+            />
+          </div>
+          <span className="text-[11px] text-[var(--tx3)]">{total} {total === 1 ? 'event' : 'events'}</span>
+        </div>
       </div>
 
       {loading ? (
@@ -1279,7 +1376,7 @@ function DemoEventLogPanel({ incidents, detectionName, loading, error }) {
         </div>
       ) : items.length === 0 ? (
         <div className="rounded-lg border border-dashed border-[var(--bd2)] bg-[var(--bg2)] p-6 text-center text-xs text-[var(--tx3)]">
-          No events detected in this clip.
+          {hasRange ? 'No events detected in this date range.' : 'No events detected in this clip.'}
         </div>
       ) : (
         <div className="max-h-[360px] overflow-auto rounded-lg border border-[var(--bd)]">
@@ -1289,13 +1386,17 @@ function DemoEventLogPanel({ incidents, detectionName, loading, error }) {
                 <th className="px-3 py-2">Snap</th>
                 <th className="px-3 py-2">Event</th>
                 <th className="px-3 py-2">Time</th>
-                <th className="px-3 py-2">Zone Name</th>
+                <th className="px-3 py-2">{isCountPerson ? 'Persons counted' : 'Zone Name'}</th>
+                {isCrowd && <th className="px-3 py-2">People counted</th>}
+                {isPpe && <th className="px-3 py-2">PPE details</th>}
+                {isZoneIntrusion && <th className="px-3 py-2">Intruders</th>}
                 <th className="px-3 py-2">Severity</th>
               </tr>
             </thead>
             <tbody>
               {rows.map(({ item, snapshot, key }) => {
                 const severity = formatDemoSeverity(item?.severity);
+                const ppeRows = isPpe ? ppeDetails(item?.ppe) : [];
                 return (
                   <tr key={key} className="border-t border-[var(--bd)] align-middle">
                     <td className="px-3 py-2">
@@ -1305,7 +1406,28 @@ function DemoEventLogPanel({ incidents, detectionName, loading, error }) {
                       <div className="font-bold text-[var(--tx)]">{item?.incidentName || detectionName}</div>
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-[var(--tx2)]">{incidentTime(item)}</td>
-                    <td className="px-3 py-2 text-[var(--tx2)]">{item?.zone || '--'}</td>
+                    <td className="px-3 py-2 text-[var(--tx2)]">
+                      {isCountPerson
+                        ? (item?.count != null && Number.isFinite(Number(item.count)) ? item.count : '--')
+                        : (item?.zone || '--')}
+                    </td>
+                    {isCrowd && (
+                      <td className="px-3 py-2 text-[var(--tx2)]">
+                        {item?.croudCount != null && Number.isFinite(Number(item.croudCount)) ? item.croudCount : '--'}
+                      </td>
+                    )}
+                    {isPpe && (
+                      <td className="px-3 py-2 text-[var(--tx2)]">
+                        {ppeRows.length ? ppeRows.map(([label, value]) => (
+                          <div key={label}><span className="font-semibold text-[var(--tx)]">{label}:</span> {value}</div>
+                        )) : '--'}
+                      </td>
+                    )}
+                    {isZoneIntrusion && (
+                      <td className="px-3 py-2 text-[var(--tx2)]">
+                        {item?.unknownCount != null && Number.isFinite(Number(item.unknownCount)) ? item.unknownCount : '--'}
+                      </td>
+                    )}
                     <td className="px-3 py-2">
                       {severity ? (
                         <span className={`rounded-md border px-2 py-1 text-[10px] font-bold uppercase tracking-[0.08em] ${SEVERITY_STYLES[severity.toLowerCase()] || 'border-[var(--bd)] text-[var(--tx3)]'}`}>
@@ -1682,7 +1804,8 @@ function FaceRecognitionConfig({ confidence, setConfidence }) {
 const ALL_TIME_START = '2020-01-01';
 const allTimeEnd = () => ymd(new Date());
 
-function AttendanceLogPanel({ usersLogs, onDelete }) {
+function AttendanceLogPanel({ usersLogs, onDelete, focusedEvent, onClearFocusedEvent }) {
+  const focusedEventRef = useRef(null);
   const [range, setRange] = useState({ start: null, end: null });
   const hasRange = Boolean(range.start && range.end);
   // This panel always reads from the backend (POST /accessLogs/get). No range
@@ -1709,7 +1832,36 @@ function AttendanceLogPanel({ usersLogs, onDelete }) {
 
   const rangeLoading = fetchLoading;
   const sourceLogs = fetchedLogs ?? usersLogs;
-  const rows = useMemo(() => buildAttendanceRows(sourceLogs), [sourceLogs]);
+  const rows = useMemo(() => buildAttendanceRows(sourceLogs).map((row, index) => ({
+    ...row,
+    eventAt: sourceLogs[index]?.sessions?.[0]?.timestamp || sourceLogs[index]?.date || null,
+    employeeId: sourceLogs[index]?.userInfo?.emp_id || '--',
+    department: sourceLogs[index]?.department?.departmentName || '--',
+    location: sourceLogs[index]?.userInfo?.location || '--',
+  })), [sourceLogs]);
+  const focusedAt = focusedEvent?.timestamp ? new Date(focusedEvent.timestamp).getTime() : NaN;
+  const matchingRow = focusedEvent && Number.isFinite(focusedAt)
+    ? rows.find((row) => row.name === focusedEvent.personName && Math.abs(new Date(row.eventAt).getTime() - focusedAt) < 1000)
+    : null;
+  const focusedImage = focusedEvent?.images?.personImage || focusedEvent?.images?.faceImage
+    || focusedEvent?.images?.face || focusedEvent?.images?.frameImage
+    || focusedEvent?.Image || focusedEvent?.imageUrl || focusedEvent?.profilePics?.[0];
+  const focusedFallback = focusedEvent && !matchingRow ? {
+    id: `focused-${focusedEvent.key || focusedEvent.timestamp}`,
+    photo: focusedImage || '',
+    name: focusedEvent.personName || 'Unknown',
+    employeeId: focusedEvent.employeeId || focusedEvent.emp_id || '--',
+    department: alertText(focusedEvent.department, ['departmentName', 'name']) || '--',
+    location: alertText(focusedEvent.location, ['locationName', 'name']) || '--',
+    email: focusedEvent.email || '--',
+    timestamp: focusedEvent.timestamp ? formatUtcInConfiguredTimezone(focusedEvent.timestamp, 'DD MMM YYYY, HH:mm:ss') : '--',
+  } : null;
+  const displayRows = focusedFallback ? [focusedFallback, ...rows] : rows;
+  useEffect(() => {
+    if (!focusedEvent) return undefined;
+    const timer = setTimeout(() => focusedEventRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+    return () => clearTimeout(timer);
+  }, [focusedEvent, matchingRow, fetchLoading]);
   const [selected, setSelected] = useState(() => new Set());
 
   // Drop selections that no longer exist after an external refresh.
@@ -1773,10 +1925,16 @@ function AttendanceLogPanel({ usersLogs, onDelete }) {
           <span className="text-[11px] text-[var(--tx3)]">
             {rows.length} registered · {rows.length} events
           </span>
+          {focusedEvent && (
+            <button type="button" onClick={onClearFocusedEvent}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--blue)]/40 px-2 py-1 text-[11px] text-[var(--blue)] hover:bg-[var(--blue)]/10">
+              Clear highlight <X className="h-3 w-3" />
+            </button>
+          )}
         </div>
       </div>
 
-      {rows.length === 0 ? (
+      {displayRows.length === 0 ? (
         <div className="rounded-lg border border-dashed border-[var(--bd2)] bg-[var(--bg2)] p-6 text-center text-xs text-[var(--tx3)]">
           {rangeLoading
             ? 'Loading attendance events…'
@@ -1786,7 +1944,7 @@ function AttendanceLogPanel({ usersLogs, onDelete }) {
         </div>
       ) : (
         <div className="max-h-[360px] overflow-auto rounded-lg border border-[var(--bd)] [&::-webkit-scrollbar-thumb]:cursor-pointer [&::-webkit-scrollbar]:cursor-pointer">
-          <table className="w-full min-w-[680px] text-left text-xs">
+          <table className="w-full min-w-[920px] text-left text-xs">
             <thead className="sticky top-0 z-10 bg-[var(--bg2)] text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--tx3)]">
               <tr>
                 <th className="w-10 px-3 py-2">
@@ -1799,52 +1957,59 @@ function AttendanceLogPanel({ usersLogs, onDelete }) {
                   />
                 </th>
                 <th className="px-3 py-2">Snap</th>
-                <th className="px-3 py-2">Person</th>
+                <th className="px-3 py-2">Employee Name</th>
+                <th className="px-3 py-2">Employee ID</th>
+                <th className="px-3 py-2">Department</th>
+                <th className="px-3 py-2">Location</th>
                 <th className="px-3 py-2">Email</th>
-                <th className="px-3 py-2">Date</th>
-                <th className="px-3 py-2">Check-in</th>
-                <th className="px-3 py-2">Check-out</th>
+                <th className="px-3 py-2">Detected at</th>
                 <th className="w-12 px-3 py-2 text-right">Del</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => {
+              {displayRows.map((row) => {
                 const isSelected = selected.has(row.id);
+                const isFocused = row.id === (matchingRow?.id || focusedFallback?.id);
+                const isFallback = row === focusedFallback;
                 return (
                   <tr
                     key={row.id}
-                    className={`border-t border-[var(--bd)] align-top ${isSelected ? 'bg-[var(--blue)]/5' : ''}`}
+                    ref={isFocused ? focusedEventRef : undefined}
+                    aria-current={isFocused ? 'true' : undefined}
+                    className={`border-t border-[var(--bd)] align-top ${isFocused ? 'bg-[var(--blue)]/20' : isSelected ? 'bg-[var(--blue)]/5' : ''}`}
                   >
-                    <td className="px-3 py-2">
+                    <td className={`px-3 py-2 ${isFocused ? 'border-l-4 border-[var(--blue)]' : ''}`}>
                       <input
                         type="checkbox"
-                        checked={isSelected}
+                        checked={!isFallback && isSelected}
                         onChange={() => toggleOne(row.id)}
+                        disabled={isFallback}
                         className="h-3.5 w-3.5 cursor-pointer accent-[var(--blue)]"
                         aria-label={`Select ${row.name}`}
                       />
                     </td>
                     <td className="px-3 py-2">
                       <ExpandableSnap
-                        src={row.photo ? dsVideoSrc(row.photo) : ''}
+                        src={isFocused && focusedImage ? dsVideoSrc(focusedImage) : row.photo ? dsVideoSrc(row.photo) : ''}
                         alt={row.name}
                         size="h-9 w-9"
                       />
                     </td>
                     <td className="px-3 py-2 font-semibold text-[var(--tx)]">{row.name}</td>
-                    <td className="px-3 py-2 text-[var(--tx2)]">{row.email}</td>
-                    <td className="whitespace-nowrap px-3 py-2 text-[var(--tx2)]">{row.date}</td>
-                    <td className="px-3 py-2 text-[var(--tx2)]">{row.checkIn}</td>
-                    <td className="px-3 py-2 text-[var(--tx2)]">{row.checkOut}</td>
+                    <td className="px-3 py-2 text-[var(--tx2)]">{row.employeeId}</td>
+                    <td className="px-3 py-2 text-[var(--tx2)]">{row.department}</td>
+                    <td className="px-3 py-2 text-[var(--tx2)]">{row.location}</td>
+                    <td className="max-w-[220px] break-all px-3 py-2 text-[var(--tx2)]">{row.email}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-[var(--tx2)]">{row.timestamp}</td>
                     <td className="px-3 py-2 text-right">
-                      <button
+                      {!isFallback && <button
                         type="button"
                         onClick={() => deleteIds([row.id])}
                         className="grid h-7 w-7 cursor-pointer place-items-center rounded-md text-red-500 transition-colors hover:bg-red-50"
                         aria-label={`Delete ${row.name}`}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      </button>}
                     </td>
                   </tr>
                 );
@@ -1952,6 +2117,7 @@ function useDemoReports({ history, minConfidence, currentClipName, range }) {
           detectionName: 'Face Recognition',
           clipName: video?.videoUrl?.split('/').pop() || currentClipName || 'Demo clip',
           clipUrl: video?.dsVideoUrl ? dsVideoSrc(video.dsVideoUrl) : '',
+          originalUrl: video?.videoUrl ? dsVideoSrc(video.videoUrl) : '',
           minConfidence,
           generatedAt: record.createdAt,
           rows,
@@ -1976,8 +2142,16 @@ function useDemoReports({ history, minConfidence, currentClipName, range }) {
   return { reports, loading };
 }
 
-function DemoReportsPanel({ clipName, minConfidence, history, analytics }) {
+function DemoReportsPanel({ clipName, minConfidence, history }) {
   const [range, setRange] = useState({ start: null, end: null });
+  const [pdfSelection, setPdfSelection] = useState(null);
+  const [exporting, setExporting] = useState(false);
+  const pdfDialogRef = useRef(null);
+  useEffect(() => {
+    const dialog = pdfDialogRef.current;
+    if (pdfSelection && !dialog.open) dialog.showModal();
+    if (!pdfSelection && dialog.open) dialog.close();
+  }, [pdfSelection]);
   // The hook fetches from the backend for the picked range, or all demo history
   // when no range is picked.
   const { reports, loading } = useDemoReports({
@@ -1987,6 +2161,35 @@ function DemoReportsPanel({ clipName, minConfidence, history, analytics }) {
     range,
   });
   const hasData = reports.length > 0;
+  const exportReports = async (format, selection, pdfView = 'list') => {
+    const selected = (Array.isArray(selection) ? selection : [selection]).map((report, index) => ({
+      kind: 'face',
+      reportNumber: index + 1,
+      detectionName: 'Face Recognition',
+      clipName: report.clipName,
+      generatedAt: report.generatedAt,
+      originalUrl: report.originalUrl || '',
+      processedUrl: report.clipUrl || '',
+      events: report.rows.map((row) => ({
+        imageUrl: row.photo ? dsVideoSrc(row.photo) : '',
+        name: row.name,
+        employeeId: row.employeeId,
+        department: row.department,
+        location: row.location,
+        email: row.email,
+        timeOfIncident: row._at ? new Date(row._at).toISOString() : null,
+      })),
+    }));
+    setExporting(true);
+    try {
+      await downloadIncidentReports(format, Array.isArray(selection) ? selected : selected[0], { pdfView });
+      setPdfSelection(null);
+    } catch (error) {
+      toast.error(error?.message || 'Could not download the report.');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <section className="rounded-2xl border border-[var(--bd)] bg-[var(--bg1solid)] p-4 shadow-sm">
@@ -2014,8 +2217,8 @@ function DemoReportsPanel({ clipName, minConfidence, history, analytics }) {
           </div>
           <button
             type="button"
-            disabled={!hasData || loading}
-            onClick={() => handleLiveDemoExportAll('excel', reports, analytics)}
+            disabled={!hasData || loading || exporting}
+            onClick={() => exportReports('excel', reports)}
             title="Export every demo report into one Excel file"
             className="inline-flex h-[34px] cursor-pointer items-center gap-[7px] rounded-[9px] bg-gradient-to-br from-[#14b8a6] to-[#22c55e] px-[15px] text-xs font-semibold text-white shadow-[0_6px_16px_rgba(34,197,94,0.28)] transition-shadow hover:shadow-[0_8px_22px_rgba(34,197,94,0.45)] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
           >
@@ -2024,8 +2227,8 @@ function DemoReportsPanel({ clipName, minConfidence, history, analytics }) {
           </button>
           <button
             type="button"
-            disabled={!hasData || loading}
-            onClick={() => handleLiveDemoExportAll('pdf', reports, analytics)}
+            disabled={!hasData || loading || exporting}
+            onClick={() => setPdfSelection(reports)}
             title="Export every demo report into one PDF file"
             className="inline-flex h-[34px] cursor-pointer items-center gap-[7px] rounded-[9px] bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] px-[15px] text-xs font-semibold text-white shadow-[0_6px_16px_rgba(99,102,241,0.3)] transition-shadow hover:shadow-[0_8px_22px_rgba(124,92,255,0.45)] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
           >
@@ -2072,8 +2275,8 @@ function DemoReportsPanel({ clipName, minConfidence, history, analytics }) {
               <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  disabled={loading}
-                  onClick={() => handleLiveDemoExport('excel', report, analytics)}
+                  disabled={loading || exporting}
+                  onClick={() => exportReports('excel', report)}
                   title="Export this report as Excel"
                   className="inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[rgba(34,197,94,0.45)] px-3 text-[11.5px] font-semibold text-[var(--ok)] transition-colors hover:bg-[rgba(34,197,94,0.1)] disabled:cursor-not-allowed disabled:opacity-40"
                 >
@@ -2082,8 +2285,8 @@ function DemoReportsPanel({ clipName, minConfidence, history, analytics }) {
                 </button>
                 <button
                   type="button"
-                  disabled={loading}
-                  onClick={() => handleLiveDemoExport('pdf', report, analytics)}
+                  disabled={loading || exporting}
+                  onClick={() => setPdfSelection(report)}
                   title="Export this report as PDF"
                   className="inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[rgba(59,130,246,0.4)] px-3 text-[11.5px] font-semibold text-[var(--blue)] transition-colors hover:bg-[rgba(59,130,246,0.1)] disabled:cursor-not-allowed disabled:opacity-40"
                 >
@@ -2096,6 +2299,44 @@ function DemoReportsPanel({ clipName, minConfidence, history, analytics }) {
           })}
         </div>
       )}
+      <dialog
+        ref={pdfDialogRef}
+        aria-labelledby="face-demo-pdf-view-title"
+        aria-describedby="face-demo-pdf-view-description"
+        onCancel={(event) => { event.preventDefault(); setPdfSelection(null); }}
+        onClick={(event) => { if (event.target === event.currentTarget) setPdfSelection(null); }}
+        className="fixed inset-0 m-auto w-[calc(100%_-_2rem)] max-w-sm select-none rounded-xl border border-[var(--bd2)] bg-[var(--bg1solid)] p-0 text-[var(--tx)] shadow-2xl backdrop:bg-slate-950/60"
+      >
+        <div className="p-4 sm:p-[18px]">
+          <div className="relative isolate -mx-4 -mt-4 flex items-center gap-3 overflow-hidden rounded-t-xl bg-gradient-to-r from-[var(--bg1solid)] to-[var(--violet)]/10 px-4 pt-3.5 sm:-mx-[18px] sm:-mt-[18px] sm:px-[18px]">
+            <span aria-hidden="true" className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[var(--blue)]/10 to-[var(--violet)]/20">
+              <FileText className="h-6 w-6 text-[var(--violet)]" />
+            </span>
+            <div className="min-w-0 border-l border-[var(--blue)]/40 pl-3">
+              <h3 id="face-demo-pdf-view-title" className="text-sm font-bold">
+                {Array.isArray(pdfSelection) ? 'Download all reports as PDF' : 'Download PDF'}
+              </h3>
+              <p id="face-demo-pdf-view-description" className="mt-0.5 text-xs text-[var(--tx2)]">Choose how attendance images appear in the report.</p>
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-2.5">
+            {[
+              { view: 'grid', Icon: LayoutGrid, label: 'Grid view', description: 'Images shown directly' },
+              { view: 'list', Icon: List, label: 'List view', description: 'Clickable image links' },
+            ].map(({ view, Icon, label, description }) => (
+              <button key={view} type="button" disabled={exporting} onClick={() => exportReports('pdf', pdfSelection, view)}
+                className="group cursor-pointer rounded-xl border border-[var(--bd2)] bg-[var(--bg2)] p-3 text-left transition-colors enabled:hover:border-[var(--blue)] enabled:hover:bg-[var(--blue)]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--blue)] disabled:opacity-50">
+                <Icon aria-hidden="true" className="mb-2 h-5 w-5 text-[var(--blue)]" />
+                <span className="block text-sm font-semibold">{label}</span>
+                <span className="mt-0.5 block text-xs text-[var(--tx2)]">{description}</span>
+              </button>
+            ))}
+          </div>
+          <div className="mt-4 flex justify-end">
+            <button type="button" onClick={() => setPdfSelection(null)} className="cursor-pointer rounded-full border border-[var(--bd2)] bg-[var(--bg2)] px-4 py-1.5 text-xs font-semibold text-[var(--tx2)] hover:border-[var(--blue)]">Cancel</button>
+          </div>
+        </div>
+      </dialog>
     </section>
   );
 }
@@ -2403,6 +2644,7 @@ export default function LiveDemo({ active = true }) {
     return [...known, ...additional];
   }, [license?.allowedDetections, detectionTypesApi.data]);
   const [matchedAlerts, setMatchedAlerts] = useState([]);
+  const [focusedFaceEvent, setFocusedFaceEvent] = useState(null);
   const [demoHistory, setDemoHistory] = useState([]);
   const [demoHistoryLoading, setDemoHistoryLoading] = useState(false);
   // Recent Demos server-side filters — detectionType (settingType key) and a
@@ -3352,7 +3594,9 @@ export default function LiveDemo({ active = true }) {
       toast.error(
         isLineCrossing
           ? 'Draw the line and place the inside reference point before saving'
-          : 'Place at least 3 points before saving area',
+          : savedZonesRef.current.length
+            ? 'Draw a new area with at least 3 points before saving another zone.'
+            : 'Place at least 3 points before saving area',
         COMPACT_TOAST,
       );
       return;
@@ -3393,7 +3637,9 @@ export default function LiveDemo({ active = true }) {
       toast.error(
         isLineCrossing
           ? 'Draw the line and place the inside reference point before saving'
-          : 'Place at least 3 points before saving area',
+          : savedZonesRef.current.length
+            ? 'Draw a new area with at least 3 points before saving another zone.'
+            : 'Place at least 3 points before saving area',
         COMPACT_TOAST,
       );
       return;
@@ -3749,6 +3995,7 @@ export default function LiveDemo({ active = true }) {
 
   return (
     <div className="min-h-full bg-[var(--bg2)] p-3 sm:p-4 lg:p-[22px]">
+      <Toaster id={LIVE_DEMO_TOASTER_ID} position="top-right" richColors closeButton expand visibleToasts={4} gap={10} />
       <div className="overflow-hidden rounded-2xl border border-[var(--bd)] bg-[var(--bg1solid)] shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bd)] px-4 py-3">
           <div>
@@ -4232,7 +4479,7 @@ export default function LiveDemo({ active = true }) {
                     data-tour="demo-process"
                     onClick={handleProcessClip}
                     disabled={isClipBusy || (!clipFile && !uploadedVideoPath) || clipStatus === 'ready'}
-                    className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] px-3 text-xs font-bold text-white shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+                    className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-indigo-700 bg-gradient-to-r from-indigo-600 to-purple-700 px-3 text-xs font-bold text-white shadow-[0_4px_12px_rgba(79,70,229,0.35)] transition-all enabled:hover:-translate-y-0.5 enabled:hover:from-indigo-700 enabled:hover:to-purple-800 enabled:hover:shadow-[0_6px_16px_rgba(79,70,229,0.5)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--blue)] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
                   >
                     {clipStatus === 'processing' || clipStatus === 'awaiting-ds' ? <Loader className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
                     {clipStatus === 'ready' ? 'Processed' : 'Process clip'}
@@ -4290,7 +4537,7 @@ export default function LiveDemo({ active = true }) {
         </section>
 
         {selectedDetection === 'Face Recognition' && clipStatus === 'ready' ? (
-          <MatchedAlertsPanel alerts={matchedAlerts} />
+          <MatchedAlertsPanel alerts={matchedAlerts} onViewEvent={(alert) => setFocusedFaceEvent({ ...alert })} />
         ) : (
           selectedDetection === 'Face Recognition' && <FaceRecognitionConfig confidence={confidence} setConfidence={setConfidence} />
         )}
@@ -4334,6 +4581,8 @@ export default function LiveDemo({ active = true }) {
           <AttendanceLogPanel
             usersLogs={demoAttendanceLogs?.usersLogs || []}
             onDelete={handleDeleteAttendanceRows}
+            focusedEvent={focusedFaceEvent}
+            onClearFocusedEvent={() => setFocusedFaceEvent(null)}
           />
         )}
         <SessionAnalyticsPanel
@@ -4346,7 +4595,6 @@ export default function LiveDemo({ active = true }) {
             clipName={clipFile?.name}
             minConfidence={confidence}
             history={demoHistory}
-            analytics={sessionAnalytics}
           />
         )}
         {selectedDetection !== 'Face Recognition' && (

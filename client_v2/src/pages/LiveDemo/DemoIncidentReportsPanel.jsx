@@ -6,6 +6,7 @@ import { formatUtcInConfiguredTimezone } from '@/utils/timezone';
 import { getDemoIncidents } from './api/post';
 import { getVideoRecords } from './api/get';
 import { downloadIncidentReports } from './liveDemoIncidentExport';
+import PresetDateRangePicker from '@/components/PresetDateRangePicker';
 
 function videoUrl(path) {
   if (!path) return '';
@@ -36,6 +37,7 @@ export default function DemoIncidentReportsPanel({ history, filters, sourceLoadi
   const [error, setError] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [pdfSelection, setPdfSelection] = useState(null);
+  const [range, setRange] = useState({ start: null, end: null });
   const pdfDialogRef = useRef(null);
 
   useEffect(() => {
@@ -151,6 +153,13 @@ export default function DemoIncidentReportsPanel({ history, filters, sourceLoadi
       events: byVideoId.get(run.id) || [],
     }));
   }, [runs, incidents]);
+  const hasRange = Boolean(range.start && range.end);
+  const start = hasRange ? new Date(range.start).setHours(0, 0, 0, 0) : null;
+  const end = hasRange ? new Date(range.end).setHours(23, 59, 59, 999) : null;
+  const visibleReports = hasRange ? reports.filter((report) => {
+    const time = new Date(report.generatedAt).getTime();
+    return Number.isFinite(time) && time >= start && time <= end;
+  }) : reports;
 
   const download = async (format, selection, pdfView = 'list') => {
     setExporting(true);
@@ -175,20 +184,28 @@ export default function DemoIncidentReportsPanel({ history, filters, sourceLoadi
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <h2 className="text-sm font-bold text-[var(--tx)]">Demo reports</h2>
-          {reports.length > 0 && (
+          {visibleReports.length > 0 && (
             <span className="grid h-5 min-w-5 place-items-center rounded-full bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] px-1.5 text-[11px] font-bold text-white">
-              {reports.length}
+              {visibleReports.length}
             </span>
           )}
           <span className="truncate text-[11px] text-[var(--tx3)]">Every processed demo is kept here for this selection.</span>
           {(historyLoading || loading) && <Loader className="h-3.5 w-3.5 animate-spin text-[var(--blue)]" />}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <button type="button" disabled={disabled || !reports.length} onClick={() => download('excel', reports)}
+          <div className="w-[240px] max-w-full [&>div]:!w-full">
+            <PresetDateRangePicker
+              startDate={range.start}
+              endDate={range.end}
+              maxDate={new Date()}
+              onRangeChange={({ start: nextStart, end: nextEnd }) => setRange({ start: nextStart, end: nextEnd })}
+            />
+          </div>
+          <button type="button" disabled={disabled || !visibleReports.length} onClick={() => download('excel', visibleReports)}
             className="inline-flex h-[34px] cursor-pointer items-center gap-[7px] rounded-[9px] bg-gradient-to-br from-[#14b8a6] to-[#22c55e] px-[15px] text-xs font-semibold text-white shadow-[0_6px_16px_rgba(34,197,94,0.28)] transition-shadow hover:shadow-[0_8px_22px_rgba(34,197,94,0.45)] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none">
             <Download className="h-3.5 w-3.5" /> All · Excel
           </button>
-          <button type="button" disabled={disabled || !reports.length} onClick={() => setPdfSelection(reports)}
+          <button type="button" disabled={disabled || !visibleReports.length} onClick={() => setPdfSelection(visibleReports)}
             className="inline-flex h-[34px] cursor-pointer items-center gap-[7px] rounded-[9px] bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] px-[15px] text-xs font-semibold text-white shadow-[0_6px_16px_rgba(99,102,241,0.3)] transition-shadow hover:shadow-[0_8px_22px_rgba(124,92,255,0.45)] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none">
             <Download className="h-3.5 w-3.5" /> All · PDF
           </button>
@@ -198,13 +215,13 @@ export default function DemoIncidentReportsPanel({ history, filters, sourceLoadi
         <div className="rounded-lg border border-dashed border-[var(--bd2)] bg-[var(--bg2)] p-6 text-center text-xs text-[var(--tx3)]">
           Reports could not be loaded. Please refresh to try again.
         </div>
-      ) : reports.length === 0 ? (
+      ) : visibleReports.length === 0 ? (
         <div className="rounded-lg border border-dashed border-[var(--bd2)] bg-[var(--bg2)] p-6 text-center text-xs text-[var(--tx3)]">
-          {historyLoading || loading ? 'Loading reports…' : 'No processed demos in this selection yet.'}
+          {historyLoading || loading ? 'Loading reports…' : hasRange ? 'No processed demos in this date range.' : 'No processed demos in this selection yet.'}
         </div>
       ) : (
         <div className="max-h-[360px] space-y-2 overflow-y-auto pr-1">
-          {reports.map((report) => (
+          {visibleReports.map((report) => (
             <div key={report.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-[var(--bd)] bg-[var(--bg2)] px-3 py-3 sm:px-4">
               <div className="flex min-w-0 flex-[1_1_18rem] items-center gap-3">
                 <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[var(--blue)]" />
