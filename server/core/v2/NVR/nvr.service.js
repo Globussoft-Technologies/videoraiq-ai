@@ -20,6 +20,7 @@ import mongoose from "mongoose";
 import { emitCameraLimit } from "../../../socket.js";
 import { isLicensingEnforced } from "../clientConfig/detectionLicense.service.js";
 import { fetchHoneywellTvtCameras } from "./honeywellTvt.js";
+import { fetchUniviewCameras } from "./uniview.js";
 import { isapiPrefix } from "./isapiPrefix.js";
 
 /**
@@ -2012,6 +2013,8 @@ class NVRService {
         return { deviceInfo, cameras };
       } else if (brand.toLowerCase() === "honeywell") {
         return await fetchHoneywellTvtCameras({ ip, port, username, password });
+      } else if (brand.toLowerCase() === "uniview") {
+        return await fetchUniviewCameras({ ip, port, username, password });
       } else if (brand.toLowerCase() === "securus") {
         // XiongMai Sofia DVR/NVR — three sources: ONVIF (port 8899) + DVRIP (port 34567) + HTML
         const { createHash } = await import("crypto");

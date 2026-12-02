@@ -19,7 +19,7 @@ const NVRSchema = new mongoose.Schema(
     brand: {
       type: String,
       required: true,
-      enum: ["hikvision", "dahua", "prama", "cpplus", "camera", "tiandy", "securus", "hanwha", "honeywell"],
+      enum: ["hikvision", "dahua", "prama", "cpplus", "camera", "tiandy", "securus", "hanwha", "honeywell", "uniview"],
     },
     connectionMode: {
       type: String,

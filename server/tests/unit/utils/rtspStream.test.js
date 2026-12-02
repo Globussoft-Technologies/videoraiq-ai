@@ -153,6 +153,18 @@ describe("buildRTSPUrl", () => {
     );
   });
 
+  it("builds Uniview main and sub-stream URLs", () => {
+    const nvr = { ...baseNvr, brand: "uniview" };
+    const channel = { channelId: "1" };
+
+    expect(rtsp.buildRTSPUrl(nvr, channel, "main")).toBe(
+      `rtsp://admin:${passwordPlain}@${ipPlain}:554/unicast/c1/s0/live`,
+    );
+    expect(rtsp.buildRTSPUrl(nvr, channel, "sub")).toBe(
+      `rtsp://admin:${passwordPlain}@${ipPlain}:554/unicast/c1/s1/live`,
+    );
+  });
+
   it("builds Securus (XiongMai Sofia) main and sub-stream URLs", () => {
     const nvr = { ...baseNvr, brand: "securus" };
     const channel = { channelId: "2" };

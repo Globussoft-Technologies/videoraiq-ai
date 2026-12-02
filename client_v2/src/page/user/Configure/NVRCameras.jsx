@@ -351,6 +351,7 @@ const NVR_BRANDS = [
   {value:'securus', label:'Securus'},
   { value: 'honeywell', label: 'Honeywell' },
   { value: 'prama', label: 'Prama' },
+  { value: 'uniview', label: 'Uniview' },
 ];
 
 // ── Shimmering placeholder block for loading states ────────────────────────

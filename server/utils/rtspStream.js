@@ -213,6 +213,10 @@ export const buildRTSPUrl = (nvr, channel, streamType = "main") => {
     const channelId = channel.channelId;
     const stream = streamType === "main" ? "main" : "sub";
     return `rtsp://${creds}@${decryptedIp}:${nvr.rtspPort}/ch${channelId}/${stream}`;
+  } else if (nvr.brand === "uniview") {
+    // Uniview (UNV): rtsp://user:pass@ip:rtspPort/unicast/c<channel>/s<0 main | 1 sub>/live
+    const stream = streamType === "main" ? 0 : 1;
+    return `rtsp://${creds}@${decryptedIp}:${nvr.rtspPort}/unicast/c${channel.channelId}/s${stream}/live`;
   } else if (nvr.brand === "camera") {
     // Generic Camera: rtsp://user:pass@ip:port/stream
     const streamEndpoint = channel.streamEndpoint; // e.g., /stream
