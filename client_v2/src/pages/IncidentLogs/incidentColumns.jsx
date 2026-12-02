@@ -1,4 +1,5 @@
 import React from 'react';
+import { cashActivityLabel } from '@/helpers/cashMovement';
 import { MACHINE_OPS_LOG_FIELDS, machineOpsRuntimeText } from '../../helpers/machineOpsDetection';
 import { Link } from 'react-router-dom';
 import moment from 'moment-timezone';
@@ -417,6 +418,13 @@ export const buildColumns = (config, { onSort, onPreview, onVideoPreview, sortFi
     );
   }
 
+  if (config.showCashMovementFields) {
+    cols.push(
+      { accessorKey: 'zone', header: 'Zone Name', cell: ({ row }) => row.original.zoneName || row.original.zone || '--' },
+      { accessorKey: 'activityType', header: 'Activity Type', cell: ({ row }) => cashActivityLabel(row.original.activityType) },
+    );
+  }
+
   if (config.showIndustrialFields) {
     cols.push(
       {
@@ -821,6 +829,10 @@ export const renderIncidentCard = (row, config, { onPreview, onVideoPreview }) =
             valueClassName="whitespace-pre-wrap break-words"
           />
         )}
+        {config.showCashMovementFields && <>
+          <IncidentCardRow icon={MapPin} label="Zone Name" value={row.zoneName || row.zone || '--'} />
+          <IncidentCardRow icon={Activity} label="Activity Type" value={cashActivityLabel(row.activityType)} />
+        </>}
         {config.showPostureFields && (
           <IncidentCardRow icon={Activity} label="Posture" value={row.posture || '--'} valueClassName="capitalize" />
         )}

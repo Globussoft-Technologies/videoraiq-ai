@@ -8,6 +8,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { toast } from 'sonner';
 import { fetchDoorStatusLogs, fetchIncidentLogs, getDetectionChannels, getNVRs, getchannels } from './Api';
+import { cashActivityLabel } from '@/helpers/cashMovement';
 import { formatDoorDuration, formatStatus } from './incidentColumns';
 import { doorDurationLabel, doorStatusLabel, isDoorResolved } from './doorIncident';
 import { boxSplitLabel } from './stockMovement';
@@ -155,6 +156,7 @@ const loadExportRows = async (config, params) => {
     gender: params.gender,
     zone,
     posture,
+    zoneRole: params.zoneRole,
     observedLayers,
     peopleCount,
     boxType,
@@ -250,6 +252,7 @@ const loadExportRows = async (config, params) => {
       description: item.description || '--',
       posture: item.posture || '--',
       zone: zoneName,
+      ...(config.showCashMovementFields ? { activityType: cashActivityLabel(item.activityType) } : {}),
       observedLayers: item.observedLayers ?? '--',
       evidenceScore: evidenceScoreStr,
       stockMovement: item.stockMovement || '--',
@@ -319,6 +322,7 @@ const buildExportColumns = (config) => {
     { key: 'channelName', label: 'Camera Name' }
   );
   if (config.showDescription) cols.push({ key: 'description', label: 'Description' });
+  if (config.showCashMovementFields) cols.push({ key: 'zone', label: 'Zone Name' }, { key: 'activityType', label: 'Activity Type' });
   if (config.showPostureFields) cols.push({ key: 'posture', label: 'Posture' });
   if (config.showCansStackFields) cols.push(
     { key: 'observedLayers', label: 'Observed Layers' },
@@ -579,6 +583,7 @@ const exportToGridPDF = async (config, params) => {
       ['Description', 'description'],
     );
     else if (config.showDescription) details.push(['Description', 'description']);
+    if (config.showCashMovementFields) details.push(['Zone Name', 'zone'], ['Activity Type', 'activityType']);
     if (config.showPostureFields) details.push(['Posture', 'posture']);
     if (config.showCansStackFields) details.push(['Observed Layers', 'observedLayers']);
     if (config.showSittingOnCanZone) details.push(['Zone Name', 'zone']);

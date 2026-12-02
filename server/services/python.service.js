@@ -1,5 +1,6 @@
 import { sackDetector } from "./sackLoading.js";
 import { postureDetectorPayload, cansStackDetectorPayload, personSittingOnCanDetectorPayload } from './postureCanStackPayload.js';
+import { CASH_MOVEMENT_SETTING } from '../constants/cashMovement.js';
 import { buildUniformDetector } from "./uniformDetection.js";
 import { EMOTION_ALERT_GROUPS, EMOTION_DEFAULT_THRESHOLD } from "../constants/emotionDetection.js";
 import Admin from '../core/v1/admin/admin.model.js';
@@ -83,6 +84,24 @@ const appendIndustrialDetectors = (
 ) => {
   for (const name of modes || []) {
     if (INDUSTRIAL_DETECTORS.has(name)) {
+      if (name === CASH_MOVEMENT_SETTING) {
+        const polygons = Array.isArray(zones) && zones.length && !Array.isArray(zones[0]?.[0]) ? [zones] : zones || [];
+        if (polygons.length) {
+          detectors.push({
+            name,
+            zones: polygons,
+            zone_configs: polygons.map((_, index) => {
+              const zone = plainZoneConfig(zone_configs?.[index]);
+              return { name: zone?.name, zone_role: zone?.zone_role };
+            }),
+            report_uncertain: stockSettings.report_uncertain ?? false,
+            counting_min_sec: stockSettings.counting_min_sec ?? 3,
+            severity: severity ?? stockSettings.levelOfImportance ?? 'moderate',
+            trigger_notification: stockSettings.trigger_notification ?? true,
+          });
+        }
+        continue;
+      }
       if (name === 'machineOpsDetectionSettings') {
         if (stockSettings.machine_type === 'roller') {
           detectors.push({

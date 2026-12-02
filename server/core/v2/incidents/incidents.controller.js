@@ -1,5 +1,8 @@
 import incidentsService from "./incidents.service.js";
 class IncidentsController {
+  async getCashMovementLogs(req, res, next) {
+    return incidentsService.getCashMovementLogs(req, res, next);
+  }
   async getPersonSittingOnCanLogs(req, res, next) {
     return incidentsService.getPersonSittingOnCanLogs(req, res, next);
   }

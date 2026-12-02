@@ -44,6 +44,7 @@ import { HYGIENE_SETTING_TYPE, hygieneZoneSettings, hygieneZoneErrors, hygieneZo
 import { EMOTION_SETTING_TYPE, emotionZoneSettings, emotionAlertGroupsError } from '../../../helpers/emotionDetection';
 import { MACHINE_OPS_SETTING_TYPE, ROLLER_MACHINE_TYPE, nextMachineOpsZone, machineOpsMachines, groupMachineOpsZones, machineOpsId, machineOpsSharedZones } from '../../../helpers/machineOpsDetection?v=roller-export-1';
 import { GENDER_AGE_SETTING_TYPE, genderAgeZoneSettings } from '../../../helpers/genderAgeDetection';
+import { CASH_MOVEMENT_SETTING, CASH_ZONE_ROLE_LABELS } from '../../../helpers/cashMovement';
 import {
   createZoneDetectionSetting,
   deleteZoneDetectionSetting,
@@ -148,6 +149,7 @@ export default function DetectionZoneMarking({
   // line sub-tool. So it keeps the full polygon toolbar and adds "Draw Line".
   const isCheckInOut = isVehicleCheckInOutType(activeType?.settingType);
   const isStockCounting = isStockCountingType(activeType?.settingType);
+  const isCashMovement = activeType?.settingType === CASH_MOVEMENT_SETTING;
   const isSackLoading = activeType?.settingType === 'sackLoadingUnloadingSettings';
   const isSteelStack = isStockCounting && !isSackLoading && isSteelStackStockMode(activeType?.setting?.settings?.settingMode);
   const isFireSmoke = activeType?.settingType === FIRE_SMOKE_SETTING_TYPE;
@@ -632,6 +634,7 @@ export default function DetectionZoneMarking({
     const hasSchedule =
       Boolean(formatTime(zone?.schedule?.from)) && Boolean(formatTime(zone?.schedule?.to));
     if (!String(zone?.name || '').trim()) nextErrors[`zone-${index}-name`] = `${nameLabel} is required.`;
+    if (isCashMovement && !Object.hasOwn(CASH_ZONE_ROLE_LABELS, zone?.zone_role)) nextErrors[`zone-${index}-role`] = 'Select a zone role.';
     if (isSteelStack) {
       const error = stackLimitError(zone?.stackLimit);
       if (error) nextErrors[`zone-${index}-stackLimit`] = error;
@@ -711,6 +714,7 @@ export default function DetectionZoneMarking({
       ...(isLighting ? lightingZonePayload(z) : {}),
       ...(isEmotion ? emotionZoneSettings(z) : {}),
       ...(isGenderAge ? genderAgeZoneSettings(z) : {}),
+      ...(isCashMovement ? { zone_role: z.zone_role } : {}),
       ...(isMachineOps ? { machine_id: machineIdsByZone[index], zone_role: z.zone_role } : {}),
       ...(isFireSmoke ? { fire_outside_zone_enabled: z.fireOutsideZoneEnabled ?? activeType.setting?.settings?.fire_outside_zone_enabled ?? false } : {}),
       telegramChatId: isCheckInOut
@@ -998,7 +1002,7 @@ export default function DetectionZoneMarking({
       // Check-In / Check-Out needs at least one zone to mean anything â€” deleting
       // the last one resets this camera's detection link (line included)
       // instead of leaving an orphaned line with zero zones behind it.
-      if ((isCheckInOut || isStockCounting) && nextZones.length === 0) {
+      if ((isCheckInOut || isStockCounting || isCashMovement) && nextZones.length === 0) {
         await deleteZoneDetectionSetting(activeType.settingId, camera._id);
         setZones([]);
         setLineZone({ points: [], insideReferencePoint: null });
@@ -1732,6 +1736,7 @@ export default function DetectionZoneMarking({
                 isLineCrossing={isLineCrossing}
                 isCheckInOut={isCheckInOut}
                 isStockCounting={isStockCounting}
+                isCashMovement={isCashMovement}
                 isSteelStack={isSteelStack}
           isSackLoading={isSackLoading}
                 isFireSmoke={isFireSmoke}
@@ -1880,6 +1885,7 @@ export default function DetectionZoneMarking({
                 isLineCrossing={isLineCrossing}
                 isCheckInOut={isCheckInOut}
                 isStockCounting={isStockCounting}
+                isCashMovement={isCashMovement}
                 isSteelStack={isSteelStack}
           isSackLoading={isSackLoading}
                 isFireSmoke={isFireSmoke}
@@ -1934,6 +1940,7 @@ export default function DetectionZoneMarking({
           isLineCrossing={isLineCrossing}
           isCheckInOut={isCheckInOut}
           isStockCounting={isStockCounting}
+          isCashMovement={isCashMovement}
           isSackLoading={isSackLoading}
           isFireSmoke={isFireSmoke}
           isDoor={isDoor}

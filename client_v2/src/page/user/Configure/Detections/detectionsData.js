@@ -32,6 +32,7 @@ const DETECTION_LABEL_OVERRIDES = {
   emotionDetectionSettings: 'Emotion Detection',
   genderAgeDetectionSettings: 'Gender & Age Detection',
   machineOpsDetectionSettings: 'Machine Operations Detection',
+  cashMovementSettings: 'Cash Movement Detection',
   uniformDetectionSettings: 'Uniform Detection',
   cylinderDetectionSettings: 'Cylinder Detection',
   fireSmokeDetectionSettings: 'Fire & Smoke Detection',
@@ -70,6 +71,7 @@ export const DETECTION_THRESHOLDS = {
   emotionDetectionSettings: [],
   genderAgeDetectionSettings: [],
   machineOpsDetectionSettings: [],
+  cashMovementSettings: [],
   uniformDetectionSettings: ['person_threshold', 'uniform_confidence'],
   faceAuth: ['person_threshold'],
   faceRecognitionSettings: ['person_threshold'],
@@ -172,6 +174,7 @@ const DETECTION_CATEGORY_OVERRIDES = {
   emotionDetectionSettings: 'people',
   genderAgeDetectionSettings: 'people',
   machineOpsDetectionSettings: 'industrial',
+  cashMovementSettings: 'industrial',
   uniformDetectionSettings: 'safety',
 };
 

@@ -1,4 +1,5 @@
 import Joi from "joi";
+import { CASH_MOVEMENT_SETTING, CASH_ZONE_ROLES } from '../../../constants/cashMovement.js';
 import { EMOTION_ALERT_GROUPS } from "../../../constants/emotionDetection.js";
 import { validateUniformSettings } from "../../../services/uniformDetection.js";
 import { HYGIENE_CATEGORIES } from "../../../constants/hygieneDetection.js";
@@ -133,6 +134,26 @@ const lineCrossingCountModes = new Set(["entry", "exit", "all"]);
 
 class DetectionSettingsValidation {
   validateNewDetectorSettings(settingType, settings = {}) {
+    if (settingType === CASH_MOVEMENT_SETTING) {
+      return Joi.object({
+        zone_configs: Joi.array().items(Joi.object({
+          name: Joi.string().trim().required(),
+          zone_role: Joi.string().valid(...CASH_ZONE_ROLES).required(),
+        }).unknown(true)).unique((a, b) => a.name.toLowerCase() === b.name.toLowerCase()),
+        report_uncertain: Joi.boolean(),
+        counting_min_sec: Joi.number().min(0),
+        trigger_notification: Joi.boolean(),
+      }).unknown(true).custom((value, helpers) => {
+        for (const points of Object.values(value.referencePoints || {})) {
+          if (!Array.isArray(points) || !points.length) continue;
+          const zoneCount = Array.isArray(points[0]?.[0]) ? points.length : 1;
+          if (value.zone_configs?.length !== zoneCount) {
+            return helpers.message('Each Cash Movement zone must have a name and role.');
+          }
+        }
+        return value;
+      }).validate(settings, { convert: false });
+    }
     if (settingType === "personalProtectiveEquipmentSettings") {
       return Joi.object({
         zone_configs: Joi.array().items(Joi.object({

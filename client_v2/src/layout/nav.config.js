@@ -123,6 +123,7 @@ const stevinrockLogItems = [
   { key: 'blurred-camera', label: 'Camera Tampering Logs', path: 'logs/blurred-camera', icon: ScanEye, permissionKey: 'logs', permissionSubKey: 'blurredCameraLogs', logsConfigKey: 'blurredCameraLogs' },
   { key: 'person-posture', label: 'Person Posture Logs', path: 'logs/person-posture', icon: UserCheck, permissionKey: 'logs', permissionSubKey: 'personPostureLogs', logsConfigKey: 'personPostureLogs' },
   { key: 'person-sitting-on-can', label: 'Person Sitting On Can Logs', path: 'logs/person-sitting-on-can', icon: Armchair, permissionKey: 'logs', permissionSubKey: 'personSittingOnCanLogs', logsConfigKey: 'personSittingOnCanLogs' },
+  { key: 'cash-movement', label: 'Cash Movement Logs', path: 'logs/cash-movement', icon: Activity, permissionKey: 'logs', permissionSubKey: 'cashMovementLogs', logsConfigKey: 'cashMovementLogs' },
   { key: 'cans-stack', label: 'Cans Stack Logs', path: 'logs/cans-stack', icon: Package, permissionKey: 'logs', permissionSubKey: 'cansStackLogs', logsConfigKey: 'cansStackLogs' },
 ];
 

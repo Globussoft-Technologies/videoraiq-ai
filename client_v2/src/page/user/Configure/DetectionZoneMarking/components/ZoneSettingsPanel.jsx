@@ -6,6 +6,7 @@ import ZoneScheduleFields, { TimezoneField } from '../../ZoneScheduleFields';
 import TelegramChannelMultiSelect from './TelegramChannelMultiSelect';
 import ThresholdDurationInput from './ThresholdDurationInput';
 import StackLimitInput from './StackLimitInput';
+import CashZoneRoleSelect from '@/components/CashZoneRoleSelect';
 import DoorAlertDurationInput from './DoorAlertDurationInput';
 import DoorAlertRules from './DoorAlertRules';
 import { CAR_COMPANIES } from '../constants';
@@ -36,6 +37,7 @@ export default function ZoneSettingsPanel({
   isCheckInOut = false,
   isStockCounting = false,
   isSteelStack = false,
+  isCashMovement = false,
   isSackLoading = false,
   isFireSmoke = false,
   isHygiene = false,
@@ -238,6 +240,7 @@ export default function ZoneSettingsPanel({
                   {isPpe && <PpeItemsSelect value={z.required_items} disabled={savingIndex !== null}
                     onChange={value => onUpdateField(i, 'required_items', value)} />}
                   {isSteelStack && <StackLimitInput value={z.stackLimit} onChange={value => onUpdateField(i, 'stackLimit', value)} error={errors[`zone-${i}-stackLimit`]} disabled={savingIndex === i} />}
+                  {isCashMovement && <CashZoneRoleSelect value={z.zone_role} onChange={value => onUpdateField(i, 'zone_role', value)} error={errors[`zone-${i}-role`]} disabled={savingIndex === i} />}
                   {isStockCounting && !isSteelStack && (
                     <div>
                       <label style={{ display: 'block', fontSize: 10, fontWeight: 600, color: 'var(--tx3)', marginBottom: 5 }}>Mode</label>

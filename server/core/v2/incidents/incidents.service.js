@@ -15,6 +15,7 @@ import incidentsValidate from "./incidents.validate.js";
 import mongoose from "mongoose";
 import { createHash } from "node:crypto";
 import { HYGIENE_CATEGORIES } from '../../../constants/hygieneDetection.js';
+import { CASH_MOVEMENT_INCIDENT, CASH_MOVEMENT_SETTING, cashZoneRoleFilter } from '../../../constants/cashMovement.js';
 import axios from "axios";
 import Response from "../../../utils/response.js";
 import { sendPayloadToUser } from "../../../socket.js";
@@ -93,6 +94,7 @@ import {
   BlurredCameraDetectionIncident,
   DeskSolarShoulderDetectionIncident,
   BoxPackingDetectionIncident,
+  CashMovementIncident,
   HygieneSanitationFoodSafetyDetectionIncident,
   LightingVisibilitySiteConditionsDetectionIncident,
   EmotionDetectionIncident,
@@ -152,6 +154,7 @@ const modelMap = {
   blurredCameraDetection: BlurredCameraDetectionIncident,
   deskSolarShoulderDetection: DeskSolarShoulderDetectionIncident,
   boxPackingDetection: BoxPackingDetectionIncident,
+  [CASH_MOVEMENT_INCIDENT]: CashMovementIncident,
   hygieneSanitationFoodSafetyDetection: HygieneSanitationFoodSafetyDetectionIncident,
   lightingVisibilitySiteConditionsDetection: LightingVisibilitySiteConditionsDetectionIncident,
   emotionDetection: EmotionDetectionIncident,
@@ -436,6 +439,12 @@ class IncidentsService {
         if (validation.error) return res.status(400).json(Response.validationFailResp(validation.error.message, 'Validation Failed!'));
         req.body.channelId ??= req.body.cameraId;
       }
+      if (req.body.incidentType === CASH_MOVEMENT_INCIDENT) {
+        req.body.channelId ??= req.body.cameraId;
+        req.body.zoneRole ??= req.body.zone_role;
+        const { error } = incidentsValidate.validateCashMovementIncident(req.body);
+        if (error) return res.status(400).json(Response.validationFailResp(error.message, 'Validation Failed!'));
+      }
       const emotionValidation = incidentsValidate.validateEmotionIncident(req.body);
       const genderAgeValidation = incidentsValidate.validateGenderAgeIncident(req.body);
       if (genderAgeValidation.error) return res.status(400).json(Response.validationFailResp(genderAgeValidation.error.message, "Validation Failed!"));
@@ -503,7 +512,7 @@ class IncidentsService {
           .json({ error: `Unknown incident type: ${incidentType}` });
       }
 
-      if ((isSteelStackOverload || ["genderAgeDetection", "genderAgeCount", "machineOpsDetection", "sackLoadingUnloadingDetection", "personSittingOnCan"].includes(incidentType)) &&
+      if ((isSteelStackOverload || [CASH_MOVEMENT_INCIDENT, "genderAgeDetection", "genderAgeCount", "machineOpsDetection", "sackLoadingUnloadingDetection", "personSittingOnCan"].includes(incidentType)) &&
         (!channel || String(channel.userId) !== userId || String(channel.nvrId) !== String(nvrId))) {
         return res.status(400).json(Response.userFailResp("Camera does not belong to this client and NVR"));
       }
@@ -806,6 +815,20 @@ class IncidentsService {
         const linkedId = channel?.detections?.uniformDetectionSettings?.id;
         const configured = linkedId ? await DetectionSetting.findById(linkedId).select("settings.levelOfImportance").lean() : null;
         req.body.severity = configured?.settings?.levelOfImportance ?? "moderate";
+      }
+
+      if (incidentType === CASH_MOVEMENT_INCIDENT) {
+        const id = channel?.detections?.[CASH_MOVEMENT_SETTING]?.id;
+        const setting = id ? await DetectionSetting.findOne({ _id: id, userId }).select('settings.zone_configs').lean() : null;
+        const allowed = await getAllowedDetectionTypes({ adminId, userId });
+        if (!setting || !allowed.has(CASH_MOVEMENT_SETTING)) {
+          return res.status(403).json(Response.accessDeniedResp('Cash Movement Detection is not configured for this camera'));
+        }
+        const zoneName = req.body.zoneName || req.body.zone;
+        const zone = setting?.settings?.zone_configs?.find(config => config.name?.trim().toLowerCase() === zoneName.toLowerCase());
+        req.body.zoneRole ??= zone?.zone_role;
+        req.body.zoneName = req.body.zone = zoneName;
+        req.body.playBackTime ??= req.body.playbackStart;
       }
 
       // Else: Create new incident
@@ -1339,6 +1362,7 @@ class IncidentsService {
         checkInOrCheckOutCamera,
         incidentTypeFilter,
         incidentMode,
+        zoneRole,
         severity,
         statusFilter,
         // Vehicle Detection: free-text over plate + tagged user's name, and
@@ -1354,6 +1378,8 @@ class IncidentsService {
       if (!stockModeFilter) {
         return res.status(400).json(Response.userFailResp("Invalid stock incident mode."));
       }
+      const cashRoleFilter = cashZoneRoleFilter(zoneRole);
+      if (!cashRoleFilter) return res.status(400).json(Response.userFailResp('Invalid Cash Movement zone role.'));
 
       // Shared with the Analytics overview breakdown so the "why is this in the
       // total but not in Alerts?" explanation can never drift from what this
@@ -1645,8 +1671,9 @@ class IncidentsService {
           $in: incidentTypeFilter,
         };
       }
-      if (incidentMode) {
-        matchStage.$and = [...(matchStage.$and || []), stockModeFilter];
+      const detectorFilters = [incidentMode && stockModeFilter, zoneRole && cashRoleFilter].filter(Boolean);
+      if (detectorFilters.length) {
+        matchStage.$and = [...(matchStage.$and || []), { $or: detectorFilters }];
       }
 
       // Box-packing confirmations can originate from the line sensor, where
@@ -6188,6 +6215,25 @@ console.log(result,'result');
     } catch (error) {
       logger.error(error);
       next(new AppError("Failed to fetch stock analytics", 500));
+    }
+  }
+
+  async getCashMovementLogs(req, res, next) {
+    try {
+      const user = req.verified?.userData;
+      const allowed = await getAllowedDetectionTypes({ adminId: user?.adminId, userId: user?.user_id });
+      if (!allowed.has(CASH_MOVEMENT_SETTING)) return res.status(403).json(Response.accessDeniedResp('Cash Movement Detection is not enabled for your account'));
+      const logs = req.verified.permissionConfig?.[0]?.permissionConfig?.logs;
+      if (user?.memberId && !(logs?.cashMovementLogs?.view ?? logs?.global?.view ?? logs?.view ?? false)) {
+        return res.status(403).json(Response.accessDeniedResp('You do not have permission to view Cash Movement Logs'));
+      }
+      const extraMatch = cashZoneRoleFilter(req.query?.zoneRole);
+      if (!extraMatch) return res.status(400).json(Response.userFailResp('Invalid Cash Movement zone role.'));
+      return await this._fetchIncidentLogs({ req, res, incidentType: CASH_MOVEMENT_INCIDENT, extraMatch,
+        searchFields: ['zone', 'activityType', 'verification', 'description', 'incidentName'], postLookupSearch: true });
+    } catch (error) {
+      logger.error(error);
+      next(new AppError('Failed to fetch Cash Movement Logs', 500));
     }
   }
 

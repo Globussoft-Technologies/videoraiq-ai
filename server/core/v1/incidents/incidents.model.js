@@ -3,6 +3,7 @@ import { invalidateApiCache } from "../../../services/apiCache.service.js";
 
 import mongoose from 'mongoose';
 import { HYGIENE_CATEGORIES } from "../../../constants/hygieneDetection.js";
+import { CASH_MOVEMENT_INCIDENT, CASH_ZONE_ROLES } from "../../../constants/cashMovement.js";
 import { normalizeStockSettingMode, STOCK_SETTING_MODES } from "../../../constants/detectionTypes.js";
 import { AgentIncidentLifecycle, AgentEventGroup, AgentEvidence } from '../../v2/agentData/agentData.model.js';
 
@@ -80,6 +81,18 @@ incidentSchema.post('save', async function populateAgentProjections(doc) {
 });
 
 const Incident = model('Incident', incidentSchema);
+
+const CashMovementIncident = Incident.discriminator(CASH_MOVEMENT_INCIDENT, new Schema({
+  zoneName: String,
+  zoneRole: { type: String, enum: CASH_ZONE_ROLES },
+  activityType: String,
+  verification: String,
+  personCount: { type: Number, min: 0 },
+  durationSec: { type: Number, min: 0 },
+  playbackStart: Date,
+  playbackEnd: Date,
+  triggerNotification: Boolean,
+}));
 
 const MachineOpsDetectionIncident = Incident.discriminator('machineOpsDetection', new Schema({
   eventId: { type: String, required: true, index: true },
@@ -1058,6 +1071,7 @@ export  {
   BlurredCameraDetectionIncident,
   DeskSolarShoulderDetectionIncident,
   BoxPackingDetectionIncident,
+  CashMovementIncident,
   HygieneSanitationFoodSafetyDetectionIncident,
   LightingVisibilitySiteConditionsDetectionIncident,
 };

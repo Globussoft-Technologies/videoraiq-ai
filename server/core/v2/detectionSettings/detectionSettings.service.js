@@ -51,6 +51,7 @@ import {
   blurredCameraDetectionSettings,
   deskSolarShoulderDetectionSettings,
   boxPackingDetectionSettings,
+  cashMovementSettings,
   emotionDetectionSettings,
   genderAgeDetectionSettings,
   machineOpsDetectionSettings,
@@ -116,6 +117,7 @@ import {
   BlurredCameraDetectionSetting,
   DeskSolarShoulderDetectionSetting,
   BoxPackingDetectionSetting,
+  CashMovementSetting,
   EmotionDetectionSetting,
   GenderAgeDetectionSetting,
   MachineOpsDetectionSetting,
@@ -190,6 +192,7 @@ const modelMap = {
   blurredCameraDetectionSettings: BlurredCameraDetectionSetting,
   deskSolarShoulderDetectionSettings: DeskSolarShoulderDetectionSetting,
   boxPackingDetectionSettings: BoxPackingDetectionSetting,
+  cashMovementSettings: CashMovementSetting,
   emotionDetectionSettings: EmotionDetectionSetting,
   genderAgeDetectionSettings: GenderAgeDetectionSetting,
   machineOpsDetectionSettings: MachineOpsDetectionSetting,
@@ -984,10 +987,10 @@ class DetectionSettingService {
       }
 
       if (value.settings && typeof value.settings === "object") {
-        if (settingType === "loadingUnloadingStockCountingSettings" && (
+        if (settingType === 'cashMovementSettings' || (settingType === "loadingUnloadingStockCountingSettings" && (
           normalizeStockSettingMode(value.settings.settingMode) === STEEL_STACK_STOCK_SETTING_MODE ||
           normalizeStockSettingMode(detectionSetting.settings?.settingMode) === STEEL_STACK_STOCK_SETTING_MODE
-        )) {
+        ))) {
           value.settings = { ...(detectionSetting.settings?.toObject?.() || detectionSetting.settings), ...value.settings };
         }
         const newDetectorValidation = DetectionSettingsValidation.validateNewDetectorSettings(settingType, value.settings);
@@ -1975,6 +1978,7 @@ class DetectionSettingService {
         blurredCameraDetectionSettings,
         deskSolarShoulderDetectionSettings,
         boxPackingDetectionSettings,
+        cashMovementSettings,
         emotionDetectionSettings,
         genderAgeDetectionSettings,
         machineOpsDetectionSettings,

@@ -26,12 +26,15 @@ describe("resolveDetectionTypes", () => {
     expect(result.detections).toContainEqual(expect.objectContaining({ settingType: 'sackLoadingUnloadingSettings', name: 'Sack Loading/Unloading Detection', dsSupported: null }));
   });
 
-  it('includes Machine Operations when the shared catalog predates this detection', async () => {
+  it.each([
+    ['machineOpsDetectionSettings', 'Machine Operations Detection'],
+    ['cashMovementSettings', 'Cash Movement Detection'],
+  ])('includes %s when the shared catalog predates this detection', async (settingType, name) => {
     await DetectionCatalog.create({ settingType: 'crowdDetectionSettings', name: 'Crowd Detection' });
     const result = await resolveDetectionTypes();
     expect(result.stale).toBe(true);
-    expect(result.detections).toContainEqual(expect.objectContaining({ settingType: 'machineOpsDetectionSettings', name: 'Machine Operations Detection', dsSupported: null }));
-    expect(result.detections.find(row => row.settingType === 'machineOpsDetectionSettings').description).not.toBe('');
+    expect(result.detections).toContainEqual(expect.objectContaining({ settingType, name, dsSupported: null }));
+    expect(result.detections.find(row => row.settingType === settingType).description).not.toBe('');
   });
   it("offers only the canonical emotion setting key when an older publisher still lists the legacy key", async () => {
     await DetectionCatalog.create({ settingType: "emotionDetection", name: "Emotion Detection", active: true });

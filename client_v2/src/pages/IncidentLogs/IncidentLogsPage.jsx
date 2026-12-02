@@ -14,6 +14,7 @@ import { getConfiguredTimezone } from '@/utils/timezone';
 import { usePermissions } from '@/context/PermissionContext';
 import AccessDenied from '@/components/AccessDenied';
 import StockModeFilter from '@/components/StockModeFilter';
+import CashZoneRoleSelect from '@/components/CashZoneRoleSelect';
 import { STEEL_STACK_STOCK_SETTING_MODE } from '@/page/user/Configure/DetectionZoneMarking/constants';
 
 import ReusableTablePage from '@/pages/AttendanceLogs/components/ReusableTablePage';
@@ -198,6 +199,8 @@ const IncidentLogsPage = ({ config }) => {
   const showsStockMode = config.showStockCountingFields && !config.showSackFields;
   const stockIncidentMode = showsStockMode ? stockMode : undefined;
   const [postureFilter, setPostureFilter] = useState('');
+  const [zoneRole, setZoneRole] = useState('');
+  const cashZoneRole = config.showCashMovementFields ? zoneRole : undefined;
   const [observedLayersFilter, setObservedLayersFilter] = useState('');
   const [observedLayerOptions, setObservedLayerOptions] = useState([]);
   const [stockSummary, setStockSummary] = useState({
@@ -341,6 +344,7 @@ const IncidentLogsPage = ({ config }) => {
         direction: config.showStockCountingFields ? stockDirection : undefined,
         incidentMode: stockIncidentMode,
         posture: config.showPostureFilter ? postureFilter : undefined,
+        zoneRole: cashZoneRole,
         observedLayers: config.showObservedLayersFilter ? observedLayersFilter : undefined,
         peopleCount: config.showPeopleCountFilter ? peopleCount : undefined,
       };
@@ -466,7 +470,7 @@ const IncidentLogsPage = ({ config }) => {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gender, zone, emotions, hygieneCategory, skip, limit, startDate, endDate, sortField, sortOrder, nvrIds, channelIds, severity, config.showGenderAgeFields, config.showZoneFilter, config.showStockCountingFields, config.showMachineStateFilter, machineState, status, doorStatus, vehicleNumber, boxType, peopleCount, config.showPeopleCountFilter, stockDirection, stockIncidentMode, postureFilter, config.showPostureFilter, observedLayersFilter, config.showObservedLayersFilter, searchInput, nvrList, cameraList]);
+  }, [gender, zone, emotions, hygieneCategory, skip, limit, startDate, endDate, sortField, sortOrder, nvrIds, channelIds, severity, config.showGenderAgeFields, config.showZoneFilter, config.showStockCountingFields, config.showMachineStateFilter, machineState, status, doorStatus, vehicleNumber, boxType, peopleCount, config.showPeopleCountFilter, stockDirection, stockIncidentMode, cashZoneRole, postureFilter, config.showPostureFilter, observedLayersFilter, config.showObservedLayersFilter, searchInput, nvrList, cameraList]);
 
   useEffect(() => {
     fetchLogs();
@@ -813,10 +817,11 @@ const IncidentLogsPage = ({ config }) => {
       direction: config.showStockCountingFields ? stockDirection : undefined,
       incidentMode: stockIncidentMode,
       posture: config.showPostureFilter ? postureFilter : undefined,
+      zoneRole: cashZoneRole,
       observedLayers: config.showObservedLayersFilter ? observedLayersFilter : undefined,
       peopleCount: config.showPeopleCountFilter ? peopleCount : undefined,
     }),
-    [gender, zone, emotions, hygieneCategory, startDate, endDate, sortField, sortOrder, nvrIds, channelIds, severity, config.showGenderAgeFields, config.showZoneFilter, config.showStockCountingFields, config.showStatus, config.showMachineStateFilter, machineState, config.showDoorFields, status, doorStatus, config.showVehicleNumberFilter, vehicleNumber, config.showBoxTypeFilter, boxType, peopleCount, config.showPeopleCountFilter, stockDirection, stockIncidentMode, postureFilter, config.showPostureFilter, observedLayersFilter, config.showObservedLayersFilter, searchInput]
+    [gender, zone, emotions, hygieneCategory, startDate, endDate, sortField, sortOrder, nvrIds, channelIds, severity, config.showGenderAgeFields, config.showZoneFilter, config.showStockCountingFields, config.showStatus, config.showMachineStateFilter, machineState, config.showDoorFields, status, doorStatus, config.showVehicleNumberFilter, vehicleNumber, config.showBoxTypeFilter, boxType, peopleCount, config.showPeopleCountFilter, stockDirection, stockIncidentMode, cashZoneRole, postureFilter, config.showPostureFilter, observedLayersFilter, config.showObservedLayersFilter, searchInput]
   );
 
   const handleExport = useCallback(async (format) => {
@@ -909,7 +914,12 @@ const IncidentLogsPage = ({ config }) => {
         endDate={endDate}
         maxDate={maxDateDefault}
         datePickerVariant={config.datePickerVariant}
-        dateFilterActions={config.showPostureFilter ? (
+        dateFilterActions={config.showCashMovementFields ? (
+          <CashZoneRoleSelect filter value={zoneRole} onChange={value => {
+            setZoneRole(value);
+            dispatch({ type: 'SET_CURRENT_PAGE', value: 1 });
+          }} />
+        ) : config.showPostureFilter ? (
           <div role="group" aria-label="Posture" className="flex items-center gap-1 rounded-[10px] border border-[var(--bd)] bg-[var(--bg2)] p-1 h-10">
             {[['', 'All'], ['sitting', 'Sitting'], ['standing', 'Standing']].map(([value, label]) => (
               <button

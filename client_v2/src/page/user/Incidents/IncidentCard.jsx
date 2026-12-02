@@ -435,6 +435,7 @@ export default function IncidentCard({ item, onClick, onRefresh, onResolvedChang
     /guard\s*sleeping|sleep\s*activity/i.test(item.incidentName || item.displayName || '');
   const isDoorDetection = item.incidentType === 'doorDetection';
   const isDescriptiveIncident = [
+    'cashMovement',
     'sackLoadingUnloadingDetection',
     'uniformDetection',
     'machineOpsDetection',

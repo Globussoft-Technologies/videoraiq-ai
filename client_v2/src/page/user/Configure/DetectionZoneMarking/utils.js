@@ -12,6 +12,7 @@ import { LIGHTING_SETTING_TYPE, lightingZoneSettings } from '../../../../helpers
 import { EMOTION_SETTING_TYPE, emotionZoneSettings } from '../../../../helpers/emotionDetection';
 import { MACHINE_OPS_SETTING_TYPE, machineOpsZoneSettings, machineOpsSharedZones } from '../../../../helpers/machineOpsDetection?v=shared-zones-2';
 import { GENDER_AGE_SETTING_TYPE, genderAgeZoneSettings } from '../../../../helpers/genderAgeDetection';
+import { CASH_MOVEMENT_SETTING } from '../../../../helpers/cashMovement';
 
 export function extraFieldsFor(settingType) {
   return ZONE_EXTRA_FIELDS[settingType] || [];
@@ -56,6 +57,7 @@ export function zonesFor(setting, cameraId, settingType) {
     ...(settingType === LIGHTING_SETTING_TYPE ? lightingZoneSettings(configs[i], setting?.settings) : {}),
     ...(settingType === EMOTION_SETTING_TYPE ? emotionZoneSettings(configs[i], setting?.settings) : {}),
     ...(settingType === GENDER_AGE_SETTING_TYPE ? genderAgeZoneSettings(configs[i], setting?.settings) : {}),
+    ...(settingType === CASH_MOVEMENT_SETTING ? { zone_role: configs[i]?.zone_role ?? '' } : {}),
     ...(settingType === PPE_SETTING_TYPE ? { required_items: configs[i]?.required_items } : {}),
     name: configs[i]?.name || `${settingType === 'doorDetectionSettings' ? 'Door' : 'Zone'} ${i + 1}`,
     trigger_on: configs[i]?.trigger_on || setting?.settings?.trigger_on || 'both',

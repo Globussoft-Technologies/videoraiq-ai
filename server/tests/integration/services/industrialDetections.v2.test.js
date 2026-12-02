@@ -174,6 +174,65 @@ beforeEach(async () => {
   });
 });
 
+it('configures Cash Movement zones, records their roles, and filters incidents and logs', async () => {
+  const settingType = 'cashMovementSettings';
+  const auth = { adminId: admin._id, user_id: admin.user_id };
+  await DetectionAllocation.create({ adminId: admin._id, settingType, enabled: true, cameraAllocation: 5 });
+  const nvr = await NVR.create({ userId: admin.user_id, nvrName: 'Counter NVR', brand: 'hikvision', domain: 'http://cash.test', location: 'store', localNvrId: 'cash' });
+  const channel = await Channel.create({ userId: admin.user_id, nvrId: nvr._id, localChannelId: '1', name: 'Counter Camera', streamingPath: '/Streaming/Channels/101', isAdded: true });
+  const schedule = { startTime: '09:00 AM', endTime: '06:00 PM', telegramChatIds: ['123'] };
+  const recipientId = new mongoose.Types.ObjectId();
+  const zones = [
+    { name: 'Counter top', zone_role: 'counter', whatsappRecipientIds: [recipientId], ...schedule },
+    { name: 'Cash Drawer', zone_role: 'cash_drawer' },
+  ];
+  const createSetting = async (zone_configs) => {
+    const ctx = serviceCtx({ ...auth, body: {
+      settingType, channelId: [String(channel._id)], NVRId: String(nvr._id), name: 'Cash Movement', enabled: true,
+      settings: { zone_configs, referencePoints: { [channel._id]: [[[10, 10], [30, 10], [30, 30]], [[40, 40], [50, 40], [50, 50]]] } },
+    } });
+    await DetectionSettingsService.createDetectionSettings(ctx.req, ctx.res, ctx.next);
+    return ctx.res;
+  };
+  expect((await createSetting([{ ...zones[0], zone_role: 'invalid' }, zones[1]])).statusCode).toBe(400);
+  expect((await createSetting([zones[0]])).statusCode).toBe(400);
+  expect((await createSetting(zones)).statusCode).toBe(201);
+  const setting = await settingsModels.CashMovementSetting.findOne({ userId: admin.user_id }).lean();
+  expect(setting.settings).toMatchObject({ zone_configs: zones, report_uncertain: false, counting_min_sec: 3, trigger_notification: true });
+  const partial = serviceCtx({ ...auth, params: { id: String(setting._id) }, body: { settings: { zone_configs: [zones[0]] } } });
+  await DetectionSettingsService.updateDetectionSettings(partial.req, partial.res, partial.next);
+  expect(partial.res.statusCode).toBe(400);
+
+  for (const zone of zones) {
+    const incident = serviceCtx({ ...auth, body: {
+      adminId: String(admin._id), nvrId: String(nvr._id), cameraId: String(channel._id), incidentType: 'cashMovement',
+      zoneName: zone.name, incidentName: 'Cash received from customer', description: 'Cash received from customer.',
+      timeOfIncident: '2026-12-02T05:48:41Z', severity: 'moderate', Image: 'https://media.test/cash.jpg',
+      activityType: 'received_from_customer', verification: 'confirmed', personCount: 2, durationSec: 3,
+      ConfidenceScoreInPercentage: 82.0, playbackStart: '2026-12-02T05:48:36Z', playbackEnd: '2026-12-02T05:48:49Z', triggerNotification: false,
+    } });
+    await IncidentsService.createIncidents(incident.req, incident.res, incident.next);
+    expect(incident.res.statusCode).toBe(200);
+    expect(payload(incident.res).data.Incident).toMatchObject({
+      zone: zone.name, zoneRole: zone.zone_role, verification: 'confirmed', personCount: 2, durationSec: 3,
+      ConfidenceScoreInPercentage: 82, playbackStart: new Date(incident.req.body.playbackStart), playbackEnd: new Date(incident.req.body.playbackEnd),
+    });
+  }
+
+  const body = { incidentTypeFilter: ['cashMovement'], zoneRole: 'cash_drawer' };
+  const incidents = serviceCtx({ ...auth, body });
+  await IncidentsService.getAllIncidents(incidents.req, incidents.res, incidents.next);
+  expect(payload(incidents.res)).toMatchObject({ totalCount: 1, data: [expect.objectContaining({ zoneRole: 'cash_drawer' })] });
+
+  const stats = serviceCtx({ ...auth, body });
+  await DashboardService.headerStats(stats.req, stats.res, stats.next);
+  expect(payload(stats.res).data.totalAlerts).toBe(1);
+
+  const logs = serviceCtx({ ...auth, query: { zoneRole: 'counter' } });
+  await IncidentsService.getCashMovementLogs(logs.req, logs.res, logs.next);
+  expect(payload(logs.res).data).toMatchObject({ totalCount: 1, data: [expect.objectContaining({ zoneRole: 'counter' })] });
+});
+
 it("persists Steel Stack zone limits and alert delivery through partial settings updates", async () => {
   const settingType = "loadingUnloadingStockCountingSettings";
   const Model = settingsModels.LoadingUnloadingStockCountingSetting;

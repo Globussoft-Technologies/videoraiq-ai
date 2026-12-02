@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { isMachinePolygon } from '../../../services/machineOps.js';
 import { EMOTION_ALERT_GROUPS, EMOTION_DEFAULT_THRESHOLD } from "../../../constants/emotionDetection.js";
 import { HYGIENE_CATEGORIES, HYGIENE_DEFAULTS } from "../../../constants/hygieneDetection.js";
+import { CASH_MOVEMENT_SETTING, CASH_ZONE_ROLES } from "../../../constants/cashMovement.js";
 import {
   DETECTION_TYPES,
   normalizeStockSettingMode,
@@ -1360,6 +1361,23 @@ const MachineOpsDetectionSetting = DetectionSetting.discriminator(
   'machineOpsDetectionSettings', new mongoose.Schema({ settings: MachineOpsSchema }),
 );
 
+const CashMovementSetting = DetectionSetting.discriminator(CASH_MOVEMENT_SETTING, new mongoose.Schema({
+  settings: new mongoose.Schema({
+    ...zoneConfigsField,
+    zone_configs: [{
+      ...zoneConfigsField.zone_configs[0],
+      name: { type: String, trim: true, required: true },
+      zone_role: { type: String, enum: CASH_ZONE_ROLES, required: true },
+    }],
+    referencePoints: Object,
+    videoResolution: [Number],
+    levelOfImportance: { type: String, enum: ["low", "moderate", "high"], default: "moderate" },
+    report_uncertain: { type: Boolean, default: false },
+    counting_min_sec: { type: Number, min: 0, default: 3 },
+    trigger_notification: { type: Boolean, default: true },
+  }),
+}));
+
 // Box packing uses the generic named-zone settings shape.
 const BoxPackingDetectionSetting = DetectionSetting.discriminator(
   "boxPackingDetectionSettings",
@@ -1873,6 +1891,7 @@ export {
   BlurredCameraDetectionSetting,
   DeskSolarShoulderDetectionSetting,
   BoxPackingDetectionSetting,
+  CashMovementSetting,
   EmotionDetectionSetting,
   HygieneSanitationFoodSafetyDetectionSetting,
   LightingVisibilitySiteConditionsDetectionSetting,

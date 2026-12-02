@@ -97,6 +97,8 @@ const CUSTOM_DETECTION_LABELS = {
   emotionDetectionSettings: 'Emotion Detection',
   genderAgeDetection: 'Gender & Age Detection',
   machineOpsDetection: 'Machine Operations Detection',
+  cashMovement: 'Cash Movement Detection',
+  cashMovementSettings: 'Cash Movement Detection',
   genderAgeCount: 'Gender Counts',
   blurredCameraDetectionSettings: 'Camera Tampering Detection',
   deskSolarShoulderDetection: 'Desk Solar Shoulder Detection',

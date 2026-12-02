@@ -53,6 +53,7 @@ const detectionFields = {
   uniformDetectionSettings: detectionSettingSchema,
   genderAgeDetectionSettings: detectionSettingSchema,
   machineOpsDetectionSettings: detectionSettingSchema,
+  cashMovementSettings: detectionSettingSchema,
   equipmentOilLeakageDetectionSettings: detectionSettingSchema,
   vehicleFuelOilLeakageDetectionSettings: detectionSettingSchema,
   loadingUnloadingStockCountingSettings: detectionSettingSchema,

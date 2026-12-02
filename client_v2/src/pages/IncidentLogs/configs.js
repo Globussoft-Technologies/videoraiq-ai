@@ -464,6 +464,15 @@ export const MACHINE_OPS_CONFIG = {
   showStats: true, sortable: true, enableViewExports: true, timeLabel: 'Time of Incident', datePickerVariant: 'preset',
 };
 
+export const CASH_MOVEMENT_CONFIG = {
+  endpoint: '/incidents/logs/cash-movement', title: 'Cash Movement Logs',
+  fileName: 'cash_movement_logs', sheetName: 'Cash Movement Logs', storagePrefix: 'cash_movement',
+  permissionKey: 'cashMovementLogs', accessDenied: "You don't have permission to view Cash Movement Logs.",
+  showCashMovementFields: true, showDescription: true, showStatus: false,
+  showSeverity: false, showSeverityFilter: true, sortable: true, enableViewExports: true,
+  gridVariant: 'details', timeLabel: 'Time of Incident', datePickerVariant: 'preset',
+};
+
 export const EMOTION_CONFIG = {
   endpoint: '/incidents/logs/emotion-detection',
   title: 'Emotion Detection Logs',

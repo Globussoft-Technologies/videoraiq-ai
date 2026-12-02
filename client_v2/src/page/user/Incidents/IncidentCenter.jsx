@@ -28,6 +28,8 @@ import { packingIncidentDetails } from '../../../helpers/packingIncidentDetails.
 import TagUserModal, { UntagUserModal } from '../../../components/TagUserModal';
 import TagStatusFilter from '../../../components/TagStatusFilter';
 import StockModeFilter from '../../../components/StockModeFilter';
+import CashZoneRoleSelect from '../../../components/CashZoneRoleSelect';
+import { CASH_MOVEMENT_INCIDENT, CASH_ZONE_ROLE_LABELS } from '../../../helpers/cashMovement';
 import TaggedUserDetailsModal from '../../../components/TaggedUserDetailsModal';
 import { formatPlate, PLATE_BEARING_TYPES } from '../../../helpers/vehicleTagging';
 import RefreshControl from '../../../components/RefreshControl';
@@ -46,6 +48,10 @@ import { machineOpsRuntimeText } from '../../../helpers/machineOpsDetection';
 const PAGE_SIZE_OPTIONS = [12, 20, 60, 100];
 const STOCK_INCIDENT_TYPE = 'loadingUnloadingStockCountingDetection';
 const INCIDENT_LIST_DETAILS = {
+  [CASH_MOVEMENT_INCIDENT]: [
+    { field: 'zone', label: 'Zone Name', width: 145 },
+    { field: 'zoneRole', label: 'Zone Role', width: 130 },
+  ],
   lateArrival: [
     { field: 'departmentName', label: 'Department', width: 130 },
     { field: 'shiftName', label: 'Shift Name', width: 130 },
@@ -99,6 +105,7 @@ const incidentListColumnValue = (item, field) => {
   if (field === 'zone') return item.zoneName || item.zone;
   if (field === 'presenceSec') return item.durationSec;
   if (field === 'done') return formatDoorStatus(item);
+  if (field === 'zoneRole') return CASH_ZONE_ROLE_LABELS[item.zoneRole];
   if (field === 'issueCount') {
     if (Number.isInteger(item.violationCount) && item.violationCount >= 0) return item.violationCount;
     return Array.isArray(item.violations) && item.violations.length ? item.violations.length : undefined;
@@ -1479,7 +1486,7 @@ function IncidentListRow({
   const canPreview = Boolean(previewChannelId && previewAt);
   const labels = useDetectionLabels();
   const incident = labels.event(item.incidentType || item.displayName, item.incidentName);
-  const isDescriptiveIncident = ['sackLoadingUnloadingDetection', 'uniformDetection', 'machineOpsDetection', 'personPostureDetection', 'personSittingOnCan', 'cansStackDetection'].includes(item.incidentType);
+  const isDescriptiveIncident = [CASH_MOVEMENT_INCIDENT, 'sackLoadingUnloadingDetection', 'uniformDetection', 'machineOpsDetection', 'personPostureDetection', 'personSittingOnCan', 'cansStackDetection'].includes(item.incidentType);
   const incidentDescription = item.incidentType === 'machineOpsDetection' ? machineOpsRuntimeText(item) : isDescriptiveIncident ? String(item.description || '').trim() : '';
   const camera = item.channelData?.customName || item.channelData?.name || '--';
   const nvr = item.nvrData?.nvrName || (typeof item.location === 'string' ? item.location : '') || '--';
@@ -1766,7 +1773,9 @@ export default function IncidentCenter() {
   const [navFailedAt, setNavFailedAt] = useState(0);
   const [detTypes,   setDetTypes]   = useState(() => new Set());
   const [stockMode, setStockMode] = useState('');
+  const [zoneRole, setZoneRole] = useState('');
   const showsStockMode = detTypes.has(STOCK_INCIDENT_TYPE);
+  const showsCashZoneRole = detTypes.has(CASH_MOVEMENT_INCIDENT);
   const [sevSet,     setSevSet]     = useState(() => new Set(initialSeverityFilter ? [initialSeverityFilter] : []));
   const [statusSet,  setStatusSet]  = useState(() => new Set(initialStatusFilter ? [initialStatusFilter] : []));
   const [dateFrom,   setDateFrom]   = useState(() => initialAllTime ? '' : initialDate || nowInConfiguredTimezone().format('YYYY-MM-DD'));
@@ -1857,6 +1866,7 @@ export default function IncidentCenter() {
     if (ctxLoc)            f.location           = ctxLoc;
     if (detTypes.size)     f.incidentTypeFilter = [...detTypes];
     if (showsStockMode && stockMode) f.incidentMode = stockMode;
+    if (showsCashZoneRole && zoneRole) f.zoneRole = zoneRole;
     if (dateFrom && dateTo) { f.startDate = dateFrom; f.endDate = dateTo; }
     if (nvrIds.length)     f.nvrId              = nvrIds;
     if (channelIds.length) f.channelId          = channelIds;
@@ -1889,7 +1899,7 @@ export default function IncidentCenter() {
       if (utcTo) f.toTime = utcTo;
     }
     return f;
-  }, [ctxLoc, detTypes, dateFrom, dateTo, nvrIds, channelIds, deptIds, locIds, sevSet, statusSet, showsVehicleControls, debouncedVehicleSearch, tagStatus, timeFrom, timeTo, timeRangeError, showsStockMode, stockMode]);
+  }, [ctxLoc, detTypes, dateFrom, dateTo, nvrIds, channelIds, deptIds, locIds, sevSet, statusSet, showsVehicleControls, debouncedVehicleSearch, tagStatus, timeFrom, timeTo, timeRangeError, showsStockMode, stockMode, showsCashZoneRole, zoneRole]);
 
   const isResolvedView = statusSet.size === 1 && statusSet.has('resolved');
   const isReportedView = statusSet.size === 1 && statusSet.has('reported');
@@ -1950,7 +1960,7 @@ export default function IncidentCenter() {
   const listTimeLabel = hasMixedTimes ? `Incident / ${IN_TIME_LABEL}` : hasLateArrivals ? IN_TIME_LABEL : 'Time of Incident';
   const detailColumns = incidentListDetailsFor(visibleTypes, items);
   const showDescriptionColumn = items.some((item) => (
-    ['sackLoadingUnloadingDetection', 'uniformDetection', 'machineOpsDetection', 'personPostureDetection', 'personSittingOnCan', 'cansStackDetection'].includes(item?.incidentType)
+    [CASH_MOVEMENT_INCIDENT, 'sackLoadingUnloadingDetection', 'uniformDetection', 'machineOpsDetection', 'personPostureDetection', 'personSittingOnCan', 'cansStackDetection'].includes(item?.incidentType)
     && String(item?.description || '').trim()
   ));
   const listColumns = incidentListColumns(detailColumns, showDescriptionColumn);
@@ -2494,6 +2504,7 @@ export default function IncidentCenter() {
   const clearAll = useCallback(() => {
     setDetTypes(new Set());
     setStockMode('');
+    setZoneRole('');
     setSevSet(new Set()); setStatusSet(new Set());
     setDateFrom(''); setDateTo('');
     setNvrIds([]); setChannelIds([]); setDeptIds([]); setLocIds([]);
@@ -2657,6 +2668,7 @@ export default function IncidentCenter() {
           onChange={(next) => {
             setDetTypes(next);
             if (!next.has(STOCK_INCIDENT_TYPE)) setStockMode('');
+            if (!next.has(CASH_MOVEMENT_INCIDENT)) setZoneRole('');
             setPage(0);
           }}
           placeholder="Select Incident"
@@ -2667,6 +2679,7 @@ export default function IncidentCenter() {
             setPage(0);
           }} />
         )}
+        {showsCashZoneRole && <CashZoneRoleSelect filter value={zoneRole} onChange={value => { setZoneRole(value); setPage(0); }} />}
 
         {/* Date range */}
         <div className="vq-inc-date-control">

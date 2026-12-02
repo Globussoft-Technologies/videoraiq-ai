@@ -132,6 +132,7 @@ const detectionFields = {
   emotionDetectionSettings: detectionSettingSchema,
   genderAgeDetectionSettings: detectionSettingSchema,
   machineOpsDetectionSettings: detectionSettingSchema,
+  cashMovementSettings: detectionSettingSchema,
   hygieneSanitationFoodSafetyDetectionSettings: detectionSettingSchema,
   lightingVisibilitySiteConditionsDetectionSettings: detectionSettingSchema,
 };

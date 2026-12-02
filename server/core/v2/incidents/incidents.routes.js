@@ -16,6 +16,7 @@ const router = express.Router();
 router.get("/logs/sack-loading-unloading/numbers", viewAccessCheck, getSackVehicleNumbers);
 router.get("/logs/sack-loading-unloading", viewAccessCheck, getSackLoadingLogs);
 router.get("/logs/machine-ops-detection", viewAccessCheck, incidentsController.getMachineOpsDetectionLogs);
+router.get("/logs/cash-movement", viewAccessCheck, incidentsController.getCashMovementLogs);
 router.get("/logs/gender-age-detection", viewAccessCheck, incidentsController.getGenderAgeDetectionLogs);
 router.get("/logs/emotion-detection", viewAccessCheck, incidentsController.getEmotionDetectionLogs);
 router.get("/logs/person-posture-detection", viewAccessCheck, incidentsController.getPersonPostureDetectionLogs);

@@ -13,6 +13,7 @@ export const PPE_REQUIRED_ITEMS = ["head_cap", "mask", "dangri", "helmet", "vest
 */
 
 export const DETECTION_TYPES = {
+  cashMovementSettings: "Cash Movement Detection",
   personSittingOnCanDetectionSettings: "Person Sitting On Can",
   personPostureDetectionSettings: "Person Posture Detection",
   cansStackDetectionSettings: "Cans Stack Detection",
@@ -78,6 +79,7 @@ export const DETECTION_TYPES = {
 };
 
 export const INDUSTRIAL_SETTING_TYPES = Object.freeze([
+  "cashMovementSettings",
   "workingAtHeightDetectionSettings",
   "oilLeakageDetectionSettings",
   "equipmentOilLeakageDetectionSettings",
@@ -99,6 +101,7 @@ export const INDUSTRIAL_SETTING_TYPES = Object.freeze([
 ]);
 
 export const INDUSTRIAL_INCIDENT_TYPES = Object.freeze([
+  "cashMovement",
   "workingAtHeightDetection",
   "oilLeakageDetection",
   "equipmentOilLeakageDetection",
@@ -131,6 +134,7 @@ export const INDUSTRIAL_INCIDENT_TYPES = Object.freeze([
  * `logsConfigKey` is stored by LogsConfiguration and used by the sidebar.
  */
 export const DETECTION_LOG_METADATA = Object.freeze({
+  cashMovementSettings: { permissionKey: "cashMovementLogs", logsConfigKey: "cashMovementLogs" },
   personSittingOnCanDetectionSettings: { permissionKey: "personSittingOnCanLogs", logsConfigKey: "personSittingOnCanLogs" },
   personPostureDetectionSettings: { permissionKey: "personPostureLogs", logsConfigKey: "personPostureLogs" },
   cansStackDetectionSettings: { permissionKey: "cansStackLogs", logsConfigKey: "cansStackLogs" },
@@ -190,6 +194,7 @@ export const DETECTION_LOG_PERMISSION_KEYS = Object.freeze([
 export const ALERT_FEED_EXCLUDED_TYPES = ["countPersons", "lineCrossing", "countVehicles", "genderAgeCount"];
 
 export const TYPE_MAP = {
+  cashMovementSettings: "cashMovement",
   personSittingOnCanDetectionSettings: "personSittingOnCan",
   personPostureDetectionSettings: "personPostureDetection",
   cansStackDetectionSettings: "cansStackDetection",
@@ -256,6 +261,7 @@ export const INCIDENT_TYPE_ALIASES = Object.freeze({
 });
 
 export const DETECTION_MODES_MAP = {
+  cashMovementSettings: ["cashMovementSettings"],
   personSittingOnCanDetectionSettings: ["personSittingOnCanDetectionSettings"],
   personPostureDetectionSettings: ["personPostureDetectionSettings"],
   cansStackDetectionSettings: ["cansStackDetectionSettings"],
@@ -329,6 +335,7 @@ export const DETECTION_MODES_MAP = {
  * syncDsDetectorNames() will stop reporting it as unmapped.
  */
 export const DS_DETECTOR_BY_MODE = {
+  cashMovementSettings: "cashMovementSettings",
   personSittingOnCanDetectionSettings: "personSittingOnCanDetectionSettings",
   personPostureDetectionSettings: "personPostureDetectionSettings",
   cansStackDetectionSettings: "cansStackDetectionSettings",
@@ -426,6 +433,7 @@ export const DETECTION_OBJECTS_TYPES_MAP = {
  * lives.
  */
 export const DS_LOGIC_BY_MODE = {
+  cashMovementSettings: "cashMovementSettings",
   personSittingOnCanDetectionSettings: "personSittingOnCanDetectionSettings",
   personPostureDetectionSettings: "personPostureDetectionSettings",
   cansStackDetectionSettings: "cansStackDetectionSettings",
@@ -484,6 +492,7 @@ export const dsLogicNamesFor = (settingType) => {
 };
 
 export const toPopulateDetections = [
+  { path: "detections.cashMovementSettings.id" },
   { path: "detections.personSittingOnCanDetectionSettings.id" },
   { path: "detections.personPostureDetectionSettings.id" },
   { path: "detections.cansStackDetectionSettings.id" },
@@ -1793,6 +1802,19 @@ export const boxPackingDetectionSettings = industrialDetectionExample(
   "boxPackingDetectionSettings",
   "Box Packing Detection",
 );
+
+export const cashMovementSettings = {
+  ...industrialDetectionExample('cashMovementSettings', 'Cash Movement Detection'),
+  settings: {
+    zone_configs: [{ name: 'Counter top', zone_role: 'counter' }],
+    referencePoints: { '664f89e8a9d345001ee326b1': [[[100, 100], [400, 100], [400, 300], [100, 300]]] },
+    videoResolution: [1920, 1080],
+    levelOfImportance: 'moderate',
+    report_uncertain: false,
+    counting_min_sec: 3,
+    trigger_notification: true,
+  },
+};
 
 export const hygieneSanitationFoodSafetyDetectionSettings = {
   ...industrialDetectionExample(

@@ -1,7 +1,31 @@
 import Joi from "joi";
+import { CASH_ZONE_ROLES } from "../../../constants/cashMovement.js";
 import { HYGIENE_CATEGORIES } from "../../../constants/hygieneDetection.js";
 
 class IncidentsValidator {
+  validateCashMovementIncident(body) {
+    const id = Joi.string().hex().length(24);
+    return Joi.object({
+      adminId: id.required(),
+      nvrId: id.required(),
+      channelId: id.required(),
+      cameraId: id,
+      incidentName: Joi.string().trim().required(),
+      timeOfIncident: Joi.string().isoDate().required(),
+      zoneName: Joi.string().trim(),
+      zone: Joi.string().trim(),
+      zoneRole: Joi.string().valid(...CASH_ZONE_ROLES),
+      activityType: Joi.string().trim().required(),
+      verification: Joi.string().trim(),
+      personCount: Joi.number().integer().min(0),
+      durationSec: Joi.number().min(0),
+      ConfidenceScoreInPercentage: Joi.number().min(0).max(100),
+      playbackStart: Joi.string().isoDate(),
+      playbackEnd: Joi.string().isoDate(),
+      triggerNotification: Joi.boolean(),
+    }).or('zone', 'zoneName').unknown(true).validate(body, { convert: false });
+  }
+
   validateSteelStackOverloadIncident(body) {
     const objectId = Joi.string().hex().length(24);
     return Joi.object({

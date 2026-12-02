@@ -11,6 +11,8 @@ import DoorAlertRules from '../components/DoorAlertRules';
 import { PRIORITY_OPTIONS, CAR_COMPANIES, DOOR_MIN_THRESHOLD_SEC, PPE_SETTING_TYPE, ROLLER_STOCK_SETTING_MODE, STEEL_STACK_STOCK_SETTING_MODE, STOCK_MODES, isSteelStackStockMode } from '../constants';
 import { stackLimitError } from '../utils';
 import StackLimitInput from '../components/StackLimitInput';
+import CashZoneRoleSelect from '@/components/CashZoneRoleSelect';
+import { CASH_ZONE_ROLE_LABELS } from '@/helpers/cashMovement';
 import LightingFields from '../components/LightingFields';
 import { lightingZoneSettings, lightingZoneErrors } from '../../../../../helpers/lightingDetection';
 import HygieneZoneFields from '../components/HygieneZoneFields';
@@ -50,6 +52,7 @@ export default function SaveDetectionAreaModal({
   isLineCrossing = false,
   isCheckInOut = false,
   isStockCounting = false,
+  isCashMovement = false,
   isSackLoading = false,
   isFireSmoke = false,
   isDoor = false,
@@ -154,6 +157,7 @@ export default function SaveDetectionAreaModal({
       const hasSchedule =
         Boolean(formatTime(z.schedule?.from)) && Boolean(formatTime(z.schedule?.to));
       if (!String(z.name || '').trim()) nextErrors[`zone-${i}-name`] = true;
+      if (isCashMovement && !Object.hasOwn(CASH_ZONE_ROLE_LABELS, z.zone_role)) nextErrors[`zone-${i}-role`] = 'Select a zone role.';
       if (isSteelStack) {
         const error = stackLimitError(z.stackLimit);
         if (error) nextErrors[`zone-${i}-stackLimit`] = error;
@@ -484,6 +488,7 @@ export default function SaveDetectionAreaModal({
                 </div>
               )}
               {isSteelStack && <StackLimitInput value={z.stackLimit} onChange={value => updateZoneField(i, 'stackLimit', value)} error={errors[`zone-${i}-stackLimit`]} disabled={saving} />}
+              {isCashMovement && <CashZoneRoleSelect value={z.zone_role} onChange={value => updateZoneField(i, 'zone_role', value)} error={errors[`zone-${i}-role`]} disabled={saving} />}
               {isStockCounting && !isSteelStack && (
                 <div>
                   <label style={{ display: 'block', fontSize: 10.5, fontWeight: 600, color: 'var(--tx3)', marginBottom: 5 }}>Mode</label>

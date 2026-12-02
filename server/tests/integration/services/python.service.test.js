@@ -164,6 +164,23 @@ describe("PythonService.toggleCamerasBulk", () => {
   });
 });
 
+describe("Cash Movement detector payload", () => {
+  it.each(['startNewDetection', 'updateNewDetection'])('%s sends one detector containing the zone roles', async (method) => {
+    axios.post.mockResolvedValueOnce({ data: { ok: true } });
+    const zones = [[[10, 10], [20, 10], [20, 20]], [[30, 30], [40, 30], [40, 40]]];
+    const zone_configs = [{ name: 'Counter top', zone_role: 'counter' }, { name: 'Cash drawer', zone_role: 'cash_drawer' }];
+    await PythonService[method]({
+      camera_id: 'cam-1', nvr_id: 'nvr-1', admin_id: 'admin-1', stream_url: 'https://stream.test/playlist.m3u8',
+      detection_modes: ['cashMovementSettings'], zones,
+      zone_configs: zone_configs.map(zone => ({ ...zone, telegramChatIds: ['123'] })),
+    });
+    expect(axios.post.mock.calls[0][1].detectors).toEqual([{
+      name: 'cashMovementSettings', zones, zone_configs, report_uncertain: false,
+      counting_min_sec: 3, severity: 'moderate', trigger_notification: true,
+    }]);
+  });
+});
+
 describe("PythonService.startNewDetection", () => {
   // Every detection_modes -> detector translation. Each entry asserts that
   // the resulting `detectors[]` includes exactly the expected name and

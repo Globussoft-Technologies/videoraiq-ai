@@ -12,6 +12,7 @@ import sideBarConfigData from './dashboardSidebar.model.js'
 import dashboardSidebarModel from "./dashboardSidebar.model.js";
 import NVR from "../NVR/nvr.model.js"
 import { stockIncidentModeFilter } from "../../../utils/stockNormalization.js";
+import { cashZoneRoleFilter } from "../../../constants/cashMovement.js";
 
 function escapeRegex(value = "") {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -38,6 +39,9 @@ class DashboardService {
           if (!stockModeFilter) {
             return res.status(400).json(Response.userFailResp("Invalid stock incident mode."));
           }
+          const { zoneRole } = req.body;
+          const cashRoleFilter = cashZoneRoleFilter(zoneRole);
+          if (!cashRoleFilter) return res.status(400).json(Response.userFailResp('Invalid Cash Movement zone role.'));
           let authorizedChannel = req?.verified?.authorizedChannel?.channels || [];
           let authorizedNVRs = req?.verified?.authorizedChannel?.nvrIds || [];
           let memberId = req?.verified?.userData?.memberId;
@@ -72,8 +76,9 @@ class DashboardService {
           } else {
             userMatch.incidentType = { $nin: ["countPersons", "lineCrossing"] };
           }
-          if (incidentMode) {
-            userMatch.$and = [stockModeFilter];
+          const detectorFilters = [incidentMode && stockModeFilter, zoneRole && cashRoleFilter].filter(Boolean);
+          if (detectorFilters.length) {
+            userMatch.$and = [{ $or: detectorFilters }];
           }
           
           // Exclude incidents where triggerNotification is true and exists
