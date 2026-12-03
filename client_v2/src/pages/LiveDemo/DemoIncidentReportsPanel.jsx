@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Clock3, Download, FileText, Film, LayoutGrid, List, Loader } from 'lucide-react';
+import { Check, Clock3, FileText, Film, LayoutGrid, List, Loader } from 'lucide-react';
 import { toast } from 'sonner';
 import { mediaUrl } from '@/lib/format';
 import { formatUtcInConfiguredTimezone } from '@/utils/timezone';
 import { getDemoIncidents } from './api/post';
-import { getVideoRecords } from './api/get';
 import { downloadIncidentReports } from './liveDemoIncidentExport';
 import PresetDateRangePicker from '@/components/PresetDateRangePicker';
+import ReportDownloadIcon, { useReportDownloadStatus } from './ReportDownloadIcon';
 
 function videoUrl(path) {
   if (!path) return '';
@@ -28,14 +28,11 @@ function detectionLabel(record, options) {
     || String(settingType || 'Detection').replace(/Settings$/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
 }
 
-export default function DemoIncidentReportsPanel({ history, filters, sourceLoading, detections }) {
-  const [allHistory, setAllHistory] = useState([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState(false);
+export default function DemoIncidentReportsPanel({ history, sourceLoading, sourceError, detections }) {
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const { exporting, start: startExport, finish: finishExport, status: exportStatus } = useReportDownloadStatus();
   const [pdfSelection, setPdfSelection] = useState(null);
   const [range, setRange] = useState({ start: null, end: null });
   const pdfDialogRef = useRef(null);
@@ -46,44 +43,7 @@ export default function DemoIncidentReportsPanel({ history, filters, sourceLoadi
     if (!pdfSelection && dialog.open) dialog.close();
   }, [pdfSelection]);
 
-  useEffect(() => {
-    let cancelled = false;
-    if (sourceLoading) {
-      setAllHistory([]);
-      setHistoryLoading(true);
-      return undefined;
-    }
-    const firstPage = Array.isArray(history) ? history : [];
-    setAllHistory(firstPage);
-    setHistoryError(false);
-    if (firstPage.length < 100) {
-      setHistoryLoading(false);
-      return undefined;
-    }
-    setHistoryLoading(true);
-    const loadRemaining = async () => {
-      try {
-        const records = [...firstPage];
-        let total = Infinity;
-        while (records.length < total) {
-          const page = await getVideoRecords({ skip: records.length, limit: 100, ...filters });
-          records.push(...page.records);
-          total = Number(page.total) || records.length;
-          if (!page.records.length) break;
-        }
-        if (!cancelled) setAllHistory(records);
-      } catch (loadError) {
-        console.error('Failed to load remaining Live Demo reports', loadError);
-        if (!cancelled) setHistoryError(true);
-      } finally {
-        if (!cancelled) setHistoryLoading(false);
-      }
-    };
-    loadRemaining();
-    return () => { cancelled = true; };
-  }, [history, filters, sourceLoading]);
-
-  const runs = useMemo(() => allHistory
+  const runs = useMemo(() => (Array.isArray(history) ? history : [])
     .filter((record) => record?.detections?.faceAuthenticationSettings !== true)
     .flatMap((record) => (record?.videos || [])
       .filter((video) => video?.dsVideoUrl)
@@ -95,11 +55,11 @@ export default function DemoIncidentReportsPanel({ history, filters, sourceLoadi
         originalUrl: videoUrl(video.videoUrl),
         processedUrl: videoUrl(video.dsVideoUrl),
       })))
-    .sort((a, b) => new Date(b.generatedAt || 0) - new Date(a.generatedAt || 0)), [allHistory, detections]);
+    .sort((a, b) => new Date(b.generatedAt || 0) - new Date(a.generatedAt || 0)), [history, detections]);
 
   useEffect(() => {
     let cancelled = false;
-    if (historyLoading) {
+    if (sourceLoading) {
       setIncidents([]);
       return undefined;
     }
@@ -137,7 +97,7 @@ export default function DemoIncidentReportsPanel({ history, filters, sourceLoadi
     };
     load();
     return () => { cancelled = true; };
-  }, [runs, historyLoading]);
+  }, [runs, sourceLoading]);
 
   const reports = useMemo(() => {
     const byVideoId = new Map();
@@ -162,17 +122,17 @@ export default function DemoIncidentReportsPanel({ history, filters, sourceLoadi
   }) : reports;
 
   const download = async (format, selection, pdfView = 'list') => {
-    setExporting(true);
+    startExport(format, selection);
     try {
       await downloadIncidentReports(format, selection, { pdfView });
+      finishExport(format, selection, true);
     } catch (exportError) {
       console.error('Failed to export Live Demo report', exportError);
       toast.error(`Could not create the ${format === 'excel' ? 'Excel' : 'PDF'} report`);
-    } finally {
-      setExporting(false);
+      finishExport(format, selection, false);
     }
   };
-  const disabled = historyLoading || loading || historyError || error || exporting;
+  const disabled = sourceLoading || loading || sourceError || error || exporting;
 
   const downloadPdf = (view) => {
     setPdfSelection(null);
@@ -190,10 +150,10 @@ export default function DemoIncidentReportsPanel({ history, filters, sourceLoadi
             </span>
           )}
           <span className="truncate text-[11px] text-[var(--tx3)]">Every processed demo is kept here for this selection.</span>
-          {(historyLoading || loading) && <Loader className="h-3.5 w-3.5 animate-spin text-[var(--blue)]" />}
+          {(sourceLoading || loading) && <Loader className="h-3.5 w-3.5 animate-spin text-[var(--blue)]" />}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <div className="w-[240px] max-w-full [&>div]:!w-full">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0">
+          <div className="w-full sm:w-[240px] sm:max-w-full [&>div]:!w-full">
             <PresetDateRangePicker
               startDate={range.start}
               endDate={range.end}
@@ -202,22 +162,22 @@ export default function DemoIncidentReportsPanel({ history, filters, sourceLoadi
             />
           </div>
           <button type="button" disabled={disabled || !visibleReports.length} onClick={() => download('excel', visibleReports)}
-            className="inline-flex h-[34px] cursor-pointer items-center gap-[7px] rounded-[9px] bg-gradient-to-br from-[#14b8a6] to-[#22c55e] px-[15px] text-xs font-semibold text-white shadow-[0_6px_16px_rgba(34,197,94,0.28)] transition-shadow hover:shadow-[0_8px_22px_rgba(34,197,94,0.45)] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none">
-            <Download className="h-3.5 w-3.5" /> All · Excel
+            className={`group inline-flex h-[36px] min-w-0 flex-1 cursor-pointer items-center justify-center gap-[7px] rounded-lg border border-emerald-700 bg-gradient-to-r from-emerald-600 to-green-600 px-2 text-xs font-bold text-white shadow-[0_4px_12px_rgba(16,185,129,0.3)] transition-all enabled:hover:-translate-y-0.5 enabled:hover:from-emerald-700 enabled:hover:to-green-700 enabled:hover:shadow-[0_6px_16px_rgba(16,185,129,0.45)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 disabled:cursor-not-allowed disabled:shadow-none sm:flex-none sm:px-4 ${exportStatus('excel', 'all') === 'downloading' ? 'disabled:opacity-100' : 'disabled:opacity-50'}`}>
+            <ReportDownloadIcon downloading={exportStatus('excel', 'all') === 'downloading'} complete={exportStatus('excel', 'all') === 'complete'} /> {exportStatus('excel', 'all') === 'downloading' ? 'Downloading…' : exportStatus('excel', 'all') === 'complete' ? 'Done' : 'All · Excel'}
           </button>
           <button type="button" disabled={disabled || !visibleReports.length} onClick={() => setPdfSelection(visibleReports)}
-            className="inline-flex h-[34px] cursor-pointer items-center gap-[7px] rounded-[9px] bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] px-[15px] text-xs font-semibold text-white shadow-[0_6px_16px_rgba(99,102,241,0.3)] transition-shadow hover:shadow-[0_8px_22px_rgba(124,92,255,0.45)] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none">
-            <Download className="h-3.5 w-3.5" /> All · PDF
+            className={`group inline-flex h-[36px] min-w-0 flex-1 cursor-pointer items-center justify-center gap-[7px] rounded-lg border border-indigo-700 bg-gradient-to-r from-indigo-600 to-purple-700 px-2 text-xs font-bold text-white shadow-[0_4px_12px_rgba(79,70,229,0.35)] transition-all enabled:hover:-translate-y-0.5 enabled:hover:from-indigo-700 enabled:hover:to-purple-800 enabled:hover:shadow-[0_6px_16px_rgba(79,70,229,0.5)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--blue)] disabled:cursor-not-allowed disabled:shadow-none sm:flex-none sm:px-4 ${exportStatus('pdf', 'all') === 'downloading' ? 'disabled:opacity-100' : 'disabled:opacity-50'}`}>
+            <ReportDownloadIcon downloading={exportStatus('pdf', 'all') === 'downloading'} complete={exportStatus('pdf', 'all') === 'complete'} /> {exportStatus('pdf', 'all') === 'downloading' ? 'Downloading…' : exportStatus('pdf', 'all') === 'complete' ? 'Done' : 'All · PDF'}
           </button>
         </div>
       </div>
-      {historyError || error ? (
+      {sourceError || error ? (
         <div className="rounded-lg border border-dashed border-[var(--bd2)] bg-[var(--bg2)] p-6 text-center text-xs text-[var(--tx3)]">
           Reports could not be loaded. Please refresh to try again.
         </div>
       ) : visibleReports.length === 0 ? (
         <div className="rounded-lg border border-dashed border-[var(--bd2)] bg-[var(--bg2)] p-6 text-center text-xs text-[var(--tx3)]">
-          {historyLoading || loading ? 'Loading reports…' : hasRange ? 'No processed demos in this date range.' : 'No processed demos in this selection yet.'}
+          {sourceLoading || loading ? 'Loading reports…' : hasRange ? 'No processed demos in this date range.' : 'No processed demos in this selection yet.'}
         </div>
       ) : (
         <div className="max-h-[360px] space-y-2 overflow-y-auto pr-1">
@@ -244,12 +204,12 @@ export default function DemoIncidentReportsPanel({ history, filters, sourceLoadi
               </span>
               <div className="flex shrink-0 items-center gap-2">
                 <button type="button" disabled={disabled} onClick={() => download('excel', report)}
-                  className="inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[rgba(34,197,94,0.45)] px-3 text-[11.5px] font-semibold text-[var(--ok)] transition-colors hover:bg-[rgba(34,197,94,0.1)] disabled:cursor-not-allowed disabled:opacity-40">
-                  <Download className="h-3 w-3" /> Excel
+                  className={`group inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[rgba(34,197,94,0.45)] px-3 text-[11.5px] font-semibold text-[var(--ok)] transition-all enabled:hover:-translate-y-0.5 enabled:hover:bg-[rgba(34,197,94,0.1)] disabled:cursor-not-allowed ${exporting?.format === 'excel' && exporting.id === report.id ? 'disabled:opacity-100' : 'disabled:opacity-40'}`}>
+                  <ReportDownloadIcon className="h-3.5 w-3.5" downloading={exportStatus('excel', report.id) === 'downloading'} complete={exportStatus('excel', report.id) === 'complete'} /> {exportStatus('excel', report.id) === 'downloading' ? 'Downloading…' : exportStatus('excel', report.id) === 'complete' ? 'Done' : 'Excel'}
                 </button>
                 <button type="button" disabled={disabled} onClick={() => setPdfSelection(report)}
-                  className="inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[rgba(59,130,246,0.4)] px-3 text-[11.5px] font-semibold text-[var(--blue)] transition-colors hover:bg-[rgba(59,130,246,0.1)] disabled:cursor-not-allowed disabled:opacity-40">
-                  <Download className="h-3 w-3" /> PDF
+                  className={`group inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[rgba(59,130,246,0.4)] px-3 text-[11.5px] font-semibold text-[var(--blue)] transition-all enabled:hover:-translate-y-0.5 enabled:hover:bg-[rgba(59,130,246,0.1)] disabled:cursor-not-allowed ${exporting?.format === 'pdf' && exporting.id === report.id ? 'disabled:opacity-100' : 'disabled:opacity-40'}`}>
+                  <ReportDownloadIcon className="h-3.5 w-3.5" downloading={exportStatus('pdf', report.id) === 'downloading'} complete={exportStatus('pdf', report.id) === 'complete'} /> {exportStatus('pdf', report.id) === 'downloading' ? 'Downloading…' : exportStatus('pdf', report.id) === 'complete' ? 'Done' : 'PDF'}
                 </button>
               </div>
             </div>

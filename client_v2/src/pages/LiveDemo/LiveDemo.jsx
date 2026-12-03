@@ -7,7 +7,6 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Download,
   FileText,
   ExternalLink,
   FileVideo,
@@ -53,6 +52,7 @@ import SessionAnalyticsPanel from './SessionAnalyticsPanel';
 import DemoIncidentReportsPanel from './DemoIncidentReportsPanel';
 import VideoProcessingLoader from './VideoProcessingLoader';
 import PresetDateRangePicker from '@/components/PresetDateRangePicker';
+import ReportDownloadIcon, { useReportDownloadStatus } from './ReportDownloadIcon';
 
 const LIVE_DEMO_TOASTER_ID = 'live-demo';
 const toast = {
@@ -377,7 +377,7 @@ function DemoDrawingToolbar({
         <Trash2 className="h-3.5 w-3.5" />
         Clear
       </button>
-      <button type="button" onClick={onSave} disabled={disabled || pointCount < 3} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] px-3 text-[11px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
+      <button type="button" onClick={onSave} disabled={disabled || pointCount < 3} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-indigo-700 bg-gradient-to-r from-indigo-600 to-purple-700 px-3 text-[11px] font-bold text-white shadow-[0_4px_12px_rgba(79,70,229,0.35)] transition-all enabled:hover:-translate-y-0.5 enabled:hover:from-indigo-700 enabled:hover:to-purple-800 enabled:hover:shadow-[0_6px_16px_rgba(79,70,229,0.5)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--blue)] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none">
         <Save className="h-3.5 w-3.5" />
         {isLineCrossing ? 'Save Line' : 'Save Area'}
       </button>
@@ -2145,7 +2145,7 @@ function useDemoReports({ history, minConfidence, currentClipName, range }) {
 function DemoReportsPanel({ clipName, minConfidence, history }) {
   const [range, setRange] = useState({ start: null, end: null });
   const [pdfSelection, setPdfSelection] = useState(null);
-  const [exporting, setExporting] = useState(false);
+  const { exporting, start: startExport, finish: finishExport, status: exportStatus } = useReportDownloadStatus();
   const pdfDialogRef = useRef(null);
   useEffect(() => {
     const dialog = pdfDialogRef.current;
@@ -2180,14 +2180,14 @@ function DemoReportsPanel({ clipName, minConfidence, history }) {
         timeOfIncident: row._at ? new Date(row._at).toISOString() : null,
       })),
     }));
-    setExporting(true);
+    startExport(format, selection);
     try {
       await downloadIncidentReports(format, Array.isArray(selection) ? selected : selected[0], { pdfView });
       setPdfSelection(null);
+      finishExport(format, selection, true);
     } catch (error) {
       toast.error(error?.message || 'Could not download the report.');
-    } finally {
-      setExporting(false);
+      finishExport(format, selection, false);
     }
   };
 
@@ -2206,8 +2206,8 @@ function DemoReportsPanel({ clipName, minConfidence, history }) {
           </span>
           {loading && <Loader className="h-3.5 w-3.5 animate-spin text-[var(--blue)]" />}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <div className="w-[240px] max-w-full [&>div]:!w-full">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0">
+          <div className="w-full sm:w-[240px] sm:max-w-full [&>div]:!w-full">
             <PresetDateRangePicker
               startDate={range.start}
               endDate={range.end}
@@ -2220,20 +2220,20 @@ function DemoReportsPanel({ clipName, minConfidence, history }) {
             disabled={!hasData || loading || exporting}
             onClick={() => exportReports('excel', reports)}
             title="Export every demo report into one Excel file"
-            className="inline-flex h-[34px] cursor-pointer items-center gap-[7px] rounded-[9px] bg-gradient-to-br from-[#14b8a6] to-[#22c55e] px-[15px] text-xs font-semibold text-white shadow-[0_6px_16px_rgba(34,197,94,0.28)] transition-shadow hover:shadow-[0_8px_22px_rgba(34,197,94,0.45)] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+            className={`group inline-flex h-[36px] min-w-0 flex-1 cursor-pointer items-center justify-center gap-[7px] rounded-lg border border-emerald-700 bg-gradient-to-r from-emerald-600 to-green-600 px-2 text-xs font-bold text-white shadow-[0_4px_12px_rgba(16,185,129,0.3)] transition-all enabled:hover:-translate-y-0.5 enabled:hover:from-emerald-700 enabled:hover:to-green-700 enabled:hover:shadow-[0_6px_16px_rgba(16,185,129,0.45)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 disabled:cursor-not-allowed disabled:shadow-none sm:flex-none sm:px-4 ${exportStatus('excel', 'all') === 'downloading' ? 'disabled:opacity-100' : 'disabled:opacity-50'}`}
           >
-            <Download className="h-3.5 w-3.5" />
-            All · Excel
+            <ReportDownloadIcon downloading={exportStatus('excel', 'all') === 'downloading'} complete={exportStatus('excel', 'all') === 'complete'} />
+            {exportStatus('excel', 'all') === 'downloading' ? 'Downloading…' : exportStatus('excel', 'all') === 'complete' ? 'Done' : 'All · Excel'}
           </button>
           <button
             type="button"
             disabled={!hasData || loading || exporting}
             onClick={() => setPdfSelection(reports)}
             title="Export every demo report into one PDF file"
-            className="inline-flex h-[34px] cursor-pointer items-center gap-[7px] rounded-[9px] bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] px-[15px] text-xs font-semibold text-white shadow-[0_6px_16px_rgba(99,102,241,0.3)] transition-shadow hover:shadow-[0_8px_22px_rgba(124,92,255,0.45)] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+            className={`group inline-flex h-[36px] min-w-0 flex-1 cursor-pointer items-center justify-center gap-[7px] rounded-lg border border-indigo-700 bg-gradient-to-r from-indigo-600 to-purple-700 px-2 text-xs font-bold text-white shadow-[0_4px_12px_rgba(79,70,229,0.35)] transition-all enabled:hover:-translate-y-0.5 enabled:hover:from-indigo-700 enabled:hover:to-purple-800 enabled:hover:shadow-[0_6px_16px_rgba(79,70,229,0.5)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--blue)] disabled:cursor-not-allowed disabled:shadow-none sm:flex-none sm:px-4 ${exportStatus('pdf', 'all') === 'downloading' ? 'disabled:opacity-100' : 'disabled:opacity-50'}`}
           >
-            <Download className="h-3.5 w-3.5" />
-            All · PDF
+            <ReportDownloadIcon downloading={exportStatus('pdf', 'all') === 'downloading'} complete={exportStatus('pdf', 'all') === 'complete'} />
+            {exportStatus('pdf', 'all') === 'downloading' ? 'Downloading…' : exportStatus('pdf', 'all') === 'complete' ? 'Done' : 'All · PDF'}
           </button>
         </div>
       </div>
@@ -2278,20 +2278,20 @@ function DemoReportsPanel({ clipName, minConfidence, history }) {
                   disabled={loading || exporting}
                   onClick={() => exportReports('excel', report)}
                   title="Export this report as Excel"
-                  className="inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[rgba(34,197,94,0.45)] px-3 text-[11.5px] font-semibold text-[var(--ok)] transition-colors hover:bg-[rgba(34,197,94,0.1)] disabled:cursor-not-allowed disabled:opacity-40"
+                  className={`group inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[rgba(34,197,94,0.45)] px-3 text-[11.5px] font-semibold text-[var(--ok)] transition-all enabled:hover:-translate-y-0.5 enabled:hover:bg-[rgba(34,197,94,0.1)] disabled:cursor-not-allowed ${exporting?.format === 'excel' && exporting.id === report.id ? 'disabled:opacity-100' : 'disabled:opacity-40'}`}
                 >
-                  <Download className="h-3 w-3" />
-                  Excel
+                  <ReportDownloadIcon className="h-3.5 w-3.5" downloading={exportStatus('excel', report.id) === 'downloading'} complete={exportStatus('excel', report.id) === 'complete'} />
+                  {exportStatus('excel', report.id) === 'downloading' ? 'Downloading…' : exportStatus('excel', report.id) === 'complete' ? 'Done' : 'Excel'}
                 </button>
                 <button
                   type="button"
                   disabled={loading || exporting}
                   onClick={() => setPdfSelection(report)}
                   title="Export this report as PDF"
-                  className="inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[rgba(59,130,246,0.4)] px-3 text-[11.5px] font-semibold text-[var(--blue)] transition-colors hover:bg-[rgba(59,130,246,0.1)] disabled:cursor-not-allowed disabled:opacity-40"
+                  className={`group inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[rgba(59,130,246,0.4)] px-3 text-[11.5px] font-semibold text-[var(--blue)] transition-all enabled:hover:-translate-y-0.5 enabled:hover:bg-[rgba(59,130,246,0.1)] disabled:cursor-not-allowed ${exporting?.format === 'pdf' && exporting.id === report.id ? 'disabled:opacity-100' : 'disabled:opacity-40'}`}
                 >
-                  <Download className="h-3 w-3" />
-                  PDF
+                  <ReportDownloadIcon className="h-3.5 w-3.5" downloading={exportStatus('pdf', report.id) === 'downloading'} complete={exportStatus('pdf', report.id) === 'complete'} />
+                  {exportStatus('pdf', report.id) === 'downloading' ? 'Downloading…' : exportStatus('pdf', report.id) === 'complete' ? 'Done' : 'PDF'}
                 </button>
               </div>
             </div>
@@ -2324,7 +2324,7 @@ function DemoReportsPanel({ clipName, minConfidence, history }) {
               { view: 'grid', Icon: LayoutGrid, label: 'Grid view', description: 'Images shown directly' },
               { view: 'list', Icon: List, label: 'List view', description: 'Clickable image links' },
             ].map(({ view, Icon, label, description }) => (
-              <button key={view} type="button" disabled={exporting} onClick={() => exportReports('pdf', pdfSelection, view)}
+              <button key={view} type="button" disabled={exporting} onClick={() => { const selection = pdfSelection; setPdfSelection(null); exportReports('pdf', selection, view); }}
                 className="group cursor-pointer rounded-xl border border-[var(--bd2)] bg-[var(--bg2)] p-3 text-left transition-colors enabled:hover:border-[var(--blue)] enabled:hover:bg-[var(--blue)]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--blue)] disabled:opacity-50">
                 <Icon aria-hidden="true" className="mb-2 h-5 w-5 text-[var(--blue)]" />
                 <span className="block text-sm font-semibold">{label}</span>
@@ -2564,6 +2564,41 @@ function DemoHistoryPanel({ history, loading, activeRecordId, filters, onFilters
   );
 }
 
+function useAllDemoHistory(adminId, refreshKey) {
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    if (!adminId) return undefined;
+    let cancelled = false;
+    setLoading(true);
+    setError(false);
+    const load = async () => {
+      try {
+        const records = [];
+        let total = Infinity;
+        while (records.length < total) {
+          const page = await getVideoRecords({ skip: records.length, limit: 100 });
+          records.push(...page.records);
+          total = Number(page.total) || records.length;
+          if (!page.records.length) break;
+        }
+        if (!cancelled) setHistory(records);
+      } catch (loadError) {
+        console.error('Failed to load Live Demo report history', loadError);
+        if (!cancelled) setError(true);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    load();
+    return () => { cancelled = true; };
+  }, [adminId, refreshKey]);
+
+  return { history, loading, error };
+}
+
 export default function LiveDemo({ active = true }) {
   const [selectedDetection, setSelectedDetection] = useState('Face Recognition');
   const [detectionSelected, setDetectionSelected] = useState(false);
@@ -2647,6 +2682,8 @@ export default function LiveDemo({ active = true }) {
   const [focusedFaceEvent, setFocusedFaceEvent] = useState(null);
   const [demoHistory, setDemoHistory] = useState([]);
   const [demoHistoryLoading, setDemoHistoryLoading] = useState(false);
+  const [reportHistoryRefresh, setReportHistoryRefresh] = useState(0);
+  const { history: reportHistory, loading: reportHistoryLoading, error: reportHistoryError } = useAllDemoHistory(user?.adminId, reportHistoryRefresh);
   // Recent Demos server-side filters — detectionType (settingType key) and a
   // YYYY-MM-DD date window. A new object identity re-runs loadDemoHistory.
   const [demoHistoryFilters, setDemoHistoryFilters] = useState({ detectionType: '', startDate: '', endDate: '' });
@@ -3026,6 +3063,7 @@ export default function LiveDemo({ active = true }) {
       });
       toast.success('Demo clip processed', COMPACT_TOAST);
       loadDemoHistory();
+      setReportHistoryRefresh((current) => current + 1);
 
       // Now that processing is actually finished, pull the real numbers —
       // attendance log only applies to Face Recognition's detector.
@@ -3133,6 +3171,7 @@ export default function LiveDemo({ active = true }) {
             setRecordVideos(videos);
             setClipProgress(100);
             setClipStatus('ready');
+            setReportHistoryRefresh((current) => current + 1);
             updateLiveDemoSession({ videoRecord: { ...videoRecord, videos }, videos, status: 'ready' });
             toast.success('Demo clip processed', COMPACT_TOAST);
             loadDemoRecord(recordId, { fallbackRecord: videoRecord, fallbackVideos: videos }).catch((error) => {
@@ -4594,11 +4633,11 @@ export default function LiveDemo({ active = true }) {
           <DemoReportsPanel
             clipName={clipFile?.name}
             minConfidence={confidence}
-            history={demoHistory}
+            history={reportHistory}
           />
         )}
         {selectedDetection !== 'Face Recognition' && (
-          <DemoIncidentReportsPanel history={demoHistory} filters={demoHistoryFilters} sourceLoading={demoHistoryLoading} detections={availableDetections} />
+          <DemoIncidentReportsPanel history={reportHistory} sourceLoading={reportHistoryLoading} sourceError={reportHistoryError} detections={availableDetections} />
         )}
       </div>
 

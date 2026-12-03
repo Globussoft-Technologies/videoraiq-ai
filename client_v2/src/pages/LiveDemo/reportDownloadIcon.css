@@ -1,0 +1,29 @@
+@keyframes live-demo-tray-drop {
+  0%, 100% { transform: translateY(-2px); opacity: 0.75; }
+  55% { transform: translateY(3px); opacity: 1; }
+  75% { transform: translateY(4px); opacity: 0; }
+}
+
+@keyframes live-demo-download-done {
+  from { transform: scale(0.7); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+.live-demo-download-idle:hover .live-demo-download-arrow,
+button:hover .live-demo-download-idle .live-demo-download-arrow {
+  animation: live-demo-tray-drop 0.7s ease-in-out 1;
+}
+
+.live-demo-download-active .live-demo-download-arrow {
+  animation: live-demo-tray-drop 1.2s ease-in-out infinite;
+}
+
+.live-demo-download-check {
+  animation: live-demo-download-done 0.25s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-demo-download-idle .live-demo-download-arrow,
+  .live-demo-download-active .live-demo-download-arrow,
+  .live-demo-download-check { animation: none !important; }
+}
