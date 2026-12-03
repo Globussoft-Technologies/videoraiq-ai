@@ -227,7 +227,7 @@ const ReportsAutomation = ({ rows = [] }) => {
             <button
               type="button"
               onClick={() => setModal({})}
-              style={{ background: 'linear-gradient(135deg,var(--blue),var(--violet))' }}
+              style={{ background: 'var(--vq-brand-gradient, linear-gradient(135deg,var(--blue),var(--violet)))' }}
               className="flex items-center gap-[6px] text-[12px] font-semibold text-white rounded-[8px] px-[13px] py-[7px] cursor-pointer"
             >
               <Plus size={14} />New Report Schedule

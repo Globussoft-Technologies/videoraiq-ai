@@ -1,3 +1,4 @@
+import { loadAllWaveReportLogo, drawWaveIqReportBanner } from '@/lib/reportBranding';
 import moment from 'moment-timezone';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -142,10 +143,15 @@ const exportToPDF = async (params) => {
   }
 
   const doc = new jsPDF('landscape');
-  doc.setFont('helvetica');
-  doc.setFontSize(12);
-  doc.text('Tagged Users Report', 14, 12);
-  doc.text(`Generated on: ${moment().tz(region).format('DD/MM/YYYY HH:mm')} (${region})`, 14, 18);
+  const subtitle = `Generated on: ${moment().tz(region).format('DD/MM/YYYY HH:mm')} (${region})`;
+  const logo = await loadAllWaveReportLogo(true);
+  const waveIq = drawWaveIqReportBanner(doc, { title: 'Tagged Users Report', subtitle, logo });
+  if (!waveIq) {
+    doc.setFont('helvetica');
+    doc.setFontSize(12);
+    doc.text('Tagged Users Report', 14, 12);
+    doc.text(subtitle, 14, 18);
+  }
 
   const headers = [
     'ID',
@@ -178,7 +184,7 @@ const exportToPDF = async (params) => {
   autoTable(doc, {
     head: [headers],
     body: rows,
-    startY: 20,
+    startY: waveIq ? 30 : 20,
     styles: { fontSize: 8 },
     didDrawCell: function (data) {
       if (data.column.index === 7 && data.section === 'body') {
@@ -211,6 +217,7 @@ const exportToGridPDF = async (params) => {
   const progress = toast.loading(`Preparing grid PDF: 0/${logs.length}`);
   try {
     const doc = new jsPDF('portrait');
+    const logo = await loadAllWaveReportLogo(true);
     const totalPages = Math.ceil(logs.length / TAGGED_PDF_PAGE_SIZE);
     const generatedAt = `${moment().tz(params.region).format('DD/MM/YYYY HH:mm')} (${params.region})`;
     for (let start = 0; start < logs.length; start += TAGGED_PDF_PAGE_SIZE) {
@@ -232,7 +239,7 @@ const exportToGridPDF = async (params) => {
       // Process one page at a time: at most six photo downloads in parallel.
       const images = await Promise.all(records.map((record) => loadTaggedPdfImage(record.imageUrl)));
       if (start) doc.addPage();
-      drawTaggedPdfPage(doc, records, images, { pageNumber: start / TAGGED_PDF_PAGE_SIZE + 1, totalPages, generatedAt });
+      drawTaggedPdfPage(doc, records, images, { pageNumber: start / TAGGED_PDF_PAGE_SIZE + 1, totalPages, generatedAt, logo });
       toast.loading(`Preparing grid PDF: ${Math.min(start + TAGGED_PDF_PAGE_SIZE, logs.length)}/${logs.length}`, { id: progress });
     }
     doc.save('tagged_users_grid.pdf');

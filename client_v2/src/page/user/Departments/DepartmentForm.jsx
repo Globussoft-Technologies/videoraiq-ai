@@ -231,7 +231,7 @@ const DepartmentForm = ({
               <Button
                 type="submit"
                 disabled={formik.isSubmitting || !!nameWarning || (isKhanbas && mode === "create")}
-                className={`inline-flex items-center gap-1.5 bg-[var(--blue)] hover:opacity-95 active:scale-95 text-white rounded-[10px] transition-all cursor-pointer shadow-sm shadow-[var(--blue)]/20 disabled:opacity-50 disabled:cursor-not-allowed ${isKhanbas && mode === "create" ? 'khanbas-disabled-action' : ''}`}
+                className={`vq-primary-gradient inline-flex items-center gap-1.5 bg-[var(--blue)] hover:opacity-95 active:scale-95 text-white rounded-[10px] transition-all cursor-pointer shadow-sm shadow-[var(--blue)]/20 disabled:opacity-50 disabled:cursor-not-allowed ${isKhanbas && mode === "create" ? 'khanbas-disabled-action' : ''}`}
               >
                 {mode === "edit" ? "Update Department" : "Add Department"}
               </Button>

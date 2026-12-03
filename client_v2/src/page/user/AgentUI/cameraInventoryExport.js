@@ -1,3 +1,4 @@
+import { loadAllWaveReportLogo, reportCsvFilename } from '@/lib/reportBranding';
 import { drawSplitReportHeader } from './splitReportHeader.js';
 import { saveBlob } from './downloadUtils.js';
 
@@ -56,7 +57,7 @@ export async function exportCameraInventory(data, format, snapshotLabel, imageUr
     }).join(','));
     saveBlob(new Blob(['\uFEFF', [headers.map(cell).join(','), ...records].join('\r\n')], {
       type: 'text/csv;charset=utf-8',
-    }), 'camera-inventory.csv');
+    }), reportCsvFilename('camera-inventory.csv'));
     return;
   }
 
@@ -145,10 +146,11 @@ export async function exportCameraInventory(data, format, snapshotLabel, imageUr
       if (url) doc.link(cell.x, cell.y, cell.width, cell.height, { url });
     },
   });
+  const logo = await loadAllWaveReportLogo(true);
   const pageCount = doc.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {
     doc.setPage(page);
-    drawSplitReportHeader(doc, { title, subtitle: 'Camera inventory snapshot' });
+    drawSplitReportHeader(doc, { title, subtitle: 'Camera inventory snapshot', logo });
     doc.setFontSize(8);
     doc.text('Page ' + page + ' of ' + pageCount, doc.internal.pageSize.getWidth() - 10, doc.internal.pageSize.getHeight() - 7, { align: 'right' });
   }

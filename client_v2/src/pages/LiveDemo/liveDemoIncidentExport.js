@@ -3,7 +3,7 @@ import { unzipSync, zipSync } from 'fflate';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatUtcInConfiguredTimezone } from '@/utils/timezone';
-import logoUrl from '@/assets/videoraiq-logo-color.png';
+import { reportLogoOnLight as logoUrl, reportLogoOnPdfGradient, drawReportLogo, reportLogoDimensions, REPORT_BRAND_NAME, drawWaveIqPdfHeader } from '@/lib/reportBranding';
 import { embedImagesInWorksheet } from './xlsxImageEmbed';
 import { loadReportImages } from './reportImage';
 import { formatDemoSeverity } from './formatDemoSeverity.js';
@@ -69,9 +69,9 @@ function saveBytes(bytes, type, filename) {
 
 async function reportImages(reports, format, pdfView) {
   if (format === 'excel') return loadReportImages([logoUrl]);
-  if (pdfView !== 'grid') return loadReportImages([logoUrl]);
-  const images = await loadReportImages([logoUrl, ...reports.flatMap((report) => report.events.map((event) => event.imageUrl))]);
-  await Promise.all([...images.entries()].filter(([url, image]) => url !== logoUrl && image).map(async ([, image]) => {
+  if (pdfView !== 'grid') return loadReportImages([reportLogoOnPdfGradient]);
+  const images = await loadReportImages([reportLogoOnPdfGradient, ...reports.flatMap((report) => report.events.map((event) => event.imageUrl))]);
+  await Promise.all([...images.entries()].filter(([url, image]) => url !== reportLogoOnPdfGradient && image).map(async ([, image]) => {
     try {
       const source = new Image();
       source.src = image.dataUrl;
@@ -196,7 +196,7 @@ async function exportExcel(reports, filename, images) {
   XLSX.utils.book_append_sheet(workbook, sheet, 'Report');
   const zip = unzipSync(new Uint8Array(XLSX.write(workbook, { bookType: 'xlsx', type: 'array' })));
   const logo = images.get(logoUrl);
-  if (logo) embedImagesInWorksheet(zip, 1, [{ row: 0, col: 0, bytes: logo.bytes, widthPx: 144, heightPx: 40 }]);
+  if (logo) embedImagesInWorksheet(zip, 1, [{ row: 0, col: 0, bytes: logo.bytes, ...reportLogoDimensions(144, 40) }]);
   saveBytes(zipSync(zip), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', filename);
 }
 
@@ -262,7 +262,7 @@ async function exportFaceExcel(reports, filename, images) {
   XLSX.utils.book_append_sheet(workbook, sheet, 'Report');
   const zip = unzipSync(new Uint8Array(XLSX.write(workbook, { bookType: 'xlsx', type: 'array' })));
   const logo = images.get(logoUrl);
-  if (logo) embedImagesInWorksheet(zip, 1, [{ row: 0, col: 0, bytes: logo.bytes, widthPx: 144, heightPx: 40 }]);
+  if (logo) embedImagesInWorksheet(zip, 1, [{ row: 0, col: 0, bytes: logo.bytes, ...reportLogoDimensions(144, 40) }]);
   saveBytes(zipSync(zip), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', filename);
 }
 
@@ -369,21 +369,24 @@ function drawPdfHeader(doc, { logo, margin, view, generatedAt, face = false }) {
   const width = doc.internal.pageSize.getWidth();
   const split = width * 0.75;
   const right = width - margin;
-  doc.setFillColor('#609ff7');
-  doc.rect(0, 0, width, 25, 'F');
-  doc.setFillColor('#9274f5');
-  doc.rect(split, 0, width - split, 25, 'F');
+  const waveIq = drawWaveIqPdfHeader(doc, 0, 0, width, 25);
+  if (!waveIq) {
+    doc.setFillColor('#609ff7');
+    doc.rect(0, 0, width, 25, 'F');
+    doc.setFillColor('#9274f5');
+    doc.rect(split, 0, width - split, 25, 'F');
+  }
   if (logo) {
-    doc.addImage(logo.dataUrl, 'PNG', margin, 7, 39, 11);
+    drawReportLogo(doc, logo.dataUrl, 'PNG', margin, 7, 39, 11);
   } else {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(17);
-    doc.setTextColor('#273657');
-    doc.text('VideoraIQ', margin, 15);
+    doc.setTextColor(waveIq ? '#ffffff' : '#273657');
+    doc.text(REPORT_BRAND_NAME, margin, 15);
   }
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  doc.setTextColor('#ffffff');
+  doc.setTextColor(waveIq ? '#172554' : '#ffffff');
   doc.text(face ? 'Live Demo Attendance Log' : 'Live Demo Event Log', right, 10, { align: 'right' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
@@ -394,7 +397,7 @@ function drawPdfHeader(doc, { logo, margin, view, generatedAt, face = false }) {
 function exportFaceListPdf(reports, filename, images, generatedAt) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
-  const header = { logo: images.get(logoUrl), margin: 12, view: 'List View', generatedAt, face: true };
+  const header = { logo: images.get(reportLogoOnPdfGradient), margin: 12, view: 'List View', generatedAt, face: true };
   for (const [reportIndex, report] of reports.entries()) {
     if (reportIndex) doc.addPage();
     drawPdfHeader(doc, header);
@@ -464,7 +467,7 @@ function exportFaceListPdf(reports, filename, images, generatedAt) {
     doc.setPage(page);
     doc.setFontSize(8);
     doc.setTextColor(...color.muted);
-    doc.text(`VideoraIQ | Live Demo   ${page} / ${pages}`, pageWidth - 12, doc.internal.pageSize.getHeight() - 6, { align: 'right' });
+    doc.text(`${REPORT_BRAND_NAME} | Live Demo   ${page} / ${pages}`, pageWidth - 12, doc.internal.pageSize.getHeight() - 6, { align: 'right' });
   }
   doc.save(filename);
 }
@@ -482,7 +485,7 @@ function drawGridPdf(reports, filename, images, generatedAt) {
   const cardY = 48;
   const cardWidth = (pageWidth - cardX * 2 - cardGap * 3) / 4;
   const cardHeight = 69;
-  const header = { logo: images.get(logoUrl), margin: cardX, view: 'Grid View', generatedAt };
+  const header = { logo: images.get(reportLogoOnPdfGradient), margin: cardX, view: 'Grid View', generatedAt };
   let firstPage = true;
 
   for (const report of reports) {
@@ -626,7 +629,7 @@ function drawFaceGridPdf(reports, filename, images, generatedAt) {
     for (let part = 0; part < pageCount; part += 1) {
       if (!firstPage) doc.addPage();
       firstPage = false;
-      drawPdfHeader(doc, { logo: images.get(logoUrl), margin: x0, view: 'Grid View', generatedAt, face: true });
+      drawPdfHeader(doc, { logo: images.get(reportLogoOnPdfGradient), margin: x0, view: 'Grid View', generatedAt, face: true });
       doc.setDrawColor(215, 205, 234);
       doc.setFillColor(248, 245, 254);
       doc.roundedRect(x0, 28, pageWidth - x0 * 2, 16, 2, 2, 'FD');
@@ -728,7 +731,7 @@ async function exportPdf(reports, filename, images, pdfView) {
   if (reports.every((report) => report.kind === 'face')) return exportFaceListPdf(reports, filename, images, generatedAt);
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
-  const header = { logo: images.get(logoUrl), margin: 12, view: 'List View', generatedAt };
+  const header = { logo: images.get(reportLogoOnPdfGradient), margin: 12, view: 'List View', generatedAt };
   for (const [reportIndex, report] of reports.entries()) {
     if (reportIndex) doc.addPage();
     drawPdfHeader(doc, header);
@@ -824,7 +827,7 @@ async function exportPdf(reports, filename, images, pdfView) {
     doc.setPage(page);
     doc.setFontSize(8);
     doc.setTextColor(...color.muted);
-    doc.text(`VideoraIQ | Live Demo   ${page} / ${pages}`, pageWidth - 12, doc.internal.pageSize.getHeight() - 6, { align: 'right' });
+    doc.text(`${REPORT_BRAND_NAME} | Live Demo   ${page} / ${pages}`, pageWidth - 12, doc.internal.pageSize.getHeight() - 6, { align: 'right' });
   }
   doc.save(filename);
 }
@@ -840,7 +843,7 @@ export async function downloadIncidentReports(format, input, { pdfView = 'list' 
   const suffix = Array.isArray(input)
     ? 'all-demos'
     : safeName(`Report-${input.reportNumber ?? 1}-${input.detectionName}`);
-  const filename = `VideoraIQ-Live-Demo-${suffix}.${format === 'excel' ? 'xlsx' : 'pdf'}`;
+  const filename = `${REPORT_BRAND_NAME}-Live-Demo-${suffix}.${format === 'excel' ? 'xlsx' : 'pdf'}`;
   const images = await reportImages(reports, format, pdfView);
   if (format === 'excel') await exportExcel(reports, filename, images);
   else await exportPdf(reports, filename, images, pdfView);

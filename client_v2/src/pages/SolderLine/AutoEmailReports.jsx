@@ -1,3 +1,5 @@
+import { IS_ALLWAVE } from '@/lib/branding';
+import { REPORT_BRAND_NAME, reportLogoOnDark } from '@/lib/reportBranding';
 import { useEffect, useRef, useState } from 'react';
 import { Mail, Loader2, Pencil, Eye, Send, PauseCircle, PlayCircle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -142,6 +144,7 @@ function Setup({ initial, options, station, title, reportType, onSave, onClose }
           </div>
           <p className="text-xs text-[var(--tx3)]">Preview and test mail use the latest report period as of now, or your custom date range. Test mail sends immediately to the selected recipients without saving the schedule.</p>
           {preview && <section aria-label="Report preview" className="border border-[var(--bd)] rounded-lg p-3">
+            {IS_ALLWAVE && <img src={reportLogoOnDark} alt={REPORT_BRAND_NAME} className="block h-10 w-auto rounded bg-[#123475] px-2" />}
             <div className="text-sm font-semibold">{title} preview</div>
             <p className="text-xs text-[var(--tx3)] my-2">{preview.period} · {preview.total} rows{preview.total > preview.rows.length ? ` (showing first ${preview.rows.length})` : ''}</p>
             {!preview.rows.length ? <p className="text-sm">No records for this period.</p> : reportType === 'total' ? <div className="max-h-60 overflow-auto"><TotalReport rows={preview.rows} /></div> : <div className="max-h-60 overflow-auto">

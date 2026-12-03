@@ -1,5 +1,6 @@
 import moment from 'moment-timezone';
-import logoUrl from '@/assets/videoraiq-logo-white.png';
+import { IS_ALLWAVE } from '@/lib/branding';
+import { reportLogoOnDark as logoUrl, drawReportLogo, REPORT_BRAND_NAME, drawWaveIqPdfHeader } from '@/lib/reportBranding';
 
 const imageToDataUrl = async (url) => {
   const response = await fetch(url);
@@ -25,20 +26,22 @@ export const drawReportHeader = async (doc, { title, subtitle, generatedAt = mom
   const pageWidth = doc.internal.pageSize.getWidth();
   doc.setFillColor(255, 255, 255);
   doc.rect(0, 0, pageWidth, doc.internal.pageSize.getHeight(), 'F');
-  doc.setFillColor(38, 17, 105);
-  doc.roundedRect(8, 7, pageWidth - 16, 30, 2, 2, 'F');
-  doc.setFillColor(27, 18, 92);
-  doc.triangle(8, 7, 92, 7, 8, 37, 'F');
+  if (!drawWaveIqPdfHeader(doc, 8, 7, pageWidth - 16, 30, 2)) {
+    doc.setFillColor(38, 17, 105);
+    doc.roundedRect(8, 7, pageWidth - 16, 30, 2, 2, 'F');
+    doc.setFillColor(27, 18, 92);
+    doc.triangle(8, 7, 92, 7, 8, 37, 'F');
+  }
 
   try {
     const logoDataUrl = await cachedLogoDataUrl();
     if (!logoDataUrl) throw new Error('Report logo unavailable');
-    doc.addImage(logoDataUrl, 'PNG', 17, 17, 50, 11);
+    drawReportLogo(doc, logoDataUrl, 'PNG', 17, 17, 50, 11);
   } catch {
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
-    doc.text('VideoralQ', 18, 24);
+    doc.text(IS_ALLWAVE ? REPORT_BRAND_NAME : 'VideoralQ', 18, 24);
   }
 
   doc.setDrawColor(126, 93, 205);

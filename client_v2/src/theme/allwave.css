@@ -1,7 +1,7 @@
 :root[data-vq-brand='allwave'] {
   --vq-brand-navy: #102f56;
   --vq-brand-orange: #ff741f;
-  --vq-brand-gradient: linear-gradient(100deg, var(--vq-brand-orange), #d55718 49%, #30317b);
+  --vq-brand-gradient: linear-gradient(100deg, var(--vq-brand-orange), #d55718 68%, #30317b);
   --vq-selection-surface: linear-gradient(100deg, #ffead7, #e7e7f3);
   --vq-selection-ink: #16244f;
   --vq-selection-outline: var(--vq-brand-orange);

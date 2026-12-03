@@ -1,3 +1,4 @@
+import { loadAllWaveReportLogo, REPORT_BRAND_NAME, reportCsvFilename } from '@/lib/reportBranding';
 import { useEffect, useRef, useState } from 'react';
 import { Download, LoaderCircle } from 'lucide-react';
 import { assistantExportParams, runAssistantLogExport } from '@/page/user/Assistant/assistantLogExport';
@@ -32,7 +33,7 @@ async function exportAgentLog(ui, format, options) {
       const range = ui.dateRange?.resolved || ui.dateRange || {};
       return downloadAgentReport({ ...range, ...ui }, format, options);
     }
-    const result = exportAgentCrowdPdf(ui);
+    const result = await exportAgentCrowdPdf(ui);
     options?.onProgress?.({ phase: 'complete', progress: 1 });
     return result;
   }
@@ -69,7 +70,7 @@ async function exportAgentLog(ui, format, options) {
   const summary = `${params.timezone} | ${records.length} records`;
   if (format === 'xlsx') {
     const sheet = XLSX.utils.aoa_to_sheet([
-      ['VideoraIQ', '', '', '', '', '', '', '', title, ''],
+      [REPORT_BRAND_NAME, '', '', '', '', '', '', '', title, ''],
       ['Smart Surveillance Powered by AI', '', '', '', '', '', '', '', 'Detection Report', ''],
       [period, summary],
       headers,
@@ -131,6 +132,7 @@ async function exportAgentLog(ui, format, options) {
     XLSX.utils.book_append_sheet(book, sheet, 'Sleep Detection');
     XLSX.writeFile(book, 'sleep_activity_logs.xlsx');
   } else if (format === 'pdf') {
+    const logo = await loadAllWaveReportLogo(true);
     const doc = new jsPDF('landscape');
     autoTable(doc, {
       head: [headers], body: table, startY: 46, margin: { top: 46, left: 10, right: 10 },
@@ -158,7 +160,7 @@ async function exportAgentLog(ui, format, options) {
       },
       alternateRowStyles: { fillColor: [239, 242, 252] },
       willDrawPage: () => {
-        drawSplitReportHeader(doc, { title });
+        drawSplitReportHeader(doc, { title, logo });
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9);
         doc.text(period.replace('–', '-'), 10, 35);
@@ -190,7 +192,7 @@ async function exportAgentLog(ui, format, options) {
       ...records.map(({ cells, image }) => cells.map(escape)
         .concat(quoteCsv(image ? `=HYPERLINK("${image}","View Image")` : '')).join(',')),
     ];
-    saveBlob(new Blob(['\uFEFF', lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'sleep_activity_logs.csv');
+    saveBlob(new Blob(['\uFEFF', lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), reportCsvFilename('sleep_activity_logs.csv'));
   }
   options?.onProgress?.({ phase: 'complete', progress: 1 });
 }

@@ -1,3 +1,4 @@
+import { REPORT_BRAND_NAME } from '@/lib/reportBranding';
 import { lightingCategoryLabel } from '@/helpers/lightingDetection';
 import { MACHINE_OPS_LOG_FIELDS } from '../../helpers/machineOpsDetection?v=machine-ops-logs-2';
 import { hygieneCategoryLabel } from '@/helpers/hygieneDetection';
@@ -774,7 +775,7 @@ const exportToExcel = async (config, params) => {
       ? `${moment(startDate).format('DD MMM YYYY')} - ${moment(endDate).format('DD MMM YYYY')}`
       : 'All dates';
     const rows = [
-      [`VideoraIQ • ${reportTitle}`],
+      [`${REPORT_BRAND_NAME} • ${reportTitle}`],
       ['Period', period],
       ['Timezone', timezone],
       ['Records', `${allLogs.length} incidents`],
@@ -876,7 +877,7 @@ const exportToCsv = async (config, params) => {
       ? `=HYPERLINK("${String(url).replace(/"/g, '""')}","View Image")`
       : '';
     const metadata = [
-      [`VideoraIQ • ${reportTitle}`],
+      [`${REPORT_BRAND_NAME} • ${reportTitle}`],
       ['Period', period],
       ['Timezone', timezone],
       ['Records', `${allLogs.length} incidents`],

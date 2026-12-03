@@ -1,16 +1,21 @@
+import { drawWaveIqReportBanner } from '@/lib/reportBranding';
+
 export const TAGGED_PDF_PAGE_SIZE = 6;
 
 /** Draw one portrait A4 page with two columns and three rows. */
-export function drawTaggedPdfPage(doc, records, images, { pageNumber, totalPages, generatedAt }) {
+export function drawTaggedPdfPage(doc, records, images, { pageNumber, totalPages, generatedAt, logo }) {
   const margin = 12, gap = 6, top = 30, height = 78;
   const width = (doc.internal.pageSize.getWidth() - margin * 2 - gap) / 2;
-  doc.setTextColor(20, 30, 50);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text('Tagged Users Report', margin, 14);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.text(`Generated: ${generatedAt}`, margin, 21);
+  const subtitle = `Generated: ${generatedAt}`;
+  if (!drawWaveIqReportBanner(doc, { title: 'Tagged Users Report', subtitle, logo, margin })) {
+    doc.setTextColor('#141e32');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.text('Tagged Users Report', margin, 14);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.text(subtitle, margin, 21);
+  }
 
   records.forEach((record, index) => {
     const x = margin + (index % 2) * (width + gap);

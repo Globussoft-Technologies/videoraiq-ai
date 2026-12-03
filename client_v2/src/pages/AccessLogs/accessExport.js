@@ -5,7 +5,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { toast } from 'sonner';
 import { getAllAccessLogsDetails } from './Api';
-import logoUrl from '@/assets/videoraiq-logo-white.png';
+import { reportLogoOnDark as logoUrl, drawReportLogo, loadAllWaveReportLogo, REPORT_BRAND_NAME, drawWaveIqReportBanner } from '@/lib/reportBranding';
 
 const convertToUTC = (date, time, region) => {
   if (!date || !time) return null;
@@ -151,10 +151,15 @@ const exportToPDF = async (params) => {
   }
 
   const doc = new jsPDF('landscape');
-  doc.setFont('helvetica');
-  doc.setFontSize(12);
-  doc.text('Access Logs Report', 14, 12);
-  doc.text(`Generated on: ${moment().format('DD/MM/YYYY HH:mm')}`, 14, 18);
+  const subtitle = `Generated on: ${moment().format('DD/MM/YYYY HH:mm')}`;
+  const logo = await loadAllWaveReportLogo(true);
+  const waveIq = drawWaveIqReportBanner(doc, { title: 'Access Logs Report', subtitle, logo });
+  if (!waveIq) {
+    doc.setFont('helvetica');
+    doc.setFontSize(12);
+    doc.text('Access Logs Report', 14, 12);
+    doc.text(subtitle, 14, 18);
+  }
 
   const headers = [
     'ID',
@@ -185,7 +190,7 @@ const exportToPDF = async (params) => {
   autoTable(doc, {
     head: [headers],
     body: rows,
-    startY: 20,
+    startY: waveIq ? 30 : 20,
     styles: { fontSize: 8 },
     didDrawCell: function (data) {
       if (data.column.index === 7 && data.section === 'body') {
@@ -229,35 +234,37 @@ const drawAccessGridHeader = (doc, logo, region, page, pageCount) => {
   const height = doc.internal.pageSize.getHeight();
   doc.setFillColor(246, 248, 253);
   doc.rect(0, 0, width, height, 'F');
-  doc.setFillColor(34, 25, 91);
-  doc.rect(0, 0, width, 25, 'F');
-  doc.setFillColor(91, 96, 242);
-  doc.rect(width - 8, 0, 8, 25, 'F');
-  let logoDrawn = false;
-  if (logo) {
-    try {
-      doc.addImage(logo, 'PNG', 9, 7, 42, 12);
-      logoDrawn = true;
-    } catch {
-      // Use the text mark when the bundled image is unavailable.
+  if (!drawWaveIqReportBanner(doc, { title: 'Access Logs', subtitle: 'Grid Report', logo, margin: 9 })) {
+    doc.setFillColor(34, 25, 91);
+    doc.rect(0, 0, width, 25, 'F');
+    doc.setFillColor(91, 96, 242);
+    doc.rect(width - 8, 0, 8, 25, 'F');
+    let logoDrawn = false;
+    if (logo) {
+      try {
+        drawReportLogo(doc, logo, 'PNG', 9, 7, 42, 12);
+        logoDrawn = true;
+      } catch {
+        // Use the text mark when the bundled image is unavailable.
+      }
     }
-  }
-  if (!logoDrawn) {
+    if (!logoDrawn) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(255, 255, 255);
+      doc.text(REPORT_BRAND_NAME, 10, 15);
+    }
+    doc.setDrawColor(112, 119, 214);
+    doc.line(57, 6, 57, 20);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
     doc.setTextColor(255, 255, 255);
-    doc.text('VideoraIQ', 10, 15);
+    doc.text('Access Logs', 63, 12);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(218, 225, 255);
+    doc.text('GRID REPORT', 63, 18);
   }
-  doc.setDrawColor(112, 119, 214);
-  doc.line(57, 6, 57, 20);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.setTextColor(255, 255, 255);
-  doc.text('Access Logs', 63, 12);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.setTextColor(218, 225, 255);
-  doc.text('GRID REPORT', 63, 18);
   doc.setDrawColor(225, 230, 240);
   doc.line(8, height - 10, width - 8, height - 10);
   doc.setFont('helvetica', 'normal');

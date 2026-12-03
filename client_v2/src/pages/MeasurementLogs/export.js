@@ -3,7 +3,8 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import moment from 'moment-timezone';
 import { toast } from 'sonner';
-import logoUrl from '@/assets/videoraiq-logo-white.png';
+import { reportLogoOnDark as logoUrl, drawReportLogo, REPORT_BRAND_NAME, drawWaveIqPdfHeader } from '@/lib/reportBranding';
+import { IS_ALLWAVE } from '@/lib/branding';
 import { STATUS_META } from './data';
 import { groupMeasurementRecords } from './groupRecords';
 import { formatWhen12 } from './formatWhen';
@@ -106,7 +107,7 @@ const exportCSV = (rows) => {
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = [
-    ['VideoraIQ'],
+    [REPORT_BRAND_NAME],
     [REPORT_TITLE],
     [summaryNote(rows)],
     [`Generated on ${generatedAt()}`],
@@ -124,10 +125,10 @@ const exportCSV = (rows) => {
 
 /* ─────────────── Excel ─────────────── */
 
-const exportXLSX = (rows) => {
+const exportXLSX = async (rows) => {
   const pad = new Array(HEADERS.length - 1).fill('');
   const aoa = [
-    ['VIDEORAIQ', ...pad],
+    [IS_ALLWAVE ? REPORT_BRAND_NAME : 'VIDEORAIQ', ...pad],
     [REPORT_TITLE, ...pad],
     [summaryNote(rows), ...pad],
     [`Generated on ${generatedAt()}`, ...pad],
@@ -195,18 +196,20 @@ const imageToDataUrl = (url) =>
 const drawReportHeader = async (doc, title, subtitle) => {
   const pageWidth = doc.internal.pageSize.getWidth();
 
-  doc.setFillColor(38, 17, 105);
-  doc.roundedRect(8, 7, pageWidth - 16, 30, 2, 2, 'F');
-  doc.setFillColor(27, 18, 92);
-  doc.triangle(8, 7, 92, 7, 8, 37, 'F');
+  if (!drawWaveIqPdfHeader(doc, 8, 7, pageWidth - 16, 30, 2)) {
+    doc.setFillColor(38, 17, 105);
+    doc.roundedRect(8, 7, pageWidth - 16, 30, 2, 2, 'F');
+    doc.setFillColor(27, 18, 92);
+    doc.triangle(8, 7, 92, 7, 8, 37, 'F');
+  }
 
   try {
     const logoDataUrl = await imageToDataUrl(logoUrl);
-    doc.addImage(logoDataUrl, 'PNG', 17, 17, 50, 11);
+    drawReportLogo(doc, logoDataUrl, 'PNG', 17, 17, 50, 11);
   } catch {
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(10);
-    doc.text('VideoraIQ', 18, 24);
+    doc.text(REPORT_BRAND_NAME, 18, 24);
   }
 
   doc.setDrawColor(70, 91, 178);
@@ -318,7 +321,7 @@ export const exportMeasurementRecords = async (format, rows) => {
       })),
     );
     if (format === 'csv') exportCSV(groupedRows);
-    else if (format === 'xlsx') exportXLSX(groupedRows);
+    else if (format === 'xlsx') await exportXLSX(groupedRows);
     else if (format === 'pdf') await exportPDF(groupedRows);
 
     const count = `${rows.length} record${rows.length === 1 ? '' : 's'}`;

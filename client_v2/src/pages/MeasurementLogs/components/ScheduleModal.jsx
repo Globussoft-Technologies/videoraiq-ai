@@ -85,7 +85,7 @@ const Toggle = ({ on }) => (
   <span
     role="switch"
     aria-checked={on}
-    style={on ? { background: 'linear-gradient(135deg,var(--blue),var(--violet))' } : undefined}
+    style={on ? { background: GRADIENT } : undefined}
     className={`w-[38px] h-[22px] rounded-full p-[2px] shrink-0 transition-colors ${
       on ? '' : 'bg-[var(--toggleoff,#cbd5e1)]'
     }`}
@@ -97,7 +97,7 @@ const Toggle = ({ on }) => (
   </span>
 );
 
-const GRADIENT = 'linear-gradient(135deg,var(--blue),var(--violet))';
+const GRADIENT = 'var(--vq-brand-gradient, linear-gradient(135deg,var(--blue),var(--violet)))';
 
 const ScheduleModal = ({ initial, recipients = [], onClose, onSave }) => {
   const [form, setForm] = useState(EMPTY);

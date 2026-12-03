@@ -22,18 +22,22 @@ const ImagePreviewModal = ({
   zoomControlsPosition = 'right',
   onClose,
   initialFullscreen = false,
+  fullscreenOnly = false,
+  imageAlt = 'incident preview',
   details,
 }) => {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
-  const [fullscreen, setFullscreen] = useState(initialFullscreen);
+  const [isExpanded, setFullscreen] = useState(initialFullscreen);
+  const fullscreen = fullscreenOnly || isExpanded;
   const dragRef = useRef({ startX: 0, startY: 0, panX: 0, panY: 0 });
 
   useEffect(() => {
     if (!previewImage) return undefined;
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
+        if (fullscreenOnly) return;
         if (fullscreen) {
           setFullscreen(false);
           return;
@@ -51,7 +55,7 @@ const ImagePreviewModal = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [previewImage, fullscreen, hasPrevious, hasNext, onPrevious, onNext, onClose]);
+  }, [previewImage, fullscreen, fullscreenOnly, hasPrevious, hasNext, onPrevious, onNext, onClose]);
 
   useEffect(() => {
     if (previewImage) {
@@ -81,6 +85,10 @@ const ImagePreviewModal = ({
   };
 
   const closeFullscreen = () => {
+    if (fullscreenOnly) {
+      onClose?.();
+      return;
+    }
     resetView();
     setFullscreen(false);
   };
@@ -181,7 +189,7 @@ const ImagePreviewModal = ({
       <ImageWithLoader
         key={imageKey || previewImage}
         src={previewImage}
-        alt="incident preview"
+        alt={imageAlt}
         className={
           fullscreen
             ? 'w-full h-full flex items-center justify-center bg-black'
@@ -199,7 +207,7 @@ const ImagePreviewModal = ({
         style={{
           transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
           transition: dragging ? 'none' : 'transform 120ms ease-out',
-          cursor: zoom > 1 ? (dragging ? 'grabbing' : 'grab') : 'zoom-in',
+          cursor: zoom > 1 ? (dragging ? 'grabbing' : 'grab') : fullscreenOnly ? 'pointer' : 'zoom-in',
         }}
       />
       {loading && (
@@ -281,7 +289,7 @@ const ImagePreviewModal = ({
           {image}
         </div>
       ) : null}
-      <div
+      {!fullscreenOnly && <div
         className="relative bg-[var(--bg1solid)] rounded-2xl border border-[var(--bd)] shadow-2xl p-3 w-[min(88vw,1120px)]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -299,7 +307,7 @@ const ImagePreviewModal = ({
         </button>
         {zoomControls}
         {image}
-      </div>
+      </div>}
     </div>
   );
 };

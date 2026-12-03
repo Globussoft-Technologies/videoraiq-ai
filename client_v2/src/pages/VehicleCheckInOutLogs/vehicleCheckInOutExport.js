@@ -3,7 +3,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import moment from 'moment-timezone';
 import { toast } from 'sonner';
-import logoUrl from '@/assets/videoraiq-logo-white.png';
+import { reportLogoOnDark as logoUrl, drawReportLogo, drawWaveIqPdfHeader } from '@/lib/reportBranding';
 import { fetchVehicleCheckInOutLogs } from './Api';
 import { formatUtcInConfiguredTimezone } from '@/utils/timezone';
 
@@ -132,14 +132,16 @@ const crossingCells = (c) => [
 const drawReportHeader = async (doc, title, subtitle) => {
   const pageWidth = doc.internal.pageSize.getWidth();
 
-  doc.setFillColor(38, 17, 105);
-  doc.roundedRect(8, 7, pageWidth - 16, 30, 2, 2, 'F');
-  doc.setFillColor(27, 18, 92);
-  doc.triangle(8, 7, 92, 7, 8, 37, 'F');
+  if (!drawWaveIqPdfHeader(doc, 8, 7, pageWidth - 16, 30, 2)) {
+    doc.setFillColor(38, 17, 105);
+    doc.roundedRect(8, 7, pageWidth - 16, 30, 2, 2, 'F');
+    doc.setFillColor(27, 18, 92);
+    doc.triangle(8, 7, 92, 7, 8, 37, 'F');
+  }
 
   try {
     const logoDataUrl = await imageToDataUrl(logoUrl);
-    doc.addImage(logoDataUrl, 'PNG', 17, 17, 50, 11);
+    drawReportLogo(doc, logoDataUrl, 'PNG', 17, 17, 50, 11);
   } catch {
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(10);

@@ -1,3 +1,4 @@
+import { drawReportLogo, loadAllWaveReportLogo, drawWaveIqPdfHeader } from '@/lib/reportBranding';
 import React, { useEffect, useMemo, useState } from 'react';
 import moment from 'moment-timezone';
 import { ArrowRight, Hourglass, LogOut, LogIn, FileText } from 'lucide-react';
@@ -127,7 +128,7 @@ const BreakLogsDialog = ({ open, onOpenChange, log, region, selectedDate, canEdi
     return `break_logs_${empName}_${dateForFile}`;
   };
 
-  const exportToExcel = () => {
+  const exportToExcel = async () => {
     if (!breakEntries.length) {
       toast.error('No data to export');
       return;
@@ -146,12 +147,16 @@ const BreakLogsDialog = ({ open, onOpenChange, log, region, selectedDate, canEdi
     XLSX.writeFile(workbook, `${buildFileBaseName()}.xlsx`);
   };
 
-  const exportToPDF = () => {
+  const exportToPDF = async () => {
     if (!breakEntries.length) {
       toast.error('No data to export');
       return;
     }
     const doc = new jsPDF();
+    const waveIq = drawWaveIqPdfHeader(doc, 0, 0, doc.internal.pageSize.getWidth(), 38);
+    const logo = await loadAllWaveReportLogo();
+    if (logo) drawReportLogo(doc, logo, 'PNG', doc.internal.pageSize.getWidth() - 52, 7, 38, 24);
+    if (waveIq) doc.setTextColor(255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
     doc.text('Break Logs Report', 14, 14);

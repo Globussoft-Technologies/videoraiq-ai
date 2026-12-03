@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Loader2, Mail, Smartphone } from 'lucide-react';
 import { toast } from 'sonner';
-import logo from '@/assets/videoraiq-logo-color.png';
+import { IS_ALLWAVE } from '@/lib/branding';
+import { REPORT_BRAND_NAME, reportLogoOnLight as logo } from '@/lib/reportBranding';
 import { verifyRecipientOtp, verifyUserEmail } from '@/helpers/recipients';
 
 function contactType(value) {
@@ -118,7 +119,7 @@ export default function VerifyRecipient() {
           textAlign: 'center',
         }}
       >
-        <img src={logo} alt="VideorAIQ" style={{ width: 145, height: 'auto', margin: '0 auto 26px', display: 'block' }} />
+        <img src={logo} alt={IS_ALLWAVE ? REPORT_BRAND_NAME : 'VideorAIQ'} style={{ width: 145, height: 'auto', margin: '0 auto 26px', display: 'block' }} />
 
         <span
           style={{

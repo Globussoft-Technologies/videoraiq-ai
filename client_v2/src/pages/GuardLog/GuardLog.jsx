@@ -95,8 +95,8 @@ const GuardLog = () => {
     fetchChannels();
   }, [currentPage, selectedDate, searchQuery, canView]);
 
-  const handleExport = () => {
-    const exported = downloadLogsExcel(channels, selectedDate, displayTitle);
+  const handleExport = async () => {
+    const exported = await downloadLogsExcel(channels, selectedDate, displayTitle);
     if (!exported) toast.error('No logs available');
   };
 

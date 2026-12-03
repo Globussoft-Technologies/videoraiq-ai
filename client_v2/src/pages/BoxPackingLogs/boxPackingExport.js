@@ -4,7 +4,7 @@ import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import { readPackingPdfImage, loadPackingPdfImages } from './packingPdfImages';
 import { drawPackingPdfGrid } from './packingPdfGrid';
-import logoUrl from '@/assets/videoraiq-logo-white.png';
+import { reportLogoOnDark as logoUrl, reportCsvFilename, drawWaveIqPdfHeader, REPORT_BRAND_NAME } from '@/lib/reportBranding';
 import { formatPackingDuration, formatPackingTotalTime, packingWorkerCount, packingDateValue, packingEndTimeValue, packingStartTimeValue } from './boxPackingData';
 import { packingMediaUrls } from './packingMedia';
 import { buildPackingReportRecords, REPORT_COLUMNS } from './packingReportData';
@@ -70,7 +70,7 @@ const styleRange = (sheet, range, style) => {
 
 const imageDataUrl = readPackingPdfImage;
 
-export const downloadBoxPackingXlsx = (rows = [], options = {}) => {
+export const downloadBoxPackingXlsx = async (rows = [], options = {}) => {
   const timezone = options.timezone || 'Asia/Kolkata';
   const reportTitle = options.title || 'Box Packing Alert Logs';
   const periodLabel = options.periodLabel || 'Selected period';
@@ -87,7 +87,7 @@ export const downloadBoxPackingXlsx = (rows = [], options = {}) => {
     }
     : removeReviewFields(summaryFrom(rows));
   const workbook = XLSX.utils.book_new();
-  workbook.Props = { Title: reportTitle, Subject: `Packing activity report · ${periodLabel}`, Author: 'VideoiraQ' };
+  workbook.Props = { Title: reportTitle, Subject: `Packing activity report · ${periodLabel}`, Author: REPORT_BRAND_NAME };
   const summarySheet = XLSX.utils.aoa_to_sheet([
     [reportTitle.toUpperCase()],
     ['Period', periodLabel],
@@ -137,7 +137,7 @@ export const downloadBoxPackingCsv = (rows = [], options = {}) => {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `box-packing-alert-report-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.download = reportCsvFilename(`box-packing-alert-report-${new Date().toISOString().slice(0, 10)}.csv`);
   link.click();
   URL.revokeObjectURL(url);
 };
@@ -156,8 +156,11 @@ export const downloadBoxPackingPdf = async (rows = [], stats = {}, options = {})
   const gridLayout = reportType === 'alerts' && options.layout === 'grid';
   const bannerHeight = gridLayout ? 22 : 30;
   const split = pageWidth * 0.75;
-  doc.setFillColor(105, 139, 232); doc.rect(0, 0, split, bannerHeight, 'F');
-  doc.setFillColor(151, 79, 224); doc.rect(split, 0, pageWidth - split, bannerHeight, 'F');
+  const waveIq = drawWaveIqPdfHeader(doc, 0, 0, pageWidth, bannerHeight);
+  if (!waveIq) {
+    doc.setFillColor(105, 139, 232); doc.rect(0, 0, split, bannerHeight, 'F');
+    doc.setFillColor(151, 79, 224); doc.rect(split, 0, pageWidth - split, bannerHeight, 'F');
+  }
   const snapshotImages = reportType === 'alerts' && options.layout === 'grid'
     ? loadPackingPdfImages(records.map((record) => record.Snapshot)) : Promise.resolve([]);
   const logo = await imageDataUrl(logoUrl);
@@ -166,7 +169,7 @@ export const downloadBoxPackingPdf = async (rows = [], stats = {}, options = {})
     doc.addImage(logo, props.fileType, 14, 5, props.width * scale, props.height * scale, undefined, 'FAST');
   }
   else { doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.text('VideoiraQ', 14, 18); }
-  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text(reportTitle, pageWidth - 14, gridLayout ? 10 : 14, { align: 'right' });
+  doc.setTextColor(waveIq ? '#172554' : '#ffffff'); doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text(reportTitle, pageWidth - 14, gridLayout ? 10 : 14, { align: 'right' });
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.text(periodLabel, pageWidth - 14, gridLayout ? 17 : 27, { align: 'right' });
   doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text(reportType === 'alerts' ? (options.layout === 'grid' ? 'Packing snapshots and details' : 'Packing activity log') : 'Packing activity and worker comparison', 14, gridLayout ? 30 : 39);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED); doc.text(`Generated ${formatDate(new Date(), timezone)} · ${timezone}`, 14, gridLayout ? 35 : 46);

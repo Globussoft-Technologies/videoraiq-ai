@@ -1,11 +1,12 @@
-import React, { useState, useEffect, useCallback, memo, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, memo, useMemo, useRef } from 'react';
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { ChevronLeft, ChevronRight, Zap, Calendar, Clock, Camera, ScanFace } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Maximize2, Zap, Calendar, Clock, Camera, ScanFace } from 'lucide-react';
+import ImagePreviewModal from '@/pages/ANPRLogs/components/ImagePreviewModal';
 import moment from 'moment-timezone';
 import { avatarColor } from './avatarUtils';
 import { useTimezone } from '@/context/TimezoneContext';
@@ -37,6 +38,9 @@ const ActionCameraPreview = ({ module = '', selectedLog = {}, isOpen = false, on
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [imageLoaded, setImageLoaded] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const fullscreenButton = useRef(null);
+  const closeFullscreen = useCallback(() => setFullscreen(false), []);
 
   const { timezone: region } = useTimezone();
   const convertToRegionTime = (utcTime) => {
@@ -89,18 +93,18 @@ const ActionCameraPreview = ({ module = '', selectedLog = {}, isOpen = false, on
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (!isOpen) return;
+      if (!isOpen || fullscreen || fullImageUrls.length < 2) return;
       if (e.key === 'ArrowLeft') handlePrevious();
       else if (e.key === 'ArrowRight') handleNext();
-      else if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, handleNext, handlePrevious, onClose]);
+  }, [isOpen, fullscreen, fullImageUrls.length, handleNext, handlePrevious]);
 
   useEffect(() => {
     if (isOpen) setCurrentIndex(0);
-  }, [isOpen]);
+    else closeFullscreen();
+  }, [isOpen, closeFullscreen]);
 
   // Warm the neighbouring frames while the current one is on screen so
   // next/prev navigation shows instantly instead of re-downloading.
@@ -185,12 +189,25 @@ const ActionCameraPreview = ({ module = '', selectedLog = {}, isOpen = false, on
                     alt={`Capture ${currentIndex + 1}`}
                     decoding="async"
                     fetchpriority="high"
-                    className={`w-full h-full object-cover object-top transition-opacity duration-500 ${
+                    style={{ objectFit: 'contain', objectPosition: 'center' }}
+                    className={`absolute inset-0 w-full h-full transition-opacity duration-500 ${
                       imageLoaded ? 'opacity-100' : 'opacity-0'
                     }`}
                     onLoad={() => setImageLoaded(true)}
                     onError={() => setImageLoaded(true)}
                   />
+                  {imageLoaded && (
+                    <button
+                      ref={fullscreenButton}
+                      type="button"
+                      aria-label="View capture fullscreen"
+                      title="View fullscreen"
+                      onClick={() => setFullscreen(true)}
+                      className="absolute inset-0 cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white"
+                    >
+                      <Maximize2 aria-hidden="true" className="absolute right-3 top-3 size-8 rounded-lg bg-black/65 p-2 text-white" />
+                    </button>
+                  )}
 
                   {fullImageUrls.length > 1 && (
                     <>
@@ -284,6 +301,33 @@ const ActionCameraPreview = ({ module = '', selectedLog = {}, isOpen = false, on
             )}
           </div>
         </div>
+        {fullscreen && fullImageUrls[currentIndex] && (
+          <Dialog open onOpenChange={setFullscreen}>
+            <DialogContent
+              className="inset-0 border-0 bg-black p-0"
+              closeBtn="hidden"
+              aria-describedby={undefined}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                fullscreenButton.current?.focus();
+              }}
+            >
+              <DialogHeader className="sr-only">
+                <DialogTitle>Attendance capture fullscreen</DialogTitle>
+              </DialogHeader>
+              <ImagePreviewModal
+                fullscreenOnly
+                previewImage={fullImageUrls[currentIndex]}
+                imageAlt={`Capture ${currentIndex + 1}`}
+                hasPrevious={fullImageUrls.length > 1}
+                hasNext={fullImageUrls.length > 1}
+                onPrevious={fullImageUrls.length > 1 ? handlePrevious : undefined}
+                onNext={fullImageUrls.length > 1 ? handleNext : undefined}
+                onClose={closeFullscreen}
+              />
+            </DialogContent>
+          </Dialog>
+        )}
       </DialogContent>
     </Dialog>
   );

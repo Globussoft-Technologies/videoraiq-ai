@@ -31,7 +31,7 @@ const prepareLogs = (channels) => {
 };
 
 /** One sheet per camera, grouped by presence/absence segment. */
-export const downloadLogsExcel = (channels, selectedDate, displayTitle) => {
+export const downloadLogsExcel = async (channels, selectedDate, displayTitle) => {
   const logs = prepareLogs(channels);
   if (!logs.length) return false;
 

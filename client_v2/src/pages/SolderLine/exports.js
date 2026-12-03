@@ -1,7 +1,7 @@
 import XLSX from 'xlsx-js-style';
 import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
-import logoUrl from '@/assets/videoraiq-logo-color.png';
+import { reportLogoOnPdfGradient as logoUrl, drawWaveIqPdfHeader } from '@/lib/reportBranding';
 import { readPackingPdfImage } from '@/pages/BoxPackingLogs/packingPdfImages';
 
 const snapshotLink = (value) => typeof value === 'string' && /^(https?:\/\/|\/|data:image\/)/i.test(value) ? value : null;
@@ -44,7 +44,7 @@ export function buildReportWorkbook(rows, { title = 'Solder Line Report', subtit
   return wb;
 }
 
-export function downloadXlsx(rows, filename, metadata) {
+export async function downloadXlsx(rows, filename, metadata) {
   XLSX.writeFile(buildReportWorkbook(rows, metadata), `${filename}.xlsx`);
 }
 
@@ -55,14 +55,17 @@ export function buildReportPdfDocument({ title, subtitle, rows, logo = null }) {
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const drawHeader = () => {
-    const stops = [[255, 228, 215], [248, 213, 239], [220, 219, 255], [200, 230, 255], [202, 240, 220]];
-    const columns = 80;
-    for (let column = 0; column < columns; column++) {
-      const position = column / (columns - 1) * (stops.length - 1);
-      const index = Math.min(stops.length - 2, Math.floor(position));
-      const blend = position - index;
-      doc.setFillColor(...stops[index].map((value, channel) => Math.round(value + (stops[index + 1][channel] - value) * blend)));
-      doc.rect(column * pageWidth / columns, 0, pageWidth / columns + 0.05, 30, 'F');
+    const waveIq = drawWaveIqPdfHeader(doc, 0, 0, pageWidth, 30);
+    if (!waveIq) {
+      const stops = [[255, 228, 215], [248, 213, 239], [220, 219, 255], [200, 230, 255], [202, 240, 220]];
+      const columns = 80;
+      for (let column = 0; column < columns; column++) {
+        const position = column / (columns - 1) * (stops.length - 1);
+        const index = Math.min(stops.length - 2, Math.floor(position));
+        const blend = position - index;
+        doc.setFillColor(...stops[index].map((value, channel) => Math.round(value + (stops[index + 1][channel] - value) * blend)));
+        doc.rect(column * pageWidth / columns, 0, pageWidth / columns + 0.05, 30, 'F');
+      }
     }
     doc.setFont('helvetica', 'bold');
     if (logo) {
@@ -74,13 +77,15 @@ export function buildReportPdfDocument({ title, subtitle, rows, logo = null }) {
       doc.setFontSize(13);
       doc.text('VideoiraQ', 14, 18);
     }
-    doc.setTextColor(24, 35, 68);
+    if (waveIq) doc.setTextColor("#172554");
+    else doc.setTextColor(24, 35, 68);
     doc.setFontSize(12);
     doc.text(`JB Soldering Line Report - ${String(title || 'Overview')}`, pageWidth - 14, 13, { align: 'right', maxWidth: pageWidth - 80 });
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     const bannerDetail = String(subtitle || '').split(/[|·]/).at(-1).trim();
-    doc.setTextColor(48, 59, 94);
+    if (waveIq) doc.setTextColor("#172554");
+    else doc.setTextColor(48, 59, 94);
     doc.text(bannerDetail, pageWidth - 14, 25, { align: 'right', maxWidth: pageWidth - 80 });
     doc.setTextColor(24, 35, 68);
     doc.setFontSize(8.5);

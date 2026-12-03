@@ -32,7 +32,7 @@ export default function HygieneReports({ data, trend, cameraName, filters, today
     setDownloading(true); setExportError('');
     try {
       if (format === 'pdf') await downloadPdf({ title: `Hygiene & Food Safety - ${meta.title}`, subtitle: `${period} | ${data.timezone} | Current camera, zone, category, severity and status filters apply`, rows: sorted, filename });
-      else downloadXlsx(sorted, filename);
+      else await downloadXlsx(sorted, filename);
     } catch { setExportError('Could not generate the report. Please try again.'); }
     finally { setDownloading(false); }
   };

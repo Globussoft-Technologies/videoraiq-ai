@@ -3,7 +3,7 @@ import jsPDF from 'jspdf';
 import { toast } from 'sonner';
 import { exportAttendanceReport, getAttendanceLogs } from './Api';
 import { latestAttendanceCapture } from './components/latestCapture';
-import logoUrl from '@/assets/videoraiq-logo-white.png';
+import { reportLogoOnDark, drawReportLogo, REPORT_BRAND_NAME, drawWaveIqPdfHeader } from '@/lib/reportBranding';
 
 /**
  * Attendance Logs export.
@@ -70,7 +70,7 @@ const loadGridImage = async (url) => {
 
 const loadLogo = async () => {
   try {
-    const response = await fetch(logoUrl);
+    const response = await fetch(reportLogoOnDark);
     if (!response.ok) return null;
     const blob = await response.blob();
     return await new Promise((resolve, reject) => {
@@ -89,14 +89,23 @@ const drawGridHeader = (doc, logo, params, page, pageCount) => {
   const pageHeight = doc.internal.pageSize.getHeight();
   doc.setFillColor(246, 248, 253);
   doc.rect(0, 0, pageWidth, pageHeight, 'F');
-  doc.setFillColor(34, 25, 91);
-  doc.rect(0, 0, pageWidth, 25, 'F');
-  doc.setFillColor(91, 96, 242);
-  doc.rect(pageWidth - 8, 0, 8, 25, 'F');
+  const waveIq = drawWaveIqPdfHeader(doc, 0, 0, pageWidth, 25);
+  if (!waveIq) {
+    doc.setFillColor(34, 25, 91);
+    doc.rect(0, 0, pageWidth, 25, 'F');
+    doc.setFillColor(91, 96, 242);
+    doc.rect(pageWidth - 8, 0, 8, 25, 'F');
+  }
   let logoDrawn = false;
   if (logo) {
     try {
-      doc.addImage(logo, 'PNG', 9, 7, 42, 12);
+      if (waveIq) {
+        const { width, height } = doc.getImageProperties(logo);
+        const logoWidth = Math.min(42, width * 17 / height);
+        drawReportLogo(doc, logo, 'PNG', 9, 4, logoWidth, 17);
+      } else {
+        drawReportLogo(doc, logo, 'PNG', 9, 7, 42, 12);
+      }
       logoDrawn = true;
     } catch {
       // Keep the report usable if the bundled logo cannot be decoded.
@@ -106,7 +115,7 @@ const drawGridHeader = (doc, logo, params, page, pageCount) => {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
     doc.setTextColor(255, 255, 255);
-    doc.text('VideoraIQ', 10, 15);
+    doc.text(REPORT_BRAND_NAME, 10, 15);
   }
   doc.setDrawColor(112, 119, 214);
   doc.line(57, 6, 57, 20);
@@ -274,8 +283,7 @@ export const handleAttendanceExport = async (format, params) => {
     }
     return;
   }
-  const apiFormat = format === 'excel' ? 'xlsx' : 'pdf';
-  const extension = apiFormat === 'xlsx' ? 'xlsx' : 'pdf';
+  const apiFormat = format === 'excel' || format === 'xlsx' ? 'xlsx' : format === 'csv' ? 'csv' : 'pdf';
 
   try {
     const response = await exportAttendanceReport({
@@ -299,7 +307,7 @@ export const handleAttendanceExport = async (format, params) => {
     const blob = response?.data;
     if (!blob) {
       toast.error('Export failed');
-      return;
+      return false;
     }
     // A JSON "no data" / error response comes back as a blob too — sniff it and
     // surface the message instead of saving an empty file.
@@ -313,11 +321,13 @@ export const handleAttendanceExport = async (format, params) => {
         /* keep default */
       }
       toast.info(message);
-      return;
+      return false;
     }
 
-    triggerDownload(blob, `AttendanceReport.${extension}`);
+    triggerDownload(blob, `AttendanceReport.${apiFormat}`);
+    return true;
   } catch (error) {
     toast.error(error?.response?.data?.message || 'Failed to export attendance');
+    return false;
   }
 };

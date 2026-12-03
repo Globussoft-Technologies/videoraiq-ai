@@ -6,7 +6,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { toast } from 'sonner';
 import getAccessToken from '@/utils/getAccessToken';
-import logoUrl from '@/assets/videoraiq-logo-white.png';
+import { reportLogoOnDark as logoUrl, drawReportLogo, drawWaveIqPdfHeader } from '@/lib/reportBranding';
 
 const HOST = import.meta.env.VITE_BACKEND;
 
@@ -150,14 +150,16 @@ const drawReportHeader = async (doc, title, totalRecords) => {
   doc.rect(0, 0, pageWidth, 210, 'F');
   doc.setFillColor(38, 17, 105);
   doc.roundedRect(8, 7, pageWidth - 16, 30, 2, 2, 'F');
-  doc.setFillColor(49, 36, 137);
-  doc.roundedRect(8, 7, pageWidth - 16, 30, 2, 2, 'F');
-  doc.setFillColor(27, 18, 92);
-  doc.triangle(8, 7, 92, 7, 8, 37, 'F');
+  if (!drawWaveIqPdfHeader(doc, 8, 7, pageWidth - 16, 30, 2)) {
+    doc.setFillColor(49, 36, 137);
+    doc.roundedRect(8, 7, pageWidth - 16, 30, 2, 2, 'F');
+    doc.setFillColor(27, 18, 92);
+    doc.triangle(8, 7, 92, 7, 8, 37, 'F');
+  }
 
   try {
     const logoDataUrl = await imageToDataUrl(logoUrl);
-    doc.addImage(logoDataUrl, 'PNG', 17, 17, 50, 11);
+    drawReportLogo(doc, logoDataUrl, 'PNG', 17, 17, 50, 11);
   } catch {
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(10);

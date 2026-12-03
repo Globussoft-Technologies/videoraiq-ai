@@ -72,7 +72,7 @@ function Avatar({ name }) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'linear-gradient(135deg,var(--blue),var(--violet))',
+        background: 'var(--vq-brand-gradient, linear-gradient(135deg,var(--blue),var(--violet)))',
         color: '#fff',
         fontSize: 11.5,
         fontWeight: 700,
@@ -452,7 +452,7 @@ function AddRecipientModal({ detectionTypes, onClose, onCreated }) {
               fontSize: 12.5,
               fontWeight: 600,
               color: '#fff',
-              background: 'linear-gradient(135deg,var(--blue),var(--violet))',
+              background: 'var(--vq-brand-gradient, linear-gradient(135deg,var(--blue),var(--violet)))',
               borderRadius: 9,
               padding: '9px 18px',
               cursor: saving ? 'wait' : 'pointer',
@@ -736,7 +736,7 @@ function EditRecipientModal({ recipient, detectionTypes, onClose, onUpdated }) {
               fontSize: 12.5,
               fontWeight: 600,
               color: '#fff',
-              background: 'linear-gradient(135deg,var(--blue),var(--violet))',
+              background: 'var(--vq-brand-gradient, linear-gradient(135deg,var(--blue),var(--violet)))',
               borderRadius: 9,
               padding: '9px 18px',
               cursor: saving ? 'wait' : hasChanges ? 'pointer' : 'not-allowed',
@@ -844,7 +844,7 @@ function RecipientRow({ recipient, canEdit, canDelete, onVerify, onEdit, onDelet
               fontSize: 10.5,
               fontWeight: 600,
               color: '#fff',
-              background: 'var(--blue)',
+              background: 'var(--vq-brand-gradient, var(--blue))',
               border: 'none',
               borderRadius: 20,
               padding: '4px 10px',
@@ -1028,7 +1028,7 @@ function RecipientMobileCard({ recipient, canEdit, canDelete, onVerify, onEdit, 
               fontSize: 10.5,
               fontWeight: 700,
               color: '#fff',
-              background: 'var(--blue)',
+              background: 'var(--vq-brand-gradient, var(--blue))',
               border: 'none',
               borderRadius: 20,
               padding: '5px 11px',
@@ -1625,7 +1625,7 @@ export default function AlertRecipients() {
               fontWeight: 700,
               background:
                 activeView === view.key
-                  ? 'linear-gradient(135deg,var(--blue),var(--violet))'
+                  ? 'var(--vq-brand-gradient, linear-gradient(135deg,var(--blue),var(--violet)))'
                   : 'transparent',
               color: activeView === view.key ? '#fff' : 'var(--tx2)',
             }}
@@ -1711,7 +1711,7 @@ export default function AlertRecipients() {
                     fontSize: 12,
                     fontWeight: 600,
                     background:
-                      statusFilter === filter.key ? 'var(--blue)' : 'transparent',
+                      statusFilter === filter.key ? 'var(--vq-brand-gradient, var(--blue))' : 'transparent',
                     color: statusFilter === filter.key ? '#fff' : 'var(--tx2)',
                   }}
                 >
@@ -1733,7 +1733,7 @@ export default function AlertRecipients() {
                   fontSize: 12.5,
                   fontWeight: 600,
                   color: '#fff',
-                  background: 'linear-gradient(135deg,var(--blue),var(--violet))',
+                  background: 'var(--vq-brand-gradient, linear-gradient(135deg,var(--blue),var(--violet)))',
                   borderRadius: 9,
                   padding: '9px 16px',
                   cursor: 'pointer',

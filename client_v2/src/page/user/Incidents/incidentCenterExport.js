@@ -126,7 +126,7 @@ const mapRow = (item, index, labels) => {
 
 const fileStamp = () => moment().format('YYYY-MM-DD_HH-mm');
 
-const exportExcel = (rows, showVehicleNumber, violationLabel) => {
+const exportExcel = async (rows, showVehicleNumber, violationLabel) => {
   const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))].filter((key) => showVehicleNumber || key !== 'Vehicle Number');
   const exportRows = rows.map((row) => Object.fromEntries(columns.map((key) => [key === 'Violations' ? violationLabel : key, row[key] ?? '--'])));
   const worksheet = XLSX.utils.json_to_sheet(exportRows);
@@ -489,7 +489,7 @@ export async function exportIncidentCenter(format, filter = {}, options = {}) {
   const showVehicleNumber = incidents.some(vehicleNumberRequired);
   const conditionTypes = new Set(incidents.map((item) => item.incidentType).filter((type) => ['hygieneSanitationFoodSafetyDetection', 'lightingVisibilitySiteConditionsDetection'].includes(type)));
   const violationLabel = conditionTypes.size > 1 ? 'Hygiene Violations / Lighting Violations' : conditionTypes.has('lightingVisibilitySiteConditionsDetection') ? 'Lighting Violations' : 'Hygiene Violations';
-  if (format === 'excel') exportExcel(rows, showVehicleNumber, violationLabel);
+  if (format === 'excel') await exportExcel(rows, showVehicleNumber, violationLabel);
   else if (format === 'pdf' && options.viewMode === 'grid') await exportGridPdf(rows, showVehicleNumber, violationLabel);
   else if (format === 'pdf') await exportListPdf(rows, showVehicleNumber, violationLabel);
   else throw new Error(`Unsupported export format: ${format}`);

@@ -1,3 +1,5 @@
+import { IS_ALLWAVE } from '@/lib/branding';
+import { REPORT_BRAND_NAME, reportLogoOnDark } from '@/lib/reportBranding';
 import { useDetectionLabels } from '@/context/DetectionDisplayNamesContext';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -717,6 +719,7 @@ function PreviewModal({ preview, onClose }) {
             <div style={{ fontFamily: 'var(--disp)', fontSize: 16, fontWeight: 700, color: 'var(--tx)' }}>{boxPacking ? 'Box Packing Alert Logs' : preview?.label || 'Preview'}</div>
             <div style={{ marginTop: 3, color: 'var(--tx3)', fontSize: 11.5 }}>{boxPacking ? 'Packing alerts and confirmation evidence' : `${preview?.timezone || sections[0]?.timezone || 'Timezone not set'} - ${totalRows} report record${totalRows === 1 ? '' : 's'}`}</div>
           </div>
+          {IS_ALLWAVE && <div className="ml-auto"><img src={reportLogoOnDark} alt={REPORT_BRAND_NAME} className="block h-10 w-auto rounded bg-[#123475] px-2" /></div>}
           <button type="button" onClick={onClose} aria-label="Close preview" style={{ width: 30, height: 30, display: 'grid', placeItems: 'center', border: '1px solid var(--bd)', borderRadius: 8, background: 'var(--bg2)', color: 'var(--tx2)', cursor: 'pointer' }}><X size={16} /></button>
         </div>
         <div style={{ overflow: 'auto', padding: 16, display: 'grid', gap: 24 }}>

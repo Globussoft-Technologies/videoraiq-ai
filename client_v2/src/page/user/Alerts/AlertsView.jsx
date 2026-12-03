@@ -351,7 +351,7 @@ function normalizeIncidentCounts(counts, totalCount = 0, fallbackItems = []) {
 }
 function btnStyle(variant) {
   const base = { fontSize: 13, fontWeight: 600, borderRadius: 8, padding: '7px 18px', cursor: 'pointer', border: '1px solid transparent', transition: 'all .15s' };
-  if (variant === 'primary') return { ...base, background: 'var(--blue)', color: '#fff', border: '1px solid var(--blue)' };
+  if (variant === 'primary') return { ...base, background: 'var(--vq-brand-gradient, var(--blue))', color: '#fff', border: '1px solid var(--blue)' };
   return { ...base, background: 'var(--bg2)', color: 'var(--tx2)', border: '1px solid var(--bd)' };
 }
 
@@ -1060,7 +1060,7 @@ export default function AlertsView() {
                   </div>
                 )}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginTop: 2 }}>
-                  <div onClick={busy || activeResolved ? undefined : resolveActive} aria-disabled={busy || activeResolved} style={{ textAlign: 'center', fontSize: 12, fontWeight: 700, color: activeResolved ? 'var(--tx3)' : '#fff', background: activeResolved ? 'var(--bg2)' : 'linear-gradient(135deg,var(--blue),var(--violet))', border: activeResolved ? '1px solid var(--bd)' : '1px solid transparent', borderRadius: 8, padding: '10px 10px', cursor: busy ? 'wait' : activeResolved ? 'not-allowed' : 'pointer', opacity: busy ? 0.6 : 1 }}>
+                  <div onClick={busy || activeResolved ? undefined : resolveActive} aria-disabled={busy || activeResolved} style={{ textAlign: 'center', fontSize: 12, fontWeight: 700, color: activeResolved ? 'var(--tx3)' : '#fff', background: activeResolved ? 'var(--bg2)' : 'var(--vq-brand-gradient, linear-gradient(135deg,var(--blue),var(--violet)))', border: activeResolved ? '1px solid var(--bd)' : '1px solid transparent', borderRadius: 8, padding: '10px 10px', cursor: busy ? 'wait' : activeResolved ? 'not-allowed' : 'pointer', opacity: busy ? 0.6 : 1 }}>
                     {busy ? '…' : activeResolved ? 'Resolved' : 'Resolve'}
                   </div>
                   <div onClick={canReportActive ? () => setReportOpen(true) : undefined} aria-disabled={!canReportActive} style={{ textAlign: 'center', fontSize: 12, fontWeight: 700, color: canReportActive ? 'var(--crit)' : 'var(--tx3)', background: canReportActive ? 'transparent' : 'var(--bg2)', border: canReportActive ? '1px solid rgba(255,77,77,.45)' : '1px solid var(--bd)', borderRadius: 8, padding: '10px 10px', cursor: canReportActive ? 'pointer' : 'not-allowed' }}>

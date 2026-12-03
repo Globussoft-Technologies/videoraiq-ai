@@ -198,7 +198,7 @@ export default function EmployeeLogin() {
         {/* top bar */}
         <div className="relative z-[2] flex items-center justify-between">
           {IS_ALLWAVE ? (
-            <WaveIqLogo width={156} decorative />
+            <WaveIqLogo width={156} decorative onDark />
           ) : isKhanbas ? (
             <KhanbasLogo />
           ) : (

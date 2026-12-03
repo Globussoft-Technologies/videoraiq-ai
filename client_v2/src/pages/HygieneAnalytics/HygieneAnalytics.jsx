@@ -1,3 +1,4 @@
+import { reportCsvFilename } from '@/lib/reportBranding';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import axios from 'axios';
@@ -23,7 +24,7 @@ function exportCsv(name, headers, rows) {
   const blob = new Blob(['\uFEFF', [headers, ...rows].map(row => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
-  anchor.href = url; anchor.download = `${name}.csv`; anchor.click();
+  anchor.href = url; anchor.download = reportCsvFilename(`${name}.csv`); anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 

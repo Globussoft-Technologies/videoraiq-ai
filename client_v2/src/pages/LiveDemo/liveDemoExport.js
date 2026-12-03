@@ -4,7 +4,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { unzipSync, zipSync } from 'fflate';
 import { toast } from 'sonner';
-import logoUrl from '@/assets/videoraiq-logo-color.png';
+import { reportLogoOnLight as logoUrl, reportLogoOnPdfGradient, reportLogoDimensions, REPORT_BRAND_NAME, drawWaveIqPdfHeader } from '@/lib/reportBranding';
 import { getConfiguredTimezone } from '@/utils/timezone';
 import { loadReportImages } from './reportImage';
 import { embedImagesInWorksheet } from './xlsxImageEmbed';
@@ -209,13 +209,14 @@ const drawGradientRule = (doc, y = 4, height = 1.8) => {
  * generation line on the right, then the uppercase tagline full-width below. */
 const drawLiveDemoHeader = async (doc, { demosRun }) => {
   const pageWidth = doc.internal.pageSize.getWidth();
-  drawGradientRule(doc, 8, 1.8);
+  const waveIq = drawWaveIqPdfHeader(doc, 0, 0, pageWidth, 27);
+  if (!waveIq) drawGradientRule(doc, 8, 1.8);
 
   const logoTop = 13;
   const logoH = 12;
   let logoDrawn = false;
   try {
-    const logoDataUrl = await imageToDataUrl(logoUrl);
+    const logoDataUrl = await imageToDataUrl(reportLogoOnPdfGradient);
     const props = doc.getImageProperties(logoDataUrl);
     const logoW = (props.width / props.height) * logoH;
     doc.addImage(logoDataUrl, 'PNG', MARGIN, logoTop, logoW, logoH);
@@ -226,7 +227,8 @@ const drawLiveDemoHeader = async (doc, { demosRun }) => {
   if (!logoDrawn) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(16);
-    doc.setTextColor(...INK);
+    if (waveIq) doc.setTextColor(255);
+    else doc.setTextColor(...INK);
     doc.text('Videora', MARGIN, logoTop + 8);
     const w = doc.getTextWidth('Videora');
     doc.setTextColor(...GRAD_BLUE);
@@ -235,12 +237,14 @@ const drawLiveDemoHeader = async (doc, { demosRun }) => {
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  doc.setTextColor(...INK);
+  if (waveIq) doc.setTextColor("#172554");
+  else doc.setTextColor(...INK);
   doc.text('Live Demo Report', pageWidth - MARGIN, logoTop + 5, { align: 'right' });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.setTextColor(...MUTED);
+  if (waveIq) doc.setTextColor(255);
+  else doc.setTextColor(...MUTED);
   const demoCount = demosRun || 0;
   doc.text(
     `Generated ${moment().format('D/M/YYYY, h:mm:ss A')} · ${demoCount} demo run${demoCount === 1 ? '' : 's'}`,
@@ -392,7 +396,7 @@ const drawAttendanceSection = (doc, report, startY, avgConfidence, images) => {
 
 function analyticsSheet(analytics) {
   const meta = [
-    ['VideoraIQ — Live Demo Report'],
+    [`${REPORT_BRAND_NAME} — Live Demo Report`],
     ['Generated', moment().format('DD/MM/YYYY HH:mm')],
     [],
     ['Session Analytics'],
@@ -425,7 +429,7 @@ function reportSheet(report) {
     : moment().format('DD/MM/YYYY HH:mm');
   const registered = new Set(report.rows.map((row) => row.name)).size;
   const meta = [
-    ['VideoraIQ Attendance Report'],
+    [`${REPORT_BRAND_NAME} Attendance Report`],
     ['Report', report.title],
     ['Processed at', generated],
     ['Test clip', report.clipUrl || report.clipName || '--'],
@@ -511,7 +515,7 @@ async function exportExcel(input, analytics, { filename } = {}) {
   const images = await loadReportImages([logoUrl, ...reports.flatMap((report) => report.rows.map((row) => photoUrl(row.photo)))]);
   const zip = unzipSync(new Uint8Array(XLSX.write(workbook, { bookType: 'xlsx', type: 'array' })));
   const logo = images.get(logoUrl);
-  if (logo) embedImagesInWorksheet(zip, 1, [{ row: 0, col: 7, bytes: logo.bytes, widthPx: 144, heightPx: 40 }]);
+  if (logo) embedImagesInWorksheet(zip, 1, [{ row: 0, col: 7, bytes: logo.bytes, ...reportLogoDimensions(144, 40) }]);
   reports.forEach((report, reportIndex) => {
     const firstDataRow = report.minConfidence != null ? 7 : 6;
     const placements = report.rows.flatMap((row, rowIndex) => {
@@ -576,7 +580,7 @@ async function exportPdf(input, analytics, { filename } = {}) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7);
     doc.setTextColor(148, 163, 184);
-    doc.text('VideoraIQ · Smart Surveillance Powered by AI', 14, pageHeight - 7);
+    doc.text(`${REPORT_BRAND_NAME} · Smart Surveillance Powered by AI`, 14, pageHeight - 7);
     doc.text('Demo report — generated in-browser · Confidential', pageWidth - 14, pageHeight - 7, { align: 'right' });
   }
 

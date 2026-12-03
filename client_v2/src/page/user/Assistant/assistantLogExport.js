@@ -1,3 +1,4 @@
+import { REPORT_BRAND_NAME, reportCsvFilename } from '@/lib/reportBranding';
 import { handleAccessExport } from '@/pages/AccessLogs/accessExport';
 import { handleANPRExport } from '@/pages/ANPRLogs/anprExport';
 import { handleCarExport } from '@/pages/CarLogs/carExport';
@@ -118,7 +119,7 @@ async function genericExport(format, records, title) {
     const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `${safeTitle}.csv`;
+    link.download = reportCsvFilename(`${safeTitle}.csv`);
     link.click();
     URL.revokeObjectURL(link.href);
     return true;
@@ -283,7 +284,7 @@ function saveCsv(rows, fileName) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = fileName;
+  link.download = reportCsvFilename(fileName);
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -307,7 +308,7 @@ async function crowdDetectionExport(ui, format) {
 
   if (format === 'xlsx') {
     const rows = [
-      [`VideoraIQ • ${title}`],
+      [`${REPORT_BRAND_NAME} • ${title}`],
       ['Period', startDate && endDate ? `${moment(startDate).format('DD MMM YYYY')} – ${moment(endDate).format('DD MMM YYYY')}` : 'All dates'],
       ['Timezone', timezone],
       ['Records', totalRecords],
