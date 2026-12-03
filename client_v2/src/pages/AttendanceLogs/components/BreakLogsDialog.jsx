@@ -60,6 +60,16 @@ const sanitizeFilename = (str) =>
     .replace(/[^a-zA-Z0-9_-]+/g, '_')
     .replace(/^_+|_+$/g, '') || 'export';
 
+const eventImageUrl = (event) => {
+  const path = event?.images?.frame || event?.images?.person || event?.images?.face;
+  if (!path) return '';
+  if (/^https?:\/\//i.test(path)) return path;
+  // Match the attendance list PDF/Excel URL: ImageView + the stored path.
+  // A stored /uploads/images/... path intentionally becomes
+  // /api/v2/uploads/uploads/images/... at the media endpoint.
+  return `${import.meta.env.VITE_BACKEND}/uploads${String(path).startsWith('/') ? '' : '/'}${path}`;
+};
+
 /**
  * Break-logs dialog: per-employee check-out → check-in break periods, total
  * duration and PDF/Excel export. Theme-aware (dark/light) via CSS vars.
@@ -106,6 +116,10 @@ const BreakLogsDialog = ({ open, onOpenChange, log, region, selectedDate, canEdi
       (logs || []).map((entry) => ({
         checkoutTime: entry?.checkout?.timestamp,
         checkinTime: entry?.checkin?.timestamp,
+        checkoutCamera: entry?.checkout?.cameraName || '--',
+        checkinCamera: entry?.checkin?.cameraName || '--',
+        checkoutImage: eventImageUrl(entry?.checkout),
+        checkinImage: eventImageUrl(entry?.checkin),
       })),
     [logs]
   );
@@ -152,7 +166,7 @@ const BreakLogsDialog = ({ open, onOpenChange, log, region, selectedDate, canEdi
       toast.error('No data to export');
       return;
     }
-    const doc = new jsPDF();
+    const doc = new jsPDF({ orientation: 'landscape' });
     const waveIq = drawWaveIqPdfHeader(doc, 0, 0, doc.internal.pageSize.getWidth(), 38);
     const logo = await loadAllWaveReportLogo();
     if (logo) drawReportLogo(doc, logo, 'PNG', doc.internal.pageSize.getWidth() - 52, 7, 38, 24);
@@ -167,22 +181,45 @@ const BreakLogsDialog = ({ open, onOpenChange, log, region, selectedDate, canEdi
     doc.text(`Date: ${formatRowDate(log, region) || '--'}`, 14, 28);
     doc.text(`Generated on: ${moment().format('DD/MM/YYYY HH:mm')}`, 14, 34);
 
-    const headers = ['#', 'Check out', 'Check in', 'Duration'];
+    const headers = ['#', 'Check out', 'Check out camera', 'Check out image', 'Check in', 'Check in camera', 'Check in image', 'Duration'];
     const rows = breakEntries.map((b, idx) => [
       idx + 1,
       formatTime(b.checkoutTime, region),
+      b.checkoutCamera,
+      b.checkoutImage ? 'View image' : '--',
       formatTime(b.checkinTime, region),
+      b.checkinCamera,
+      b.checkinImage ? 'View image' : '--',
       formatBreakDuration(b.checkoutTime, b.checkinTime),
     ]);
 
     autoTable(doc, {
       head: [headers],
       body: rows,
-      foot: [['', '', 'Total', totalDurationLabel]],
+      foot: [['', '', '', '', '', '', 'Total', totalDurationLabel]],
       startY: 40,
-      styles: { fontSize: 9 },
+      styles: { fontSize: 8 },
       headStyles: { fillColor: [7, 72, 106], textColor: 255 },
       footStyles: { fillColor: [243, 246, 250], textColor: [7, 72, 106], fontStyle: 'bold' },
+      didParseCell: ({ section, row, column, cell }) => {
+        if (section !== 'body' || ![3, 6].includes(column.index)) return;
+        const entry = breakEntries[row.index];
+        const url = column.index === 3 ? entry?.checkoutImage : entry?.checkinImage;
+        if (url) cell.styles.textColor = [57, 115, 230];
+      },
+      didDrawCell: ({ section, row, column, cell }) => {
+        if (section !== 'body' || ![3, 6].includes(column.index)) return;
+        const entry = breakEntries[row.index];
+        const url = column.index === 3 ? entry?.checkoutImage : entry?.checkinImage;
+        if (!url) return;
+        const x = cell.x + cell.padding('left');
+        const textWidth = doc.getTextWidth('View image');
+        const underlineY = cell.y + cell.height / 2 + 1.5;
+        doc.setDrawColor(57, 115, 230);
+        doc.setLineWidth(0.2);
+        doc.line(x, underlineY, x + textWidth, underlineY);
+        doc.link(x, cell.y, textWidth, cell.height, { url });
+      },
     });
 
     doc.save(`${buildFileBaseName()}.pdf`);
@@ -238,6 +275,7 @@ const BreakLogsDialog = ({ open, onOpenChange, log, region, selectedDate, canEdi
                 <span className="text-sm text-[var(--tx)] font-medium truncate">
                   {formatTime(bookends.firstCheckIn?.timestamp, region)}
                 </span>
+                <span className="text-xs text-[var(--tx2)] truncate">{bookends.firstCheckIn?.cameraName || '--'}</span>
               </div>
             </div>
             <div className="bg-[var(--bg2)] rounded-xl border border-[var(--bd)] px-4 py-3 flex items-center gap-2">
@@ -249,6 +287,7 @@ const BreakLogsDialog = ({ open, onOpenChange, log, region, selectedDate, canEdi
                 <span className="text-sm text-[var(--tx)] font-medium truncate">
                   {bookends.lastCheckOut ? formatTime(bookends.lastCheckOut?.timestamp, region) : 'Still on site'}
                 </span>
+                <span className="text-xs text-[var(--tx2)] truncate">{bookends.lastCheckOut?.cameraName || '--'}</span>
               </div>
             </div>
           </div>
@@ -297,6 +336,7 @@ const BreakLogsDialog = ({ open, onOpenChange, log, region, selectedDate, canEdi
                         <span className="text-sm text-[var(--tx)] font-medium truncate">
                           {formatTime(b.checkoutTime, region)}
                         </span>
+                        <span className="text-xs text-[var(--tx2)] truncate">{b.checkoutCamera}</span>
                       </div>
                     </div>
 
@@ -308,6 +348,7 @@ const BreakLogsDialog = ({ open, onOpenChange, log, region, selectedDate, canEdi
                         <span className="text-sm text-[var(--tx)] font-medium truncate">
                           {formatTime(b.checkinTime, region)}
                         </span>
+                        <span className="text-xs text-[var(--tx2)] truncate">{b.checkinCamera}</span>
                       </div>
                       <div className="w-8 h-8 rounded-full bg-[var(--bg1solid)] border border-[var(--bd2)] flex items-center justify-center flex-shrink-0">
                         <LogIn className="w-4 h-4 text-[var(--brand)]" />

@@ -33,6 +33,9 @@ const LogsFilterPopover = ({
   employeeLocations = [],
   setEmployeeLocations,
   locationOptions = [],
+  shiftOptions,
+  selectedShifts = [],
+  setSelectedShifts,
 }) => {
   const activeFiltersCount = [
     Array.isArray(nvrIds) && nvrIds.length > 0,
@@ -42,6 +45,7 @@ const LogsFilterPopover = ({
     toTime,
     showUnknownFilter && removeUnknown !== false,
     showLocationFilter && Array.isArray(employeeLocations) && employeeLocations.length > 0,
+    shiftOptions && selectedShifts.length > 0,
   ].filter(Boolean).length;
 
   const nvrOptions = useMemo(
@@ -137,6 +141,20 @@ const LogsFilterPopover = ({
                 className="w-full"
                 maxHeight="max-h-40"
                 msg="No Location Found"
+              />
+            )}
+
+            {shiftOptions && (
+              <MultiSelect
+                options={shiftOptions}
+                value={selectedShifts}
+                onChange={setSelectedShifts}
+                placeholder="Select Shift"
+                searchPlaceholder="Search shifts..."
+                searchable
+                className="w-full"
+                maxHeight="max-h-40"
+                msg="No Shift Found"
               />
             )}
 

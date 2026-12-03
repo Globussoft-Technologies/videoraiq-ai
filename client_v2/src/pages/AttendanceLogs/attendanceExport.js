@@ -8,8 +8,8 @@ import { reportLogoOnDark, drawReportLogo, REPORT_BRAND_NAME, drawWaveIqPdfHeade
 /**
  * Attendance Logs export.
  *
- * The list PDF and Excel workbook keep the server-rendered report, including session and
- * period totals. The grid PDF uses the existing unpaginated attendance/get
+ * The list PDF and Excel workbook use the server-rendered attendance report.
+ * The grid PDF uses the existing unpaginated attendance/get
  * response to render the page's card layout in the browser.
  *
  * `params` mirrors the argument set the page already assembles for
@@ -190,7 +190,8 @@ const exportToGridPDF = async (params) => {
     params.timeType,
     true,
     params.employeeLocations,
-    params.statusFilter
+    params.statusFilter,
+    params.selectedShifts
   );
   const rows = response?.data?.body?.data?.attendanceLogs || [];
   if (!rows.length) {
@@ -284,6 +285,7 @@ export const handleAttendanceExport = async (format, params) => {
     return;
   }
   const apiFormat = format === 'excel' || format === 'xlsx' ? 'xlsx' : format === 'csv' ? 'csv' : 'pdf';
+  const progressId = format === 'pdf' ? toast.loading('Preparing list PDF...') : null;
 
   try {
     const response = await exportAttendanceReport({
@@ -301,6 +303,7 @@ export const handleAttendanceExport = async (format, params) => {
       timeType: params.timeType,
       employeeLocations: params.employeeLocations,
       status: params.statusFilter,
+      shiftIds: params.selectedShifts,
       timezone: params.region,
     });
 
@@ -325,9 +328,12 @@ export const handleAttendanceExport = async (format, params) => {
     }
 
     triggerDownload(blob, `AttendanceReport.${apiFormat}`);
+    if (format === 'pdf') toast.success('List PDF downloaded');
     return true;
   } catch (error) {
     toast.error(error?.response?.data?.message || 'Failed to export attendance');
     return false;
+  } finally {
+    if (progressId) toast.dismiss(progressId);
   }
 };

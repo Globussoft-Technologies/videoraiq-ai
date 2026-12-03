@@ -42,6 +42,8 @@ export async function getAttendanceAudienceOptions({ search = '' } = {}) {
   return {
     employees: data?.employees ?? [],
     departments: data?.departments ?? [],
+    shifts: data?.shifts ?? [],
+    cameras: data?.cameras ?? [],
     attendanceColumns: data?.attendanceColumns ?? [],
     breakColumns: data?.breakColumns ?? [],
   };

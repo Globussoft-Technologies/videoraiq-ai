@@ -54,6 +54,8 @@ const FILTERS = [
   { value: 'organization', label: 'Whole Organization' },
   { value: 'employees', label: 'Specific Employee' },
   { value: 'departments', label: 'Specific Department' },
+  { value: 'shifts', label: 'Specific Shift' },
+  { value: 'cameras', label: 'Specific Camera' },
 ];
 
 const emptyForm = () => ({
@@ -73,6 +75,8 @@ const emptyForm = () => ({
   scope: 'organization',
   employeeIds: [],
   departmentIds: [],
+  shiftIds: [],
+  cameraIds: [],
   pdf: true,
   xlsx: false,
   breakPdf: false,
@@ -198,6 +202,8 @@ function formFromReport(report = {}) {
     scope: target.scope || 'organization',
     employeeIds: (target.employeeIds || []).map(String),
     departmentIds: (target.departmentIds || []).map(String),
+    shiftIds: (target.shiftIds || []).map(String),
+    cameraIds: (target.cameraIds || []).map(String),
     pdf: formats.includes('pdf'),
     xlsx: formats.includes('xlsx'),
     breakPdf: formats.includes('breakPdf'),
@@ -224,6 +230,8 @@ function buildPayload(form) {
   const target = { scope: hasAttendance ? form.scope : 'organization' };
   if (hasAttendance && form.scope === 'employees') target.employeeIds = form.employeeIds;
   if (hasAttendance && form.scope === 'departments') target.departmentIds = form.departmentIds;
+  if (hasAttendance && form.scope === 'shifts') target.shiftIds = form.shiftIds;
+  if (hasAttendance && form.scope === 'cameras') target.cameraIds = form.cameraIds;
 
   const payload = {
     title: form.title.trim(),
@@ -257,6 +265,8 @@ function reportFormError(form, adminTimezone) {
   if (!form.pdf && !form.xlsx && !(hasAttendance && (form.breakPdf || form.breakXlsx))) return 'Select at least one report format.';
   if (hasAttendance && form.scope === 'employees' && !form.employeeIds.length) return 'Select at least one employee.';
   if (hasAttendance && form.scope === 'departments' && !form.departmentIds.length) return 'Select at least one department.';
+  if (hasAttendance && form.scope === 'shifts' && !form.shiftIds.length) return 'Select at least one shift.';
+  if (hasAttendance && form.scope === 'cameras' && !form.cameraIds.length) return 'Select at least one camera.';
   if (form.frequency === 'monthly' && (!Number.isInteger(Number(form.dayOfMonth)) || Number(form.dayOfMonth) < 1 || Number(form.dayOfMonth) > 28)) return 'Monthly day must be between 1 and 28.';
   if (form.frequency === 'custom' && (!form.startDate || !form.endDate)) return 'Select the custom report start and end dates.';
   return '';
@@ -327,6 +337,8 @@ function ReportFormModal({
   recipients,
   employees,
   departments,
+  shifts,
+  cameras,
   attendanceColumns = [],
   breakColumns = [],
   incidentTypes,
@@ -340,6 +352,8 @@ function ReportFormModal({
   const labels = useDetectionLabels();
   const employeeOptions = employees.map((user) => ({ id: String(user._id || user.id), label: employeeLabel(user) })).filter((item) => item.id);
   const departmentOptions = departments.map((department) => ({ id: String(department._id || department.id), label: departmentLabel(department) })).filter((item) => item.id);
+  const shiftOptions = shifts.map((shift) => ({ id: String(shift._id || shift.id), label: shift.name })).filter((item) => item.id);
+  const cameraOptions = cameras.map((camera) => ({ id: String(camera._id || camera.id), label: camera.customName || camera.name || 'Unnamed camera' })).filter((item) => item.id);
   const recipientOptions = recipients.map((recipient) => ({ id: recipientValue(recipient), label: recipientValue(recipient) })).filter((item) => item.id);
   const incidentOptions = incidentTypes.map((incident) => ({
     id: String(incident.incidentType || incident.value || incident._id || ''),
@@ -556,6 +570,8 @@ function ReportFormModal({
                     </label>
                     {form.scope === filter.value && filter.value === 'employees' && <div style={{ padding: 10, border: '1px solid var(--bd)', borderTop: 0, borderRadius: '0 0 8px 8px', background: 'var(--bg1)' }}><MultiSelect options={employeeOptions} value={form.employeeIds} onChange={(value) => setForm((current) => ({ ...current, employeeIds: value }))} placeholder="Select employees" searchPlaceholder="Search employees..." msg="No employees found" maxHeight="max-h-48" /></div>}
                     {form.scope === filter.value && filter.value === 'departments' && <div style={{ padding: 10, border: '1px solid var(--bd)', borderTop: 0, borderRadius: '0 0 8px 8px', background: 'var(--bg1)' }}><MultiSelect options={departmentOptions} value={form.departmentIds} onChange={(value) => setForm((current) => ({ ...current, departmentIds: value }))} placeholder="Select departments" searchPlaceholder="Search departments..." msg="No departments found" maxHeight="max-h-48" /></div>}
+                    {form.scope === filter.value && filter.value === 'shifts' && <div style={{ padding: 10, border: '1px solid var(--bd)', borderTop: 0, borderRadius: '0 0 8px 8px', background: 'var(--bg1)' }}><MultiSelect options={shiftOptions} value={form.shiftIds} onChange={(value) => setForm((current) => ({ ...current, shiftIds: value }))} placeholder="Select shifts" searchPlaceholder="Search shifts..." msg="No shifts found" maxHeight="max-h-48" /></div>}
+                    {form.scope === filter.value && filter.value === 'cameras' && <div style={{ padding: 10, border: '1px solid var(--bd)', borderTop: 0, borderRadius: '0 0 8px 8px', background: 'var(--bg1)' }}><MultiSelect options={cameraOptions} value={form.cameraIds} onChange={(value) => setForm((current) => ({ ...current, cameraIds: value }))} placeholder="Select cameras" searchPlaceholder="Search cameras..." msg="No cameras found" maxHeight="max-h-48" /></div>}
                   </div>
                 ))}
               </div>
@@ -807,6 +823,8 @@ export default function AutoEmailReports() {
   const recipients = recipientsApi.data?.recipients || [];
   const employees = audienceApi.data?.employees || [];
   const departments = audienceApi.data?.departments || [];
+  const shifts = audienceApi.data?.shifts || [];
+  const cameras = audienceApi.data?.cameras || [];
   const incidentTypes = Array.isArray(incidentTypesApi.data) ? incidentTypesApi.data : [];
   const adminTimezone = timezoneApi.data || '';
   const timezones = Array.isArray(timezonesApi.data) ? timezonesApi.data : [];
@@ -1065,6 +1083,8 @@ export default function AutoEmailReports() {
           recipients={recipients}
           employees={employees}
           departments={departments}
+          shifts={shifts}
+          cameras={cameras}
           attendanceColumns={audienceApi.data?.attendanceColumns || []}
           breakColumns={audienceApi.data?.breakColumns || []}
           incidentTypes={incidentTypes}

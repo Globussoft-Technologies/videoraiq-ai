@@ -29,7 +29,8 @@ export const getAttendanceLogs = async (
   timeType,
   isExport,
   employeeLocations,
-  status
+  status,
+  shiftIds = []
 ) => {
   const skip = (page - 1) * limit;
   const body = {
@@ -52,6 +53,7 @@ export const getAttendanceLogs = async (
       timeType,
       export: isExport ? true : '',
       status: status || '',
+      shiftIds: Array.isArray(shiftIds) ? shiftIds.join(',') : shiftIds,
     },
     headers: jsonHeaders(),
   });
@@ -77,6 +79,7 @@ export const exportAttendanceReport = async ({
   timeType,
   employeeLocations,
   status,
+  shiftIds = [],
   timezone,
 }) => {
   return axios.post(
@@ -98,6 +101,7 @@ export const exportAttendanceReport = async ({
         timeType,
         export: true,
         status: status || '',
+        shiftIds: Array.isArray(shiftIds) ? shiftIds.join(',') : shiftIds,
         timezone: timezone || '',
       },
       headers: jsonHeaders(),

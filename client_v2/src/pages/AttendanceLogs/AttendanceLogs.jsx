@@ -109,6 +109,8 @@ const AttendanceLogs = () => {
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : 30;
   });
   const [manualTrigger, setManualTrigger] = useState(0);
+  const [shiftOptions, setShiftOptions] = useState([]);
+  const [selectedShifts, setSelectedShifts] = useState([]);
   const attendanceRequestRef = useRef(0);
   const [absentTab, setAbsentTab] = useState(() =>
     Object.values(ABSENT_TABS).includes(navState.statusFilter)
@@ -254,10 +256,31 @@ const AttendanceLogs = () => {
     [locationList]
   );
 
+  useMetadataEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const options = [];
+        for (let skip = 0; ; skip += 100) {
+          const response = await fetchShifts(skip, 100);
+          if (!active) return;
+          const body = response?.data?.body;
+          if (body?.status !== 'success' || !Array.isArray(body.data?.shifts)) throw new Error('Shift list failed');
+          options.push(...body.data.shifts.map((shift) => ({ id: shift._id, label: shift.name })));
+          if (body.data.shifts.length < 100 || options.length >= body.data.total) break;
+        }
+        setShiftOptions(options);
+      } catch (error) {
+        console.error('Failed to load shifts:', error);
+      }
+    })();
+    return () => { active = false; };
+  }, [], ['shifts']);
+
   // Reset to page 1 when filters change.
   useEffect(() => {
     dispatch({ type: 'SET_CURRENT_PAGE', value: 1 });
-  }, [selectedDepartments, nvrIds, cameraId, fromTime, toTime, timeType, employeeLocations, limit]);
+  }, [selectedDepartments, nvrIds, cameraId, fromTime, toTime, timeType, employeeLocations, selectedShifts, limit]);
 
   /* ─────────────── Data fetch ─────────────── */
   const fetchAttendanceLogs = useCallback(async ({ background = false } = {}) => {
@@ -287,7 +310,8 @@ const AttendanceLogs = () => {
           timeType,
           false,
           employeeLocations,
-          effectiveStatusFilter
+          effectiveStatusFilter,
+          selectedShifts
         ),
         // Keep the tiles pinned to the whole currently-selected range.
         // Clicking a tile should only narrow the table/grid rows, not
@@ -308,7 +332,8 @@ const AttendanceLogs = () => {
           timeType,
           false,
           employeeLocations,
-          ''
+          '',
+          selectedShifts
         ),
       ]);
       if (requestId !== attendanceRequestRef.current) return;
@@ -373,6 +398,7 @@ const AttendanceLogs = () => {
     limit,
     employeeLocations,
     effectiveStatusFilter,
+    selectedShifts,
   ]);
 
   useEffect(() => {
@@ -651,6 +677,7 @@ const AttendanceLogs = () => {
       toTime,
       timeType,
       employeeLocations,
+      selectedShifts,
       region,
       statusFilter: effectiveStatusFilter,
     });
@@ -757,6 +784,9 @@ const AttendanceLogs = () => {
         )}
 
         <LogsFilterPopover
+          shiftOptions={shiftOptions}
+          selectedShifts={selectedShifts}
+          setSelectedShifts={setSelectedShifts}
           nvrIds={Array.isArray(nvrIds) ? nvrIds : []}
           setNvrId={(v) => dispatch({ type: 'SET_NVR_ID', value: Array.isArray(v) ? v : [] })}
           nvrList={nvrList}
