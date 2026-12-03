@@ -1,7 +1,9 @@
+import { drawEmailReportBanner, loadReportHeaderLogo } from "./pdfHeader.js";
 import { customDetectionName } from "../../../utils/detectionDisplayNames.js";
 import axios from "axios";
 import { packingReportData, formatPackingReportTotalTime } from "./packingReportData.js";
 import config from "config";
+import { isAllWave, reportBrandName } from "../../../utils/reportBranding.js";
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
 import moment from "moment-timezone";
@@ -154,20 +156,28 @@ export async function incidentRowsForReport(report, summary) {
   };
 }
 
-const pdfBuffer = (draw, options = {}) => new Promise((resolve, reject) => {
-  const document = new PDFDocument({ size: "A4", layout: "landscape", margin: 28, ...options });
-  const chunks = [];
-  document.on("data", (chunk) => chunks.push(chunk));
-  document.on("end", () => resolve(Buffer.concat(chunks)));
-  document.on("error", reject);
-  Promise.resolve(draw(document)).then(() => document.end()).catch(reject);
-});
+const pdfBuffer = async (draw) => {
+  const logo = await loadReportHeaderLogo();
+  return new Promise((resolve, reject) => {
+    const document = new PDFDocument({ size: "A4", layout: "landscape", margin: 28 });
+    const chunks = [];
+    document.on("data", (chunk) => chunks.push(chunk));
+    document.on("end", () => resolve(Buffer.concat(chunks)));
+    document.on("error", reject);
+    Promise.resolve().then(() => draw(document, logo ? document.openImage(logo) : null)).then(() => document.end()).catch(reject);
+  });
+};
 
-const drawReportHeader = (document, details, suffix) => {
-  const title = details.detectionName ? `${details.detectionName} Incident Report` : "Incident Report";
-  document.font("Helvetica-Bold").fontSize(15).fillColor(INK).text(`${title} - ${suffix}`, 28, 22);
-  document.font("Helvetica").fontSize(8).fillColor(MUTED)
-    .text(`${details.label}  |  ${details.rowCount} incident${details.rowCount === 1 ? "" : "s"}  |  ${details.timezone}`, 28, 42);
+const reportPeriod = ({ label, rowCount, timezone }) =>
+  `${label}  |  ${rowCount} incident${rowCount === 1 ? "" : "s"}  |  ${timezone}`;
+
+const drawReportHeader = (document, logo, details, layout, firstPage = false) => {
+  const reportTitle = details.detectionName ? `${details.detectionName} Incident Report` : "Incident Report";
+  return drawEmailReportBanner(document, {
+    logo,
+    title: `${reportTitle} - ${layout}`,
+    metadata: firstPage ? reportPeriod(details) : undefined,
+  }) + 8;
 };
 
 const isBoxPackingDetails = (details) => details.packingReport || (details.rows.length > 0 && details.rows.every((row) => row.incidentType === "boxPackingDetection" || row.boxId));
@@ -197,19 +207,16 @@ const packingSummary = (rows) => ({
   totalSeconds: rows.reduce((sum, row) => sum + (Number.isFinite(row.cycle) && row.cycle > 0 ? row.cycle : 0), 0),
 });
 
-const drawPackingHeader = (document, details, suffix, summary) => {
+const drawPackingHeader = (document, logo, details, layout, summary, firstPage = false) => {
   const width = document.page.width;
-  const split = width * 0.75;
-  document.fillColor("#698be8").rect(0, 0, split, 54).fill();
-  document.fillColor("#974fe0").rect(split, 0, width - split, 54).fill();
-  document.font("Helvetica-Bold").fontSize(14).fillColor("#ffffff").text("VideoiraQ", 28, 19);
-  const rightBandX = split + 12;
-  const rightBandWidth = width - split - 40;
-  document.font("Helvetica-Bold").fontSize(12).fillColor("#ffffff").text(details.detectionName ? `${details.detectionName} Reports` : "Box Packing Reports", rightBandX, 15, { width: rightBandWidth, align: "right", ellipsis: true });
-  document.font("Helvetica").fontSize(7).fillColor("#ffffff").text("Box Packing QC", rightBandX, 34, { width: rightBandWidth, align: "right", ellipsis: true });
-  document.font("Helvetica-Bold").fontSize(11).fillColor(INK).text(({ comparison: "Worker Comparison", hourly: "Hourly activity", total: "Total report" })[details.reportType] || "Packing activity", 28, 68);
-  document.font("Helvetica").fontSize(8).fillColor(MUTED).text(`${details.label}  |  ${details.timezone}`, 28, 82);
-  const cardTop = 96;
+  const title = details.detectionName ? `${details.detectionName} Reports` : "Box Packing Reports";
+  const height = drawEmailReportBanner(document, {
+    logo,
+    title: `${title} - ${layout}`,
+    metadata: firstPage ? reportPeriod(details) : undefined,
+  });
+  document.font("Helvetica-Bold").fontSize(11).fillColor(INK).text(({ comparison: "Worker Comparison", hourly: "Hourly activity", total: "Total report" })[details.reportType] || "Packing activity", 28, height + 14);
+  const cardTop = height + 32;
   const gap = 10;
   const cardWidth = (width - 56 - gap * 2) / 3;
   [["TOTAL WORKERS", summary.workers ?? 0, "#4f46e5"], ["BOXES PACKED", summary.boxes, "#059669"], ["TOTAL TIME", formatPackingReportTotalTime(summary.totalSeconds), "#7e22ce"]].forEach(([label, value, color], index) => {
@@ -228,7 +235,7 @@ const canonicalPackingData = (details) => details.packingRecords
 
 export function buildBoxPackingListPdf(details) {
   const { records, columns, summary } = canonicalPackingData(details);
-  return pdfBuffer((document) => {
+  return pdfBuffer((document, logo) => {
     const left = 28, tableWidth = document.page.width - 56;
     const weights = columns.map((column) => ({
       'Camera Name': 1.8,
@@ -240,8 +247,8 @@ export function buildBoxPackingListPdf(details) {
       'Time range': 1.6,
     }[column] || 1));
     const widths = weights.map((weight) => tableWidth * weight / weights.reduce((sum, item) => sum + item, 0));
-    const drawPage = () => {
-      const top = drawPackingHeader(document, details, "List View", summary);
+    const drawPage = (firstPage = false) => {
+      const top = drawPackingHeader(document, logo, details, "List View", summary, firstPage);
       document.fillColor("#4f46e5").rect(left, top, tableWidth, 28).fill();
       let x = left;
       columns.forEach((column, i) => {
@@ -250,7 +257,7 @@ export function buildBoxPackingListPdf(details) {
       });
       return top + 28;
     };
-    let y = drawPage();
+    let y = drawPage(true);
     records.forEach((record, index) => {
       const text = columns.map((column) => column === "Snapshot" ? (record[column] ? "Open snapshot" : "No snapshot") : String(record[column] ?? "—"));
       document.font("Helvetica").fontSize(7);
@@ -273,31 +280,31 @@ export function buildBoxPackingListPdf(details) {
 export function buildIncidentListPdf(details) {
   if (isBoxPackingDetails(details)) return buildBoxPackingListPdf(details);
   const showVehicleNumber = showVehicleNumberFor(details);
-  const columns = [
+  const columnSpecs = [
     ["Sl No", "serialNumber", 25], ["Incident", "incident", showVehicleNumber ? 111 : 141],
     ["NVR", "nvr", showVehicleNumber ? 66 : 76], ["Camera", "camera", showVehicleNumber ? 72 : 82],
     ["Severity", "severity", 48], ["Status", "status", 50], ["Time", "time", 88],
     ...(showVehicleNumber ? [["Vehicle Number", "vehicleNumber", 74]] : []),
     ["Image", "image", 44],
   ];
-  return pdfBuffer((document) => {
+  return pdfBuffer((document, logo) => {
     const left = 28;
-    const tableWidth = columns.reduce((sum, [, , width]) => sum + width, 0);
+    const tableWidth = document.page.width - left * 2;
+    const totalWeight = columnSpecs.reduce((sum, [, , weight]) => sum + weight, 0);
+    const columns = columnSpecs.map(([label, key, weight]) => [label, key, weight * tableWidth / totalWeight]);
     const drawTableHeader = (top) => {
       document.fillColor(BLUE).rect(left, top, tableWidth, 24).fill();
       let x = left;
       columns.forEach(([label, , width]) => {
-        document.font("Helvetica-Bold").fontSize(7).fillColor("#ffffff").text(label, x + 3, top + 8, { width: width - 6, ellipsis: true });
+        document.font("Helvetica-Bold").fontSize(8).fillColor("#ffffff").text(label, x + 5, top + 7, { width: width - 10, height: 14, ellipsis: true });
         x += width;
       });
       return top + 24;
     };
-    const drawPage = () => {
-      drawReportHeader(document, details, "List View");
-      return drawTableHeader(58);
-    };
+    const drawPage = (firstPage = false) =>
+      drawTableHeader(drawReportHeader(document, logo, details, "List View", firstPage));
 
-    let y = drawPage();
+    let y = drawPage(true);
     details.rows.forEach((row, index) => {
       if (y + 27 > document.page.height - 30) {
         document.addPage();
@@ -308,8 +315,8 @@ export function buildIncidentListPdf(details) {
       columns.forEach(([, key, width]) => {
         const value = key === "serialNumber" ? index + 1 : key === "image" ? (row.image ? "View" : "-") : row[key];
         const linked = key === "image" && row.image;
-        document.font("Helvetica").fontSize(6.8).fillColor(linked ? BLUE : INK)
-          .text(String(value), x + 3, y + 8, { width: width - 6, height: 14, ellipsis: true, link: linked || undefined, underline: Boolean(linked) });
+        document.font("Helvetica").fontSize(8).fillColor(linked ? BLUE : INK)
+          .text(String(value ?? "-"), x + 5, y + 8, { width: width - 10, height: 14, ellipsis: true, link: linked || undefined, underline: Boolean(linked) });
         x += width;
       });
       document.strokeColor(RULE).lineWidth(0.4).moveTo(left, y + 27).lineTo(left + tableWidth, y + 27).stroke();
@@ -344,7 +351,7 @@ const concurrentMap = async (items, concurrency, worker) => {
 
 export async function buildIncidentGridPdf(details) {
   if (isBoxPackingDetails(details)) return buildBoxPackingGridPdf(details);
-  return pdfBuffer(async (document) => {
+  return pdfBuffer(async (document, logo) => {
     const margin = 28;
     const gap = 10;
     const columns = 4;
@@ -353,10 +360,8 @@ export async function buildIncidentGridPdf(details) {
     const showVehicleNumber = showVehicleNumberFor(details);
     const cardHeight = showVehicleNumber ? 156 : 146;
     let x = margin;
-    let y = 60;
+    let y = drawReportHeader(document, logo, details, "Grid View", true);
     let column = 0;
-
-    drawReportHeader(document, details, "Grid View");
     const batchSize = 24;
     for (let batchStart = 0; batchStart < details.rows.length; batchStart += batchSize) {
       const batch = details.rows.slice(batchStart, batchStart + batchSize);
@@ -366,8 +371,7 @@ export async function buildIncidentGridPdf(details) {
       batch.forEach((row, batchIndex) => {
         if (column === 0 && y + cardHeight > document.page.height - 26) {
           document.addPage();
-          drawReportHeader(document, details, "Grid View");
-          y = 60;
+          y = drawReportHeader(document, logo, details, "Grid View");
         }
         document.roundedRect(x, y, cardWidth, cardHeight, 5).fillAndStroke("#ffffff", RULE);
         document.roundedRect(x, y, cardWidth, imageHeight, 5).fill("#111827");
@@ -402,7 +406,7 @@ export async function buildIncidentGridPdf(details) {
         }
       });
     }
-    if (!details.rows.length) document.font("Helvetica").fontSize(11).fillColor(MUTED).text("No incidents were found for this period.", margin, 80);
+    if (!details.rows.length) document.font("Helvetica").fontSize(11).fillColor(MUTED).text("No incidents were found for this period.", margin, y);
   });
 }
 
@@ -410,7 +414,7 @@ export async function buildBoxPackingGridPdf(details) {
   if (details.packingReport) return buildBoxPackingListPdf(details);
   const rows = packingRows(details);
   const summary = packingSummary(rows);
-  return pdfBuffer(async (document) => {
+  return pdfBuffer(async (document, logo) => {
     const margin = 28;
     const gap = 10;
     const columns = 4;
@@ -418,7 +422,7 @@ export async function buildBoxPackingGridPdf(details) {
     const imageHeight = 76;
     const cardHeight = 155;
     let x = margin;
-    let y = drawPackingHeader(document, details, "Grid View", summary);
+    let y = drawPackingHeader(document, logo, details, "Grid View", summary, true);
     let column = 0;
     const batchSize = 24;
     for (let batchStart = 0; batchStart < rows.length; batchStart += batchSize) {
@@ -427,7 +431,7 @@ export async function buildBoxPackingGridPdf(details) {
       batch.forEach((row, batchIndex) => {
         if (column === 0 && y + cardHeight > document.page.height - 26) {
           document.addPage();
-          y = drawPackingHeader(document, details, "Grid View", summary);
+          y = drawPackingHeader(document, logo, details, "Grid View", summary);
         }
         document.roundedRect(x, y, cardWidth, cardHeight, 5).fillAndStroke("#ffffff", RULE);
         document.roundedRect(x, y, cardWidth, imageHeight, 5).fill("#111827");
@@ -480,13 +484,26 @@ export async function buildIncidentWorkbook(details) {
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }
 
+export function buildBoxPackingCsv(details) {
+  const { records, columns } = canonicalPackingData(details);
+  const quote = (value) => {
+    const raw = String(value ?? "");
+    const safe = typeof value === "string" && /^(?:\s*[=+@-]|[\t\r\n])/.test(raw) ? `'${raw}` : raw;
+    return `"${safe.replaceAll('"', '""')}"`;
+  };
+  const rows = [columns, ...records.map((record) => columns.map((column) => record[column]))];
+  return Buffer.from(`\ufeff${rows.map((row) => row.map(quote).join(",")).join("\r\n")}\r\n`);
+}
+
 export async function buildBoxPackingWorkbook(details) {
   const { records, columns } = canonicalPackingData(details);
   const workbook = new ExcelJS.Workbook();
+  const allWave = isAllWave();
+  if (allWave) workbook.creator = reportBrandName(allWave);
   const sheet = workbook.addWorksheet("Packing Report");
   sheet.columns = columns.map((column) => ({ header: column, key: column, width: /Camera|Date|Time range|Active workers/i.test(column) ? 32 : 20 }));
   sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
-  sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF4F46E5" } };
+  sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: allWave ? "FF172554" : "FF4F46E5" } };
   sheet.getRow(1).alignment = { wrapText: true, vertical: "middle" };
   records.forEach((record, index) => {
     const row = sheet.addRow({ ...record, ...(columns.includes("Snapshot") ? { Snapshot: record.Snapshot ? "Open snapshot" : "No snapshot" } : {}) });

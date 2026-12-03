@@ -1,4 +1,5 @@
-import axios from "axios";
+import { allWaveEmailLogo, attachAllWaveEmailLogo, isAllWave, reportBrandName, withRequestedReportBrand, withScheduledReportBrand, isAllWaveRequest } from '../../../utils/reportBranding.js';
+import { drawEmailReportBanner, loadReportHeaderLogo } from "./pdfHeader.js";
 import PDFDocument from "pdfkit";
 import moment from "moment-timezone";
 import mongoose from "mongoose";
@@ -26,10 +27,10 @@ import {
   buildIncidentGridPdf,
   buildIncidentListPdf,
   buildIncidentWorkbook,
+  buildBoxPackingCsv,
   incidentRowsForReport,
 } from "./incidentReport.js";
 
-const LOGO_URL = "https://stagingv2.videoraiq.com/src/assets/videoraiq-logo-color.png";
 const DEFAULT_TIMEZONE = "Asia/Kolkata";
 // Fixed label shown in the email, subject and PDF — the report's own title
 // (an internal name like "Email Test") is never surfaced to recipients.
@@ -40,7 +41,6 @@ const COMBINED_REPORT_DISPLAY_TITLE = "Attendance & Incident Report Email";
 // attachments under 20 MiB leaves room for base64 expansion and the HTML body.
 const MAX_FALLBACK_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 const V2_BLUE = "#609ff7";
-const V2_PURPLE = "#9274f5";
 let runner = null;
 let runnerBusy = false;
 
@@ -288,16 +288,6 @@ function cleanField(value, { minDigits = 0 } = {}) {
 export function csvCell(value) {
   const string = String(value ?? "");
   return /[",\r\n]/.test(string) ? `"${string.replaceAll('"', '""')}"` : string;
-}
-
-async function logoBuffer() {
-  try {
-    const response = await axios.get(LOGO_URL, { responseType: "arraybuffer", timeout: 7000 });
-    return Buffer.from(response.data);
-  } catch (error) {
-    logger.warn(`[ATTENDANCE_AUTO_EMAIL_REPORT] Logo unavailable: ${error.message}`);
-    return null;
-  }
 }
 
 export function rowFromAttendance(item, timezone, rules) {
@@ -716,10 +706,10 @@ export function csvField(value) {
   return csvCell(value);
 }
 
-export function buildCsv({ report, rows, label, timezone }) {
+export function buildCsv({ report, rows, label, timezone, allWave = isAllWave() }) {
   const table = selectTableColumns(REPORT_HEADERS, reportTableRows(rows), report?.selectedColumns);
   const meta = [
-    ["VideoraIQ Attendance Report"],
+    [`${reportBrandName(allWave)} Attendance Report`],
     ["Report", REPORT_DISPLAY_TITLE],
     ["Period", label],
     ["Timezone", timezone],
@@ -730,8 +720,8 @@ export function buildCsv({ report, rows, label, timezone }) {
   return Buffer.from(`\uFEFF${[...meta, ...body].join("\r\n")}`, "utf8");
 }
 
-export async function buildPdf({ report, rows, label, timezone, columns: columnSpec, lines: lineSpec, title, emptyText, selectedColumns = report?.selectedColumns }) {
-  const logo = await logoBuffer();
+export async function buildPdf({ report, rows, label, timezone, columns: columnSpec, lines: lineSpec, title, emptyText, allWave = isAllWave(), selectedColumns = report?.selectedColumns }) {
+  const logo = await loadReportHeaderLogo(allWave);
   return new Promise((resolve, reject) => {
     const document = new PDFDocument({ size: "A3", layout: "landscape", margin: 32 });
     const chunks = [];
@@ -803,13 +793,7 @@ export async function buildPdf({ report, rows, label, timezone, columns: columnS
     }));
     const heading = title || "Attendance Report";
     const drawHeader = () => {
-      const titleBlockWidth = 300;
-      const purpleX = document.page.width - titleBlockWidth;
-      document.rect(0, 0, document.page.width, 102).fill(V2_BLUE);
-      document.rect(purpleX, 0, titleBlockWidth, 102).fill(V2_PURPLE);
-      if (logoImage) document.image(logoImage, 36, 25, { fit: [145, 48] });
-      document.fillColor("#ffffff").font("Helvetica-Bold").fontSize(20).text(heading, purpleX, 29, { width: titleBlockWidth - 32, align: "right" });
-      document.font("Helvetica").fontSize(9).text(REPORT_DISPLAY_TITLE, purpleX, 57, { width: titleBlockWidth - 32, align: "right" });
+      drawEmailReportBanner(document, { logo: logoImage, title: heading, subtitle: REPORT_DISPLAY_TITLE, allWave });
       document.fillColor("#273657").font("Helvetica-Bold").fontSize(13).text(label, 32, 122);
       document.font("Helvetica").fontSize(9).fillColor("#61708f").text(`Timezone: ${timezone}  •  ${rows.length} attendance record${rows.length === 1 ? "" : "s"}`, 32, 142);
     };
@@ -1020,7 +1004,7 @@ function emailHtml(report, details) {
   const displayTitle = combinedReport ? COMBINED_REPORT_DISPLAY_TITLE : incidentReport
     ? (details.detectionName ? `${details.detectionName} Incident Report` : INCIDENT_REPORT_DISPLAY_TITLE)
     : REPORT_DISPLAY_TITLE;
-  const reportHeading = combinedReport ? "Attendance & Incident Report" : incidentReport ? "Incident Report" : "Attendance Report";
+  const reportHeading = details.packingReport && !combinedReport ? "Box Packing Report" : combinedReport ? "Attendance & Incident Report" : incidentReport ? "Incident Report" : "Attendance Report";
   const recordLabel = combinedReport ? "report record" : incidentReport ? "incident" : "employee attendance record";
   const preheader = `${displayTitle} — ${count} ${recordLabel}${count === 1 ? "" : "s"} · ${details.label}`;
   const buttonRows = details.files.map((file) => `<tr>${downloadButton(file)}</tr>`).join("");
@@ -1058,11 +1042,11 @@ function emailHtml(report, details) {
 
           <!-- Header -->
           <tr>
-            <td bgcolor="${MAIL.navy}" style="background:${MAIL.navy};background:linear-gradient(120deg,${MAIL.navy},${MAIL.navyDark});padding:26px 30px;">
+            <td bgcolor="${MAIL.navy}" style="background:${MAIL.navy};background:linear-gradient(120deg,${isAllWave() ? "#172554,#b84604" : `${MAIL.navy},${MAIL.navyDark}`});padding:26px 30px;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
                 <td valign="middle">
-                  <img src="${ICON.shield()}" width="24" height="24" alt="" style="vertical-align:-5px;border:0;">
-                  <span style="${SANS}font-size:21px;font-weight:800;color:#ffffff;letter-spacing:.2px;margin-left:8px;">Videora<span style="font-weight:800;">IQ</span></span>
+                  ${isAllWave() ? allWaveEmailLogo() : `<img src="${ICON.shield()}" width="24" height="24" alt="" style="vertical-align:-5px;border:0;">
+                  <span style="${SANS}font-size:21px;font-weight:800;color:#ffffff;letter-spacing:.2px;margin-left:8px;">Videora<span style="font-weight:800;">IQ</span></span>`}
                 </td>
                 <td valign="middle" align="right">
                   <span style="${SANS}font-size:19px;font-weight:800;color:#ffffff;letter-spacing:.2px;">${escapeHtml(reportHeading)}</span>
@@ -1152,7 +1136,7 @@ function emailHtml(report, details) {
                 </td>
                 <td valign="middle" style="padding-left:12px;${SANS}font-size:12.5px;line-height:1.6;color:${MAIL.tx3};">
                   This is an automated email. Please do not reply to this email.<br>
-                  Generated automatically by <span style="color:${MAIL.navy};font-weight:700;">VideoraIQ</span> &#183; ${escapeHtml(nowTz.format("YYYY"))}.
+                  Generated automatically by <span style="color:${MAIL.navy};font-weight:700;">${reportBrandName()}</span> &#183; ${escapeHtml(nowTz.format("YYYY"))}.
                 </td>
               </tr></table>
             </td>
@@ -1164,7 +1148,7 @@ function emailHtml(report, details) {
         </table>
 
         <div style="${SANS}font-size:11px;color:${MAIL.tx3};margin-top:14px;">
-          VideoraIQ &#183; Smart Surveillance Powered by AI
+          ${reportBrandName()} &#183; Smart Surveillance Powered by AI
         </div>
       </td>
     </tr>
@@ -1175,7 +1159,7 @@ function emailHtml(report, details) {
 
 // Use a fixed module name rather than the user-supplied report title.
 function safeReportName(report) {
-  if (report?.contentType === "incidents" && (report?.incidentTypes || []).length === 1 && report.incidentTypes[0] === "boxPackingDetection") return "box-packing-report";
+  if (report?.contentType === "incidents" && (report?.incidentTypes || []).length === 1 && report.incidentTypes[0] === "boxPackingDetection") return isAllWave() ? "waveIQ-box-packing-report" : "box-packing-report";
   return report?.contentType === "incidents" ? "incident-report" : "attendance-report";
 }
 
@@ -1349,6 +1333,7 @@ async function sendReportEmail(report, details, recipients) {
   };
   sendGridMail.setApiKey(config.get("sendgrid.key"));
   try {
+    attachAllWaveEmailLogo(email);
     const sendStatus = await sendGridMail.send(email);
     await trackOutboundEmail(email, sendStatus, { adminId: report.adminId, category });
     await recordDelivery(report, { period: details.label, rowCount: details.rowCount, recipients, files: details.files });
@@ -1377,7 +1362,8 @@ async function prepareIncidentReport(report, options = {}) {
       : await buildIncidentListPdf(details)
     : null;
   const xlsxBuffer = wantsXlsx ? await buildIncidentWorkbook(details) : null;
-  const delivery = await prepareReportDelivery(incidentReport, null, pdfBuffer, xlsxBuffer, null, null);
+  const csvBuffer = details.packingReport && incidentReport.formats.includes("csv") ? buildBoxPackingCsv(details) : null;
+  const delivery = await prepareReportDelivery(incidentReport, csvBuffer, pdfBuffer, xlsxBuffer, null, null);
   const { files } = delivery;
   logger.info(
     `[INCIDENT_AUTO_EMAIL_REPORT] report=${incidentReport._id} rows=${details.rowCount} ` +
@@ -1555,11 +1541,11 @@ class AttendanceAutoEmailReportService {
       const { sendTestMail, ...data } = value;
       data.timezone = timezone;
       data.schedule = normalizeSchedule(data.schedule, timezone);
-      const report = await Report.create({ ...data, adminId, createdBy: req.verified?.userData?.memberId || null });
+      const report = await Report.create({ ...data, adminId, allWaveBrand: isAllWaveRequest(req), createdBy: req.verified?.userData?.memberId || null });
       let testMailError = null;
       if (sendTestMail) {
         try {
-          await deliver(report);
+          await withRequestedReportBrand(req, () => deliver(report));
         } catch (deliverError) {
           logger.error(`[ATTENDANCE_AUTO_EMAIL_REPORT] Test mail failed after create: ${deliverError.message}`);
           testMailError = deliverError.message;
@@ -1658,7 +1644,8 @@ class AttendanceAutoEmailReportService {
       if (includesIncidents && !effectiveIncidentTypes.length) {
         return res.status(400).json(Response.validationFailResp("Validation failed", "Select at least one incident type"));
       }
-      if (includesIncidents && !effectiveFormats.some((format) => format === "pdf" || format === "xlsx")) {
+      const packingOnly = !includesAttendance && effectiveIncidentTypes.length === 1 && effectiveIncidentTypes[0] === "boxPackingDetection";
+      if (includesIncidents && !effectiveFormats.some((format) => format === "pdf" || format === "xlsx" || (packingOnly && format === "csv"))) {
         return res.status(400).json(Response.validationFailResp("Validation failed", "Incident reports require PDF or Excel format"));
       }
       if (includesIncidents && !includesAttendance && effectiveTarget.scope !== "organization") {
@@ -1677,12 +1664,12 @@ class AttendanceAutoEmailReportService {
       const timezone = await savedAdminTimezone(adminIdFrom(req));
       if (!timezone) return res.status(400).json(Response.validationFailResp("Timezone setup required", "Select and save the organisation timezone through PUT /api/v2/admin/timezone before saving an attendance auto email report."));
       if (data.schedule) data.schedule = normalizeSchedule(data.schedule, timezone);
-      Object.assign(current, data, { timezone, lastRunKey: null });
+      Object.assign(current, data, { timezone, lastRunKey: null, allWaveBrand: isAllWaveRequest(req) });
       await current.save();
       let testMailError = null;
       if (sendTestMail) {
         try {
-          await deliver(current);
+          await withRequestedReportBrand(req, () => deliver(current));
         } catch (deliverError) {
           logger.error(`[ATTENDANCE_AUTO_EMAIL_REPORT] Test mail failed after update: ${deliverError.message}`);
           testMailError = deliverError.message;
@@ -1765,7 +1752,7 @@ class AttendanceAutoEmailReportService {
         const { error } = Joi.array().items(Joi.string().email()).min(1).validate(recipients);
         if (error) return res.status(400).json(Response.validationFailResp("Validation failed", error.message));
       }
-      const details = await deliver(report, { recipients });
+      const details = await withRequestedReportBrand(req, () => deliver(report, { recipients }));
       return res.json(Response.userSuccessResp(`${reportKind(report)} report sent`, { recipients: recipients?.length ? recipients : report.recipients, recordCount: details.rowCount, period: details.label, deliveryMode: details.deliveryMode || "links", files: details.files?.map((file) => ({ format: file.format, contentType: file.contentType, url: file.url })) }));
     } catch (error) {
       logger.error(`[ATTENDANCE_AUTO_EMAIL_REPORT] Send failed: ${error.message}`);
@@ -1785,7 +1772,7 @@ class AttendanceAutoEmailReportService {
         const report = await Report.findOneAndUpdate({ _id: candidate._id, enabled: true, lastRunKey: { $ne: key } }, { $set: { lastRunKey: key } }, { new: true });
         if (!report) continue;
         try {
-          await deliver(report);
+          await withScheduledReportBrand(report, () => deliver(report));
           const update = { lastSentAt: new Date(), lastError: null };
           if (report.schedule.frequency === "custom") update.enabled = false;
           await Report.updateOne({ _id: report._id }, { $set: update });

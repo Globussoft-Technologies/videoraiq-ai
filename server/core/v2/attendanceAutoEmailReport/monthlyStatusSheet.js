@@ -1,3 +1,4 @@
+import { reportBrandName } from '../../../utils/reportBranding.js';
 import ExcelJS from "exceljs";
 import moment from "moment-timezone";
 import { SHIFT_DAY_KEYS, resolveShiftDay } from "../shifts/shifts.model.js";
@@ -303,7 +304,7 @@ const MAX_EMPLOYEE_SHEETS = 200;
  */
 export async function buildMonthlyStatusWorkbook({ rows, label, timezone, start, end, frequency = "monthly" }) {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "VideoraIQ";
+  workbook.creator = reportBrandName();
   workbook.created = new Date();
   const periodName = reportPeriodName(frequency);
 

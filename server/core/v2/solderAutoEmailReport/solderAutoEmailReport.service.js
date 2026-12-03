@@ -1,3 +1,4 @@
+import { attachAllWaveEmailLogo, withRequestedReportBrand, withScheduledReportBrand, isAllWaveRequest } from '../../../utils/reportBranding.js';
 import { customDetectionName } from "../../../utils/detectionDisplayNames.js";
 import mongoose from 'mongoose';
 import Joi from 'joi';
@@ -169,11 +170,13 @@ async function prepareEmail(report, window, timezone, detectionDisplayNames) {
   const subjectPeriod = report.schedule.frequency === 'custom'
     ? `${window.start.format('DD MMM YYYY')} – ${window.end.clone().subtract(1, 'day').format('DD MMM YYYY')}`
     : window.start.format('DD MMM YYYY');
-  return {
+  const email = {
     from: (await getMailTransport()).getMailSender(), to: report.recipients, subject: `${title} — ${subjectPeriod}`,
     text: `${title}\n${subtitle}\n${rows.length} report rows.\n${downloads.length ? 'Use the download links in this email to get the report.' : 'The report files are attached.'}`, attachments,
     html: buildEmailHtml(rows, title, subtitle, report.formats, false, downloads),
   };
+  attachAllWaveEmailLogo(email);
+  return email;
 }
 
 let indexReady;
@@ -211,7 +214,7 @@ class SolderAutoEmailReportService {
         end: moment.tz(data.schedule.endDate, 'YYYY-MM-DD', timezone).startOf('day').add(1, 'day'),
       } : { start, end };
       if (sendTest) {
-        email = await prepareEmail(report, window, timezone, admin?.detectionDisplayNames);
+        email = await withRequestedReportBrand(req, () => prepareEmail(report, window, timezone, admin?.detectionDisplayNames));
         email.subject = `[Test] ${email.subject}`;
         const result = await mail.send(email);
         await trackOutboundEmail(email, result, { adminId: report.adminId, category: 'Solder report test' }).catch((e) => logger.error(e));
@@ -267,9 +270,9 @@ class SolderAutoEmailReportService {
         if (!report) throw httpError('Schedule not found.', 404);
         if (!scopedChannel(req, report.channelId)) throw httpError('You do not have access to this schedule.', 403);
         if ((!report.enabled && data.enabled) || JSON.stringify(report.schedule?.toObject?.() || report.schedule) !== JSON.stringify(data.schedule)) report.activeFrom = new Date();
-        Object.assign(report, data);
+        Object.assign(report, data, { allWaveBrand: isAllWaveRequest(req) });
         await report.save();
-      } else report = await Report.create({ ...data, ...account });
+      } else report = await Report.create({ ...data, ...account, allWaveBrand: isAllWaveRequest(req) });
       return res.json(Response.userSuccessResp('Email schedule saved.', report));
     } catch (error) {
       if (error.code === 11000) return fail(res, httpError('A schedule with this name already exists for this report.', 409));
@@ -334,7 +337,7 @@ class SolderAutoEmailReportService {
     } catch (error) { if (error.code === 11000) return; throw error; }
     let email;
     try {
-      email = await prepareEmail(report, window, timezone, admin?.detectionDisplayNames);
+      email = await withScheduledReportBrand(report, () => prepareEmail(report, window, timezone, admin?.detectionDisplayNames));
       // Check enabled state again immediately before sending; generation can be slow.
       if (!await Report.exists({ _id: report._id, enabled: true, updatedAt: report.updatedAt })) {
         await Delivery.deleteOne({ _id: delivery._id, token, status: 'preparing' });

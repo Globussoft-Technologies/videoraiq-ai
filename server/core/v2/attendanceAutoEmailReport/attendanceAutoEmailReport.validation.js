@@ -66,7 +66,8 @@ const validateContentSelection = (value, helpers) => {
     if (!value.incidentTypes?.length) {
       return helpers.error("any.custom", { message: "Select at least one incident type" });
     }
-    if (!(value.formats || []).some((format) => format === "pdf" || format === "xlsx")) {
+    const packingOnly = !contentTypes.includes("attendance") && value.incidentTypes.length === 1 && value.incidentTypes[0] === "boxPackingDetection";
+    if (!(value.formats || []).some((format) => format === "pdf" || format === "xlsx" || (packingOnly && format === "csv"))) {
       return helpers.error("any.custom", { message: "Incident reports require PDF or Excel format" });
     }
     if (!contentTypes.includes("attendance") && value.target?.scope && value.target.scope !== "organization") {

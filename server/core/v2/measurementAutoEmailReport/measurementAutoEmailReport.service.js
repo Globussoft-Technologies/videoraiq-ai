@@ -1,11 +1,10 @@
+import { allWaveLogo, allWaveEmailLogo, attachAllWaveEmailLogo, isAllWave, reportBrandName, withRequestedReportBrand, withScheduledReportBrand, isAllWaveRequest, fillWaveIqPdfHeader, readReportLogo } from '../../../utils/reportBranding.js';
 import PDFDocument from "pdfkit";
 import ExcelJS from "exceljs";
 import moment from "moment-timezone";
 import sendGridMail from "@sendgrid/mail";
 import config from "config";
 import Joi from "joi";
-import path from "path";
-import { fileURLToPath } from "url";
 import Response from "../../../utils/response.js";
 import logger from "../../../utils/logger.js";
 import { putMediaV2 as putMedia } from "../adminStorage/mediaStorage.v2.js";
@@ -17,12 +16,6 @@ import { formatWhen12 } from "./formatWhen.js";
 import Report from "./measurementAutoEmailReport.model.js";
 import { createReportSchema, updateReportSchema } from "./measurementAutoEmailReport.validation.js";
 import { trackFailedEmail, trackOutboundEmail } from "../emailMonitoring/emailTracker.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// Same PNG used by the client's own "Download Report" PDF export
-// (client_v2/src/assets/videoraiq-logo-white.png), kept as a server-side copy
-// so pdfkit can embed it without reaching into the frontend package.
-const LOGO_PATH = path.join(__dirname, "../../../assets/videoraiq-logo-white.png");
 
 const DEFAULT_TIMEZONE = "Asia/Kolkata";
 const REPORT_DISPLAY_TITLE = "Mattress QC Report";
@@ -241,7 +234,7 @@ function buildCsv({ rows, label, withSnaps = true }) {
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = [
-    ["VideoraIQ"],
+    [reportBrandName()],
     ["Mattress Measurement Logs"],
     [label],
     [`Generated on ${moment().format("DD/MM/YYYY hh:mm A")}`],
@@ -256,7 +249,7 @@ async function buildXlsx({ rows, label, withSnaps = true }) {
   const headers = headersFor(withSnaps);
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Measurement Records");
-  ws.addRow(["VideoraIQ"]);
+  ws.addRow([reportBrandName()]);
   ws.addRow(["Mattress Measurement Logs"]);
   ws.addRow([label]);
   ws.addRow([`Generated on ${moment().format("DD/MM/YYYY hh:mm A")}`]);
@@ -329,28 +322,30 @@ function buildPdf({ rows, label, withSnaps = true }) {
     const bandTop = BAND_TOP;
     const bandBottom = bandTop + BAND_HEIGHT;
 
-    doc.roundedRect(pageLeft, bandTop, tableWidth, BAND_HEIGHT, 4).fill(BAND_NAVY);
+    if (!fillWaveIqPdfHeader(doc, pageLeft, bandTop, tableWidth, BAND_HEIGHT, 4)) {
+      doc.roundedRect(pageLeft, bandTop, tableWidth, BAND_HEIGHT, 4).fill(BAND_NAVY);
 
-    // Diagonal accent, clipped to the band's rounded rect so it can't bleed
-    // past the band's left edge / corners.
-    doc.save();
-    doc.roundedRect(pageLeft, bandTop, tableWidth, BAND_HEIGHT, 4).clip();
-    doc.polygon(
-      [pageLeft, bandTop],
-      [pageLeft + 105, bandTop],
-      [pageLeft, bandTop + BAND_HEIGHT],
-    ).fill(BAND_TRIANGLE);
-    doc.restore();
+      // Diagonal accent, clipped to the band's rounded rect so it can't bleed
+      // past the band's left edge / corners.
+      doc.save();
+      doc.roundedRect(pageLeft, bandTop, tableWidth, BAND_HEIGHT, 4).clip();
+      doc.polygon(
+        [pageLeft, bandTop],
+        [pageLeft + 105, bandTop],
+        [pageLeft, bandTop + BAND_HEIGHT],
+      ).fill(BAND_TRIANGLE);
+      doc.restore();
+    }
 
     // Logo — native 2560×723 (≈3.54:1); fit to a fixed height, vertically centered.
     const logoH = 26;
     const logoW = logoH * (2560 / 723);
     const logoX = pageLeft + 16;
     try {
-      doc.image(LOGO_PATH, logoX, bandTop + (BAND_HEIGHT - logoH) / 2, { height: logoH });
+      doc.image(isAllWave() ? allWaveLogo(true) : readReportLogo("videoraiq-logo-white.png"), logoX, bandTop + (BAND_HEIGHT - logoH) / 2, { height: logoH });
     } catch {
       doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(10)
-        .text("VideoraIQ", logoX, bandTop + BAND_HEIGHT / 2 - 5);
+        .text(reportBrandName(), logoX, bandTop + BAND_HEIGHT / 2 - 5);
     }
 
     // Divider, clear of the logo's rendered width.
@@ -639,11 +634,11 @@ function emailHtml(report, details) {
 
           <!-- Header -->
           <tr>
-            <td bgcolor="${MAIL.violet}" style="background:${MAIL.violet};background:linear-gradient(120deg,${MAIL.blue},${MAIL.violet});padding:26px 30px;">
+            <td bgcolor="${MAIL.violet}" style="background:${MAIL.violet};background:linear-gradient(120deg,${isAllWave() ? "#172554,#b84604" : `${MAIL.blue},${MAIL.violet}`});padding:26px 30px;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
                 <td valign="middle">
-                  <img src="${MAIL_ICON.shieldWhite}" width="24" height="24" alt="" style="vertical-align:-5px;border:0;">
-                  <span style="${SANS}font-size:21px;font-weight:800;color:#ffffff;letter-spacing:.2px;margin-left:8px;">Videora<span style="font-weight:800;">IQ</span></span>
+                  ${isAllWave() ? allWaveEmailLogo() : `<img src="${MAIL_ICON.shieldWhite}" width="24" height="24" alt="" style="vertical-align:-5px;border:0;">
+                  <span style="${SANS}font-size:21px;font-weight:800;color:#ffffff;letter-spacing:.2px;margin-left:8px;">Videora<span style="font-weight:800;">IQ</span></span>`}
                 </td>
                 <td valign="middle" align="right">
                   <span style="${SANS}font-size:19px;font-weight:800;color:#ffffff;letter-spacing:.2px;">${escapeHtml(REPORT_DISPLAY_TITLE)}</span>
@@ -741,7 +736,7 @@ function emailHtml(report, details) {
                 </td>
                 <td valign="middle" style="padding-left:12px;${SANS}font-size:12.5px;line-height:1.6;color:${MAIL.tx3};">
                   This is an automated email. Please do not reply to this email.<br>
-                  Generated automatically by <span style="color:${MAIL.navy};font-weight:700;">VideoraIQ</span> &#183; ${escapeHtml(nowTz.format("DD/MM/YYYY hh:mm A"))}.
+                  Generated automatically by <span style="color:${MAIL.navy};font-weight:700;">${reportBrandName()}</span> &#183; ${escapeHtml(nowTz.format("DD/MM/YYYY hh:mm A"))}.
                 </td>
               </tr></table>
             </td>
@@ -753,7 +748,7 @@ function emailHtml(report, details) {
         </table>
 
         <div style="${SANS}font-size:11px;color:${MAIL.tx3};margin-top:14px;">
-          VideoraIQ &#183; Smart Surveillance Powered by AI
+          ${reportBrandName()} &#183; Smart Surveillance Powered by AI
         </div>
       </td>
     </tr>
@@ -840,6 +835,7 @@ async function deliver(report, options = {}) {
 
   sendGridMail.setApiKey(config.get("sendgrid.key"));
   try {
+    attachAllWaveEmailLogo(email);
     const sendStatus = await sendGridMail.send(email);
     await trackOutboundEmail(email, sendStatus, { adminId: report.adminId, category: "Measurement report" });
     await recordDelivery(report, { period: label, rowCount: details.rowCount, recipients, files });
@@ -889,6 +885,7 @@ class MeasurementAutoEmailReportService {
       data.timezone = timezone;
       data.schedule = normalizeSchedule(data.schedule);
       const report = await Report.create({
+        allWaveBrand: isAllWaveRequest(req),
         ...data,
         adminId,
         createdBy: req.verified?.userData?.memberId || null,
@@ -897,7 +894,7 @@ class MeasurementAutoEmailReportService {
       let testMailError = null;
       if (sendTestMail) {
         try {
-          await deliver(report);
+          await withRequestedReportBrand(req, () => deliver(report));
         } catch (e) {
           testMailError = e.message;
         }
@@ -998,13 +995,13 @@ class MeasurementAutoEmailReportService {
       if (!current) return res.status(404).json(Response.notFoundResp("Schedule not found"));
       const { sendTestMail, ...data } = value;
       if (data.schedule) data.schedule = normalizeSchedule(data.schedule);
-      Object.assign(current, data, { lastRunKey: null });
+      Object.assign(current, data, { lastRunKey: null, allWaveBrand: isAllWaveRequest(req) });
       await current.save();
 
       let testMailError = null;
       if (sendTestMail) {
         try {
-          await deliver(current);
+          await withRequestedReportBrand(req, () => deliver(current));
         } catch (e) {
           testMailError = e.message;
         }
@@ -1042,7 +1039,7 @@ class MeasurementAutoEmailReportService {
         const { error } = Joi.array().items(Joi.string().email()).min(1).validate(recipients);
         if (error) return res.status(400).json(Response.validationFailResp("Validation failed", error.message));
       }
-      const details = await deliver(report, { recipients });
+      const details = await withRequestedReportBrand(req, () => deliver(report, { recipients }));
       return res.json(
         Response.userSuccessResp("Report sent", {
           recipients: recipients?.length ? recipients : report.recipients,
@@ -1077,7 +1074,7 @@ class MeasurementAutoEmailReportService {
         );
         if (!report) continue;
         try {
-          await deliver(report);
+          await withScheduledReportBrand(report, () => deliver(report));
           const update = { lastSentAt: new Date(), lastError: null };
           if (report.schedule.frequency === "custom") update.enabled = false;
           await Report.updateOne({ _id: report._id }, { $set: update });

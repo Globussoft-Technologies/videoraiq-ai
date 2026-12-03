@@ -1,3 +1,4 @@
+import { allWaveLogo, allWaveEmailLogo, isAllWave, reportBrandName, fillWaveIqPdfHeader } from '../../../utils/reportBranding.js';
 import PDFDocument from 'pdfkit';
 import ExcelJS from 'exceljs';
 import { readFile } from 'node:fs/promises';
@@ -9,6 +10,7 @@ export const LOGO_CID = 'solder-report-logo@videoraiq';
 
 let logoPromise;
 export const logoBuffer = () => {
+  if (isAllWave()) return Promise.resolve(allWaveLogo(true));
   logoPromise ||= readFile(LOGO_PATH)
     .catch(() => { logoPromise = null; return null; });
   return logoPromise;
@@ -66,8 +68,8 @@ export function buildEmailHtml(rows, title, subtitle, formats, hasLogo = true, d
     <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${count} solder report record${count === 1 ? '' : 's'} · ${escapeHtml(period)}</div>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eef2fa"><tr><td align="center" style="padding:28px 14px;">
       <table role="presentation" width="600" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="width:600px;max-width:100%;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid ${COLORS.border};box-shadow:0 10px 30px rgba(18,58,143,.10);">
-        <tr><td bgcolor="#173b8d" style="background:#173b8d;background:linear-gradient(120deg,#173b8d,#123476);padding:26px 30px;">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="middle"><img src="${EMAIL_ICONS.shieldWhite}" width="24" height="24" alt="" style="vertical-align:-6px;border:0;"><span style="font-size:21px;font-weight:800;color:#ffffff;letter-spacing:.2px;margin-left:8px;">VideoraIQ</span></td><td valign="middle" align="right"><span style="font-size:19px;font-weight:800;color:#ffffff;">Solder Line Report</span><span style="display:inline-block;width:42px;height:42px;margin-left:10px;background:rgba(255,255,255,.16);border-radius:11px;vertical-align:middle;text-align:center;line-height:42px;"><img src="${EMAIL_ICONS.calendar}" width="19" height="19" alt="" style="vertical-align:-4px;border:0;"></span></td></tr></table>
+        <tr><td bgcolor="#173b8d" style="background:#173b8d;background:linear-gradient(120deg,${isAllWave() ? "#172554,#b84604" : "#173b8d,#123476"});padding:26px 30px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="middle">${isAllWave() ? allWaveEmailLogo() : `<img src="${EMAIL_ICONS.shieldWhite}" width="24" height="24" alt="" style="vertical-align:-6px;border:0;"><span style="font-size:21px;font-weight:800;color:#ffffff;letter-spacing:.2px;margin-left:8px;">${reportBrandName()}</span>`}</td><td valign="middle" align="right"><span style="font-size:19px;font-weight:800;color:#ffffff;">Solder Line Report</span><span style="display:inline-block;width:42px;height:42px;margin-left:10px;background:rgba(255,255,255,.16);border-radius:11px;vertical-align:middle;text-align:center;line-height:42px;"><img src="${EMAIL_ICONS.calendar}" width="19" height="19" alt="" style="vertical-align:-4px;border:0;"></span></td></tr></table>
         </td></tr>
         <tr><td style="padding:30px 30px 8px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="top">
           <div style="font-size:28px;font-weight:800;color:${COLORS.ink};line-height:1.15;">Solder Line Report Email</div>
@@ -78,9 +80,9 @@ export function buildEmailHtml(rows, title, subtitle, formats, hasLogo = true, d
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:28px 0 20px;"><tr><td style="border-top:1px dashed ${COLORS.border};font-size:0;line-height:0;">&nbsp;</td><td width="150" align="center" style="font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:${COLORS.muted};white-space:nowrap;">${linked ? 'Download report' : 'Report files'}</td><td style="border-top:1px dashed ${COLORS.border};font-size:0;line-height:0;">&nbsp;</td></tr></table>
           <table role="presentation" cellpadding="0" cellspacing="0" align="center"><tr>${linked ? buttons : `<td align="center" style="font-size:14px;line-height:1.6;color:${COLORS.muted};">The report file${formats.length === 1 ? ' is' : 's are'} attached to this email.</td>`}</tr></table>
         </td></tr>
-        <tr><td bgcolor="#f3f5fa" style="background:#f3f5fa;padding:20px 30px;border-top:1px solid ${COLORS.border};"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td valign="top" width="46"><span style="display:inline-block;width:36px;height:36px;background:#ffffff;border:1px solid ${COLORS.border};border-radius:50%;text-align:center;line-height:36px;"><img src="${EMAIL_ICONS.shield}" width="18" height="18" alt="" style="vertical-align:-4px;border:0;"></span></td><td valign="middle" style="padding-left:12px;font-size:12.5px;line-height:1.6;color:${COLORS.muted};">This is an automated email. Please do not reply to this email.<br>Generated automatically by <strong style="color:#173b8d;">VideoraIQ</strong>.</td></tr></table></td></tr>
+        <tr><td bgcolor="#f3f5fa" style="background:#f3f5fa;padding:20px 30px;border-top:1px solid ${COLORS.border};"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td valign="top" width="46"><span style="display:inline-block;width:36px;height:36px;background:#ffffff;border:1px solid ${COLORS.border};border-radius:50%;text-align:center;line-height:36px;"><img src="${EMAIL_ICONS.shield}" width="18" height="18" alt="" style="vertical-align:-4px;border:0;"></span></td><td valign="middle" style="padding-left:12px;font-size:12.5px;line-height:1.6;color:${COLORS.muted};">This is an automated email. Please do not reply to this email.<br>Generated automatically by <strong style="color:#173b8d;">${reportBrandName()}</strong>.</td></tr></table></td></tr>
         <tr><td height="4" style="height:4px;font-size:0;line-height:0;background:linear-gradient(90deg,#173b8d,#0f766e);">&nbsp;</td></tr>
-      </table><div style="font-size:11px;color:#8a99b1;margin-top:14px;">VideoraIQ · Smart Surveillance Powered by AI</div>
+      </table><div style="font-size:11px;color:#8a99b1;margin-top:14px;">${reportBrandName()} · Smart Surveillance Powered by AI</div>
     </td></tr></table>
   </body></html>`;
 }
@@ -110,15 +112,18 @@ export async function buildReportPdf(rows, title, subtitle) {
       let y;
       let logoDrawn = false;
       const banner = (part) => {
-        const bands = 80;
-        for (let band = 0; band < bands; band++) {
-          doc.rect(left + band * width / bands, 26, width / bands + 0.2, 82).fill(headerColor(band / (bands - 1)));
+        const waveIq = fillWaveIqPdfHeader(doc, left, 26, width, 82);
+        if (!waveIq) {
+          const bands = 80;
+          for (let band = 0; band < bands; band++) {
+            doc.rect(left + band * width / bands, 26, width / bands + 0.2, 82).fill(headerColor(band / (bands - 1)));
+          }
         }
         if (logo && !logoDrawn) doc.image(logo, left + 16, 47, { fit: [128, 38] });
-        else if (!logoDrawn) doc.font('Helvetica-Bold').fontSize(17).fillColor(COLORS.navy).text('VideoraIQ', left + 16, 55, { width: 130, lineBreak: false });
+        else if (!logoDrawn) doc.font('Helvetica-Bold').fontSize(17).fillColor(COLORS.navy).text(reportBrandName(), left + 16, 55, { width: 130, lineBreak: false });
         logoDrawn = true;
-        doc.font('Helvetica-Bold').fontSize(15).fillColor(COLORS.ink).text(reportHeading(title), left + 165, 48, { width: width - 185, height: 34, align: 'right', ellipsis: true });
-        doc.font('Helvetica').fontSize(9).fillColor(COLORS.ink).text(reportPeriodDisplay(subtitle), left + 165, 86, { width: width - 185, align: 'right', lineBreak: false });
+        doc.font('Helvetica-Bold').fontSize(15).fillColor(waveIq ? '#172554' : COLORS.ink).text(reportHeading(title), left + 165, 48, { width: width - 185, height: 34, align: 'right', ellipsis: true });
+        doc.font('Helvetica').fontSize(9).fillColor(waveIq ? '#172554' : COLORS.ink).text(reportPeriodDisplay(subtitle), left + 165, 86, { width: width - 185, align: 'right', lineBreak: false });
         doc.font('Helvetica').fontSize(9).fillColor(COLORS.muted).text(subtitle, left, 123, { width, height: 28, ellipsis: true });
         doc.font('Helvetica-Bold').fontSize(9).fillColor(COLORS.ink).text(`${recordCount} report record${recordCount === 1 ? '' : 's'}${groups.length > 1 ? `  |  Columns ${part + 1} of ${groups.length}` : ''}`, left, 153, { lineBreak: false });
         y = 175;
@@ -179,7 +184,7 @@ export async function buildReportPdf(rows, title, subtitle) {
         // Footers sit below the content margin; don't let PDFKit add a page.
         doc.page.margins.bottom = 0;
         doc.moveTo(left, doc.page.height - 39).lineTo(left + width, doc.page.height - 39).strokeColor(COLORS.border).stroke();
-        doc.font('Helvetica').fontSize(8).fillColor(COLORS.muted).text('VideoraIQ | Automatically generated report', left, doc.page.height - 30, { lineBreak: false });
+        doc.font('Helvetica').fontSize(8).fillColor(COLORS.muted).text(`${reportBrandName()} | Automatically generated report`, left, doc.page.height - 30, { lineBreak: false });
         doc.text(`Page ${i + 1} of ${pages.count}`, left, doc.page.height - 30, { width, align: 'right', lineBreak: false });
         doc.page.margins.bottom = 30;
       }
@@ -191,7 +196,7 @@ export async function buildReportPdf(rows, title, subtitle) {
 export async function buildReportXlsx(rows, title, subtitle) {
   const table = reportTable(rows), workbook = new ExcelJS.Workbook();
   const recordCount = rows.filter((row) => row[Object.keys(row)[0]] !== 'TOTAL').length;
-  workbook.creator = 'VideoraIQ';
+  workbook.creator = reportBrandName();
   const sheet = workbook.addWorksheet('Report', { views: [{ state: 'frozen', xSplit: 1, ySplit: 4 }] });
   const columns = Math.max(1, table.headers.length);
   sheet.mergeCells(1, 1, 1, columns);
@@ -279,9 +284,9 @@ function buildEmailHtmlLegacy(rows, title, subtitle, formats, hasLogo = true, do
         <p style="margin:26px 0 14px;text-align:center;letter-spacing:1.5px;color:#8a99b1;font-size:12px;font-weight:bold;">${linked ? 'DOWNLOAD REPORT' : 'REPORT FILES'}</p>
         ${linked ? `<table role="presentation" align="center" cellpadding="0" cellspacing="0"><tr>${buttons}</tr></table>` : `<p style="margin:0;text-align:center;font-size:14px;line-height:1.6;color:${COLORS.muted};">The ${formats.length === 1 ? 'requested report is' : 'requested reports are'} attached to this email. Open or save ${formats.length === 1 ? 'the file' : 'the files'} to view the full report.</p>`}
       </td></tr>
-      <tr><td bgcolor="#f3f5fa" style="padding:20px 30px;border-top:1px solid ${COLORS.border};font-size:12px;color:${COLORS.muted};line-height:1.7;">This is an automated email. Please do not reply.<br>Generated automatically by <strong style="color:#173b8d;">VideoraIQ</strong>.</td></tr>
+      <tr><td bgcolor="#f3f5fa" style="padding:20px 30px;border-top:1px solid ${COLORS.border};font-size:12px;color:${COLORS.muted};line-height:1.7;">This is an automated email. Please do not reply.<br>Generated automatically by <strong style="color:#173b8d;">${reportBrandName()}</strong>.</td></tr>
       <tr><td height="4" bgcolor="${COLORS.teal}"></td></tr>
     </table>
-    <p style="font-size:11px;color:#8a99b1;margin-top:18px;">VideoraIQ · Smart Surveillance Powered by AI</p>
+    <p style="font-size:11px;color:#8a99b1;margin-top:18px;">${reportBrandName()} · Smart Surveillance Powered by AI</p>
   </td></tr></table></body></html>`;
 }

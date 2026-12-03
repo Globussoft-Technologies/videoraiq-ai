@@ -1,3 +1,4 @@
+import { reportBrandName } from '../../../utils/reportBranding.js';
 import ExcelJS from "exceljs";
 import { selectTableColumns } from "./reportColumns.js";
 import { buildPdf, csvField, csvCell, imageCell, shiftNameFor, shiftTimingsFor } from "./attendanceAutoEmailReport.service.js";
@@ -109,7 +110,7 @@ const EMPTY_TEXT = "No breaks were recorded for this period.";
 
 export function buildBreakCsv({ rows, label, timezone }) {
   const meta = [
-    ["VideoraIQ Break Logs"],
+    [`${reportBrandName()} Break Logs`],
     ["Report", TITLE],
     ["Period", label],
     ["Timezone", timezone],
@@ -143,7 +144,7 @@ export async function buildBreakWorkbook({ rows, label, timezone, selectedColumn
   const table = selectTableColumns(BREAK_HEADERS, breakTableRows(rows), selectedColumns);
   const columns = table.headers.map((header) => BREAK_COLUMNS.find((column) => column.header === header));
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "VideoraIQ";
+  workbook.creator = reportBrandName();
   workbook.created = new Date();
   const sheet = workbook.addWorksheet("Break Logs");
 

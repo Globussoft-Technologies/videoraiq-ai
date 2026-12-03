@@ -65,6 +65,7 @@ const attendanceAutoEmailReportSchema = new mongoose.Schema(
     reportType: { type: String, enum: ["comparison", "review", "hourly", "total"], default: "total" },
     pdfLayout: { type: String, enum: ["list", "grid"], default: "list" },
     adminId: { type: mongoose.Schema.Types.ObjectId, ref: "Admin", required: true, index: true },
+    allWaveBrand: { type: Boolean, default: false },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "users", default: null },
     recipients: [{ type: String, required: true, lowercase: true, trim: true }],
     // Snapshot of Admin.timezone. It is assigned server-side, never selected

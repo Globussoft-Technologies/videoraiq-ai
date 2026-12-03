@@ -1,3 +1,4 @@
+import { reportBrandName, isAllWave } from '../../../utils/reportBranding.js';
 import ExcelJS from "exceljs";
 
 const NAVY = "FF26358C";
@@ -53,9 +54,9 @@ function worksheetValue(value) {
 }
 
 /** Daily workbook using the PDF's expanded day/session/total table. */
-export async function buildAttendanceWorkbook({ headers, lines, label, timezone, rowCount, displayTitle }) {
+export async function buildAttendanceWorkbook({ headers, lines, label, timezone, rowCount, displayTitle, allWave = isAllWave() }) {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "VideoraIQ";
+  workbook.creator = reportBrandName(allWave);
   workbook.created = new Date();
 
   const sheet = workbook.addWorksheet("Attendance Report", {
@@ -75,13 +76,13 @@ export async function buildAttendanceWorkbook({ headers, lines, label, timezone,
   if (lastColumn > 1) sheet.mergeCells(1, titleColumn, 2, lastColumn);
 
   const brand = sheet.getCell(1, 1);
-  brand.value = "VideoraIQ";
+  brand.value = reportBrandName(allWave);
   brand.font = { bold: true, size: 24, color: { argb: "FFFFFFFF" } };
   brand.fill = { type: "pattern", pattern: "solid", fgColor: { argb: BLUE } };
   brand.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
 
   const title = lastColumn > 1 ? sheet.getCell(1, titleColumn) : sheet.getCell(1, 1);
-  title.value = displayTitle || (lastColumn > 1 ? "Attendance Report" : "VideoraIQ Attendance Report");
+  title.value = displayTitle || (lastColumn > 1 ? "Attendance Report" : `${reportBrandName(allWave)} Attendance Report`);
   title.font = { bold: true, size: 20, color: { argb: "FFFFFFFF" } };
   title.fill = { type: "pattern", pattern: "solid", fgColor: { argb: PURPLE } };
   title.alignment = { vertical: "middle", horizontal: "center" };

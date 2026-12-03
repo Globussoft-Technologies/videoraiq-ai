@@ -1,0 +1,74 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { existsSync, readFileSync } from 'node:fs';
+import config from 'config';
+
+const deliveryBrand = new AsyncLocalStorage();
+export const isAllWave = () => deliveryBrand.getStore() === true;
+
+export function isAllWaveRequest(req) {
+  const allWaveOrigin = config.get('allWaveOrigin');
+  const { origin, referer, host } = req.headers ?? {};
+  if (origin !== undefined) return origin === allWaveOrigin;
+  if (referer) {
+    try {
+      return new URL(referer).origin === allWaveOrigin;
+    } catch {
+      return false;
+    }
+  }
+  return req.secure === true && Boolean(host) && `https://${host.toLowerCase()}` === allWaveOrigin;
+}
+
+export function withRequestedReportBrand(req, deliver) {
+  return deliveryBrand.run(isAllWaveRequest(req), deliver);
+}
+
+export function withScheduledReportBrand(report, deliver) {
+  return deliveryBrand.run(report.allWaveBrand === true, deliver);
+}
+export const reportBrandName = (allWave = isAllWave()) => allWave ? 'waveIQ' : 'VideoraIQ';
+
+const frontendAssetDirs = [
+  new URL('../../client_v2/src/assets/', import.meta.url),
+  new URL('../../../client_v2/src/assets/', import.meta.url),
+];
+const logos = {};
+export function readReportLogo(filename) {
+  if (!logos[filename]) {
+    const paths = frontendAssetDirs.map((directory) => new URL(encodeURIComponent(filename), directory));
+    const source = paths.find((path) => existsSync(path));
+    if (!source) throw new Error(`Missing frontend logo asset: ${filename}. Make client_v2/src/assets available to the backend.`);
+    logos[filename] = readFileSync(source);
+  }
+  return logos[filename];
+}
+
+export function allWaveLogo(onDark = false) {
+  return readReportLogo(onDark ? 'waveiq-logo-transparent.png' : 'waveIQ Tech-Eye Logo with Tagline.png');
+}
+
+const LOGO_CID = 'waveiq-brand@videoraiq';
+export const allWaveEmailLogo = (width = 116) =>
+  `<img src="cid:${LOGO_CID}" alt="waveIQ" width="${width}" style="max-width:${width}px;height:auto;display:block;border:0;">`;
+
+export function attachAllWaveEmailLogo(email, onDark = true) {
+  if (!isAllWave() || !email.html?.includes(`cid:${LOGO_CID}`)) return;
+  email.attachments = [...(email.attachments || []), {
+    content: allWaveLogo(onDark).toString('base64'),
+    filename: 'waveiq.png',
+    type: 'image/png',
+    disposition: 'inline',
+    content_id: LOGO_CID,
+  }];
+}
+
+export function fillWaveIqPdfHeader(doc, x, y, width, height, radius = 0, allWave = isAllWave()) {
+  if (!allWave) return false;
+  const gradient = doc.linearGradient(x, y, x + width, y)
+    .stop(0, '#172554')
+    .stop(1, '#FA7D2E');
+  if (radius) doc.roundedRect(x, y, width, height, radius);
+  else doc.rect(x, y, width, height);
+  doc.fill(gradient);
+  return true;
+}

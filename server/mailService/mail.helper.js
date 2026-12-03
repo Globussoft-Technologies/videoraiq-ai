@@ -1,3 +1,4 @@
+import { allWaveEmailLogo, attachAllWaveEmailLogo, isAllWave } from '../utils/reportBranding.js';
 
 import sendGridMail from '@sendgrid/mail';
 import config from 'config';
@@ -163,7 +164,13 @@ class MailHelper {
             },
         );
 
+        if (isAllWave()) {
+            html = html.replace(/<img\b[^>]*>/gi, (tag) =>
+                tag.includes(EMAIL_LOGO_URL) ? allWaveEmailLogo(180) : tag,
+            );
+        }
         email.html = html;
+        attachAllWaveEmailLogo(email, false);
         // Data URIs keep the icons visible without creating downloadable MIME attachments.
     }
 

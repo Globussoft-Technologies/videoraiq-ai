@@ -49,6 +49,7 @@ const measurementAutoEmailReportSchema = new mongoose.Schema(
   {
     title: { type: String, required: true, trim: true },
     adminId: { type: mongoose.Schema.Types.ObjectId, ref: "Admin", required: true, index: true },
+    allWaveBrand: { type: Boolean, default: false },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "users", default: null },
     recipients: [{ type: String, required: true, lowercase: true, trim: true }],
     // Snapshot of Admin.timezone — assigned server-side, never chosen per report.

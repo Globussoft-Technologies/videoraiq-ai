@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 
 const schema = new mongoose.Schema({
   adminId: { type: mongoose.Schema.Types.ObjectId, required: true, index: true },
+  allWaveBrand: { type: Boolean, default: false },
   userId: { type: String, required: true },
   channelId: { type: mongoose.Schema.Types.ObjectId, required: true },
   title: { type: String, required: true, trim: true },
