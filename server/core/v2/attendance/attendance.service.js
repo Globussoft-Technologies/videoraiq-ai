@@ -41,16 +41,13 @@ import {
 } from "../../v1/attendance/checkoutCarryOver.js";
 import { getRequestTimezone } from "../../../utils/timezone.js";
 import { attendanceEmailRecipients } from "../../v1/attendance/attendanceEmailRecipients.js";
-// Reused so Attendance Logs exports render byte-for-byte the same spreadsheet
-// layout as the scheduled auto email report (multi-row sessions + totals).
+// Reuse the emailed report's attendance values and list layout.
 import {
   rowFromAttendance,
   applyPeriodTotals,
   buildCsv,
   buildPdf,
-  REPORT_HEADERS,
-  reportTableRows,
-  formatLateDuration,
+  emailAttendanceTable,
 } from "../attendanceAutoEmailReport/attendanceAutoEmailReport.service.js";
 import { buildAttendanceWorkbook } from "../attendanceAutoEmailReport/attendanceWorkbook.js";
 const ImageView = config.get("ImageView");
@@ -321,8 +318,14 @@ class AttendanceService {
         ? shiftMap.get(String(employee.shiftId)) || null
         : null,
     }));
+    const selectedShiftIds = req.query?.shiftIds
+      ? new Set(parseObjectIds(req.query.shiftIds).map(String))
+      : null;
+    const filteredRoster = selectedShiftIds
+      ? rosterWithShifts.filter((employee) => selectedShiftIds.has(String(employee.shiftId?._id)))
+      : rosterWithShifts;
 
-    const expectedEmployees = rosterWithShifts.filter((employee) =>
+    const expectedEmployees = filteredRoster.filter((employee) =>
       shiftExpectsEmployeeOnDate(employee.shiftId, startOfDay)
     );
     const expectedEmployeeIds = expectedEmployees.map((employee) => employee._id);
@@ -368,7 +371,7 @@ class AttendanceService {
 
     return {
       rows,
-      totalEmployees: rosterWithShifts.length,
+      totalEmployees: filteredRoster.length,
       targetDate,
     };
   }
@@ -1008,6 +1011,7 @@ class AttendanceService {
 
       const nvrIds = nvrId ? parseObjectIds(nvrId) : [];
       const channelIds = channelId ? parseObjectIds(channelId) : [];
+      const requestedShiftIds = req.query.shiftIds ? parseObjectIds(req.query.shiftIds) : [];
 
       // channels`
       const authorizedChannelIds = toObjectIds(authorizedChannels);
@@ -1265,6 +1269,7 @@ class AttendanceService {
           { $cond: ['$__rosterOverride.isOff', null, '$__rosterOverride.shiftId'] },
           { $cond: [{ $ne: [{ $ifNull: ['$__effectiveAssignment', null] }, null] }, '$__effectiveAssignment.shiftId', '$employee.shiftId'] },
         ] }),
+        ...(requestedShiftIds.length ? [{ $match: { 'shift._id': { $in: requestedShiftIds } } }] : []),
         { $addFields: { shift: { $cond: [
           { $and: [
             { $ne: [{ $ifNull: ['$shift', null] }, null] },
@@ -1543,21 +1548,22 @@ class AttendanceService {
       // Interactive downloads use the branding of the frontend that requested them.
       const allWave = isAllWaveRequest(req);
       if (format === "pdf") {
-        const buffer = await buildPdf({ report, rows, label, timezone, title: displayTitle, allWave });
+        const table = emailAttendanceTable(rows);
+        const buffer = await buildPdf({
+          report, rows, label, timezone, title: displayTitle,
+          columns: table.columns, lines: table.lines, selectedColumns: [], allWave,
+        });
         res.setHeader("Content-Type", "application/pdf");
         res.setHeader("Content-Disposition", "attachment; filename=AttendanceReport.pdf");
         return res.end(buffer);
       }
 
       if (format === "xlsx") {
-        const lateIndex = REPORT_HEADERS.indexOf("Late By (minutes)");
-        const headers = REPORT_HEADERS.map((header) => header === "Late By (minutes)" ? "Late By (HH:mm:ss)" : header);
-        const lines = reportTableRows(rows).map((line) => ({
-          ...line,
-          cells: line.cells.map((value, index) => index === lateIndex && Number.isFinite(value)
-            ? formatLateDuration(value) : value),
-        }));
-        const buffer = await buildAttendanceWorkbook({ headers, lines, label, timezone, rowCount: rows.length, displayTitle, allWave });
+        const table = emailAttendanceTable(rows);
+        const buffer = await buildAttendanceWorkbook({
+          headers: table.headers, lines: table.lines, label, timezone,
+          rowCount: rows.length, displayTitle, highlightCheckTimes: true, allWave,
+        });
         res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         res.setHeader("Content-Disposition", "attachment; filename=AttendanceReport.xlsx");
         return res.end(buffer);

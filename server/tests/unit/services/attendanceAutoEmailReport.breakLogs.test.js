@@ -82,7 +82,7 @@ describe("breakLogReport — columns", () => {
     expect(BREAK_HEADERS).toEqual([
       "S No", "Employee ID", "Employee Name", "Department", "Shift Name", "Shift Timings", "Date", "Location",
       "Break #", "Break Out", "Break In", "Break Time", "Total Break Time",
-      "Break Out Camera", "Break In Camera", "View Image",
+      "Break Out Camera", "Break In Camera", "Break Out Image", "Break In Image",
     ]);
   });
 
@@ -135,11 +135,12 @@ describe("breakLogReport — one row per break", () => {
     expect(at(line, "Break In Camera")).toBe("Entry Cam");
   });
 
-  it("links a snapshot for each break", () => {
+  it("links snapshots at both ends of each break", () => {
     const cells = breakTableRows([row(TWO_BREAKS)])[0].cells;
-    const image = cells[BREAK_HEADERS.indexOf("View Image")];
-    expect(image).toMatchObject({ text: "View Image" });
-    expect(image.link).toContain("/f/12:00.jpg");
+    const outImage = cells[BREAK_HEADERS.indexOf("Break Out Image")];
+    const inImage = cells[BREAK_HEADERS.indexOf("Break In Image")];
+    expect(outImage.link).toContain("/f/12:00.jpg");
+    expect(inImage.link).toContain("/f/13:00.jpg");
   });
 });
 

@@ -14,6 +14,10 @@ import Attendance from "../attendance/attendance.model.js";
 import AttendanceSettings from "../attendance/attendanceSettings.model.js";
 import AuthorizedUsers from "../authorizedUsers/authorizedUsers.model.js";
 import Department from "../departments/departments.model.js";
+import Channel from "../channels/channels.model.js";
+import Shift from "../shifts/shifts.model.js";
+import ShiftSchedule from "../shifts/shiftSchedule.model.js";
+import ShiftEffectiveAssignment from "../shifts/shiftEffectiveAssignment.model.js";
 import Admin from "../admin/admin.model.js";
 import Report from "./attendanceAutoEmailReport.model.js";
 import { createReportSchema, updateReportSchema } from "./attendanceAutoEmailReport.validation.js";
@@ -341,6 +345,20 @@ export function rowFromAttendance(item, timezone, rules) {
   // once as session 1).
   const firstSessionCells = sessionCells[0] || null;
   const sessions = sessionCells.slice(1);
+  const pairedEvents = new Set(workSessions.flatMap((session) => [session.checkin, session.checkout].filter(Boolean)));
+  const allSessions = [
+    ...workSessions.map((session, index) => ({ ...sessionCells[index], sortAt: new Date(session.checkin.timestamp).getTime() })),
+    ...events.filter((event) => !pairedEvents.has(event)).map((event) => ({
+      checkIn: event.cameraType === "checkin" ? formatClock(event.timestamp, timezone) : "-",
+      checkOut: event.cameraType === "checkout" ? formatClock(event.timestamp, timezone) : "-",
+      duration: "-",
+      checkInCamera: event.cameraType === "checkin" ? eventCamera(event) : "-",
+      checkOutCamera: event.cameraType === "checkout" ? eventCamera(event) : "-",
+      checkInImage: event.cameraType === "checkin" ? checkInImageUrl(event) : "-",
+      checkOutImage: event.cameraType === "checkout" ? checkInImageUrl(event) : "-",
+      sortAt: new Date(event.timestamp).getTime(),
+    })),
+  ].sort((left, right) => left.sortAt - right.sortAt);
 
   // Total Working Hrs (Day) = Σ of every work-session's worked minutes (actual
   // time on the clock between a check-in and its check-out). Breaks are NOT
@@ -377,6 +395,17 @@ export function rowFromAttendance(item, timezone, rules) {
     // Per-employee period total sums this (the summed session working minutes).
     workingMinutesDay: workingMinutesDay,
     breakMinutesDay: breakMinutes,
+    // Attendance Logs shows the first check-in, last checkout, and their
+    // elapsed span as Hours; keep these separate from session-work totals.
+    firstCheckInTime: firstCheckIn ? formatClock(firstCheckIn.timestamp, timezone) : "--",
+    lastCheckOutTime: lastCheckOut ? formatClock(lastCheckOut.timestamp, timezone) : "--",
+    lastCheckOutCamera: eventCamera(lastCheckOut),
+    lastCheckOutImage: lastCheckOut ? checkInImageUrl(lastCheckOut) : "-",
+    attendanceHoursMinutes: firstCheckIn && lastCheckOut
+      ? Math.max(0, Math.round((new Date(lastCheckOut.timestamp) - new Date(firstCheckIn.timestamp)) / 60000))
+      : null,
+    attendanceActive: Boolean(firstCheckIn && !lastCheckOut),
+    breakCount: breakPairs.length,
     checkInCount: checkins.length,
     checkOutCount: checkouts.length,
     // Day line = first session, so its cameras / snapshot are the first
@@ -387,6 +416,7 @@ export function rowFromAttendance(item, timezone, rules) {
     checkInImage: firstSessionCells ? firstSessionCells.checkInImage : (firstCheckIn ? checkInImageUrl(firstCheckIn) : "-"),
     checkOutImage: firstSessionCells ? firstSessionCells.checkOutImage : (lastCheckOut ? checkInImageUrl(lastCheckOut) : "-"),
     sessions,
+    allSessions,
     // One entry per break the employee took that day, in order. The break log
     // report renders one row from each; the attendance report only ever needs
     // their sum, which `breakMinutesDay` above already carries.
@@ -402,6 +432,8 @@ export function rowFromAttendance(item, timezone, rules) {
         minutes,
         outCamera: eventCamera(pair.checkout),
         inCamera: eventCamera(pair.checkin),
+        outImage: checkInImageUrl(pair.checkout),
+        inImage: checkInImageUrl(pair.checkin),
         image: checkInImageUrl(pair.checkout),
       };
     }),
@@ -440,6 +472,8 @@ async function applyTargetScope(query, target) {
       departmentId: { $in: target.departmentIds.map(asObjectId) },
     }).distinct("_id");
     query.employee = { $in: employees };
+  } else if (target.scope === "cameras") {
+    query["events.channel"] = { $in: target.cameraIds.map(asObjectId) };
   }
   return query;
 }
@@ -460,6 +494,40 @@ async function streamReportRows(report, reference, onRow) {
   const { timezone, start, end, label } = rangeForReport(report, reference);
   const target = report.target || {};
   const query = await applyTargetScope(attendanceQuery(report, start, end), target);
+  const selectedCameras = target.scope === "cameras"
+    ? new Set((target.cameraIds || []).map(String))
+    : null;
+  let selectedShifts = null;
+  let schedulesByEmployee = null;
+  let assignmentsByEmployee = null;
+  let shiftsById = null;
+  if (target.scope === "shifts") {
+    selectedShifts = new Set((target.shiftIds || []).map(String));
+    const shiftIds = [...selectedShifts].map(asObjectId);
+    const startDay = start.format("YYYY-MM-DD");
+    const endDay = end.format("YYYY-MM-DD");
+    const [standing, effective, scheduled] = await Promise.all([
+      AuthorizedUsers.find({ adminId: report.adminId, shiftId: { $in: shiftIds } }).distinct("_id"),
+      ShiftEffectiveAssignment.find({ adminId: report.adminId, shiftId: { $in: shiftIds }, from: { $lte: endDay } }).distinct("employee"),
+      ShiftSchedule.find({ adminId: report.adminId, shiftId: { $in: shiftIds }, date: { $gte: startDay, $lte: endDay } }).distinct("employee"),
+    ]);
+    const employeeIds = [...new Set([...standing, ...effective, ...scheduled].map(String))].map(asObjectId);
+    query.employee = { $in: employeeIds };
+    const [schedules, assignments, shifts] = await Promise.all([
+      ShiftSchedule.find({ adminId: report.adminId, employee: { $in: employeeIds }, date: { $gte: startDay, $lte: endDay } }).select("employee date shiftId isOff").lean(),
+      ShiftEffectiveAssignment.find({ adminId: report.adminId, employee: { $in: employeeIds }, from: { $lte: endDay } }).select("employee from shiftId").sort({ from: -1 }).lean(),
+      Shift.find({ adminId: report.adminId, _id: { $in: shiftIds } }).lean(),
+    ]);
+    schedulesByEmployee = new Map();
+    for (const schedule of schedules) schedulesByEmployee.set(`${schedule.employee}:${schedule.date}`, schedule);
+    assignmentsByEmployee = new Map();
+    for (const assignment of assignments) {
+      const employeeId = String(assignment.employee);
+      if (!assignmentsByEmployee.has(employeeId)) assignmentsByEmployee.set(employeeId, []);
+      assignmentsByEmployee.get(employeeId).push(assignment);
+    }
+    shiftsById = new Map(shifts.map((shift) => [String(shift._id), shift]));
+  }
 
   const settings = await AttendanceSettings.findOne({ adminId: report.adminId }).lean();
   const rules = { fullDayHours: settings?.fullDayHours || 8, halfDayHours: settings?.halfDayHours || 4 };
@@ -490,8 +558,35 @@ async function streamReportRows(report, reference, onRow) {
     // instead leaves `employee` null for those, so without this filter the
     // exported report includes "Unknown employee" rows the UI never shows.
     if (!item.employee) continue;
-    onRow(rowFromAttendance(item, timezone, rules));
-    rowCount += 1;
+    if (selectedCameras) {
+      const eventsByCamera = new Map();
+      for (const event of item.events) {
+        const cameraId = String(event.channel?._id || event.channel || "");
+        if (!selectedCameras.has(cameraId)) continue;
+        if (!eventsByCamera.has(cameraId)) eventsByCamera.set(cameraId, []);
+        eventsByCamera.get(cameraId).push(event);
+      }
+      for (const [cameraId, events] of eventsByCamera) {
+        onRow(rowFromAttendance({ ...item, events }, timezone, rules), cameraId);
+        rowCount += 1;
+      }
+    } else if (selectedShifts) {
+      const employeeId = String(item.employee._id);
+      const day = moment(item.createdAt).tz(timezone).format("YYYY-MM-DD");
+      const schedule = schedulesByEmployee.get(`${employeeId}:${day}`);
+      const assignment = (assignmentsByEmployee.get(employeeId) || []).find((entry) => entry.from <= day);
+      const shiftId = schedule
+        ? (schedule.isOff ? null : schedule.shiftId)
+        : assignment ? assignment.shiftId : item.employee.shiftId?._id || item.employee.shiftId;
+      const selectionId = String(shiftId || "");
+      if (!selectedShifts.has(selectionId)) continue;
+      const employee = { ...item.employee, shiftId: shiftsById.get(selectionId) };
+      onRow(rowFromAttendance({ ...item, employee }, timezone, rules), selectionId);
+      rowCount += 1;
+    } else {
+      onRow(rowFromAttendance(item, timezone, rules), String(item.employee.shiftId?._id || ""));
+      rowCount += 1;
+    }
   }
 
   return { timezone, start, end, label, rowCount, rules };
@@ -685,6 +780,74 @@ export function reportTableRows(rows) {
   return out;
 }
 
+// The emailed attendance list uses the same first/last event and elapsed
+// hours displayed by Attendance Logs. Keep the detailed session table above
+// for the separate attendance export and preview paths.
+const EMAIL_ATTENDANCE_COLUMNS = [
+  { head: "S No", width: 28, value: (_row, index) => String(index + 1) },
+  { head: "Employee ID", width: 66, value: (row) => row.employeeId },
+  { head: "Employee Name", width: 90, wrap: true, value: (row) => row.employee },
+  { head: "Department", width: 76, wrap: true, value: (row) => row.department },
+  { head: "Shift Name", width: 60, wrap: true, value: (row) => shiftNameFor(row.shift) },
+  { head: "Shift Timings", width: 72, value: (row) => shiftTimingsFor(row.shift) },
+  { head: "Date", width: 62, value: (row) => row.date },
+  { head: "Location/Unit Number", width: 70, wrap: true, value: (row) => row.location },
+  { head: "Check in", width: 68, emphasis: true, value: (row) => row.firstCheckInTime },
+  { head: "Check out", width: 68, emphasis: true, value: (row) => row.lastCheckOutTime },
+  { head: "Duration", width: 52, value: () => "" },
+  { head: "Total Working Hours", width: 66, value: (row) => row.attendanceActive ? "active" : row.attendanceHoursMinutes == null ? "--" : formatAttendanceHours(row.attendanceHoursMinutes) },
+  { head: "Total Break Hours", width: 66, value: (row) => row.breakCount ? `${formatAttendanceHours(row.breakMinutesDay)} (${row.breakCount})` : "--" },
+  { head: "Checkin Camera", width: 70, wrap: true, value: (row) => row.checkInCamera },
+  { head: "Checkout Camera", width: 70, wrap: true, value: (row) => row.lastCheckOutCamera },
+  { head: "Checkin Image", width: 52, value: (row) => imageCell(row.checkInImage, "Checkin Image") },
+  { head: "Checkout Image", width: 52, value: (row) => imageCell(row.lastCheckOutImage, "Checkout Image") },
+  { head: "Late Check-in", width: 48, value: (row) => row.isLate == null ? "-" : row.isLate ? "Yes" : "No" },
+  { head: "Late By (HH:mm:ss)", width: 62, value: (row) => row.lateMinutes == null ? "-" : formatLateDuration(row.lateMinutes) },
+];
+
+function formatAttendanceHours(minutes) {
+  const total = Math.max(0, Math.round(minutes));
+  return `${Math.floor(total / 60)}h ${total % 60}m`;
+}
+
+export function emailAttendanceTable(rows, selectedColumns = []) {
+  const aliases = {
+    "Total Working Hours for the Day": "Total Working Hours",
+    "Total Working Hours for the Selected Period": "Total Working Hours",
+    "Total Break Hours for the Day": "Total Break Hours",
+    "Total Break Hours for the Selected Period": "Total Break Hours",
+    "Break Time": "Total Break Hours",
+    "Late By (minutes)": "Late By (HH:mm:ss)",
+  };
+  const selected = new Set(selectedColumns.map((name) => aliases[name] || name));
+  const columns = selected.size
+    ? EMAIL_ATTENDANCE_COLUMNS.filter((column) => selected.has(column.head))
+    : EMAIL_ATTENDANCE_COLUMNS;
+  if (!columns.length) throw new Error("No valid report columns selected");
+  return {
+    columns,
+    headers: columns.map((column) => column.head),
+    lines: rows.flatMap((row, index) => [
+      { kind: "day", cells: columns.map((column) => column.value(row, index)) },
+      ...(row.allSessions || []).map((session) => ({
+        kind: "session",
+        cells: columns.map((column) => {
+          switch (column.head) {
+            case "Check in": return session.checkIn;
+            case "Check out": return session.checkOut;
+            case "Duration": return session.duration;
+            case "Checkin Camera": return session.checkInCamera;
+            case "Checkout Camera": return session.checkOutCamera;
+            case "Checkin Image": return imageCell(session.checkInImage, "Checkin Image");
+            case "Checkout Image": return imageCell(session.checkOutImage, "Checkout Image");
+            default: return "";
+          }
+        }),
+      })),
+    ]),
+  };
+}
+
 // Renders one CSV field. An image cell arrives as { text, link } and is written
 // as an Excel/Sheets/LibreOffice HYPERLINK formula so the supplied image label
 // shows instead of the raw path and stays clickable. The formula itself
@@ -844,7 +1007,8 @@ export async function buildPdf({ report, rows, label, timezone, columns: columnS
             pdfExternalLinkNewWindow(document, x + PAD_X, y + V_PAD, opts.width, height - V_PAD * 2, value.link);
           }
         } else if (value !== "" && value != null) {
-          document.fillColor(emphasise ? "#173b83" : "#2e3b55").text(String(value), x + PAD_X, y + V_PAD, opts);
+          document.fillColor(col.emphasis && value !== "--" ? "#2763bf" : emphasise ? "#173b83" : "#2e3b55")
+            .text(String(value), x + PAD_X, y + V_PAD, opts);
         }
         x += col.width;
       });
@@ -952,7 +1116,9 @@ function downloadButton(file) {
     breakXlsx: "Download Break Log Excel",
   };
   const contentLabel = file.contentType === "incidents" ? "Incident " : file.contentType === "attendance" ? "Attendance " : "";
-  const label = LABELS[format] || `Download ${contentLabel}${file.format.toUpperCase()}`;
+  const label = file.reportName
+    ? `Download ${escapeHtml(file.reportName)} ${format === "breakPdf" ? "Break Log PDF" : "PDF"}`
+    : LABELS[format] || `Download ${contentLabel}${file.format.toUpperCase()}`;
   const url = escapeHtml(file.url);
   const PALETTES = {
     pdf: [MAIL.navy, MAIL.navyDark],
@@ -1374,6 +1540,7 @@ async function prepareIncidentReport(report, options = {}) {
 
 async function prepareAttendanceFiles(attendanceReport, rows, summary, namesOverride = null) {
   applyPeriodTotals(rows);
+  const attendanceTable = emailAttendanceTable(rows, attendanceReport.selectedColumns);
   const wantsPdf = attendanceReport.formats.includes("pdf");
   // CSV is no longer offered in the report email; keep the legacy format
   // accepted by validation so existing schedules can still be edited safely.
@@ -1386,30 +1553,22 @@ async function prepareAttendanceFiles(attendanceReport, rows, summary, namesOver
   const csvBuffer = wantsCsv ? buildCsv({ report: attendanceReport, rows, label: summary.label, timezone: summary.timezone }) : null;
   const csvMs = Date.now() - csvT0;
   const pdfT0 = Date.now();
-  const pdfBuffer = wantsPdf ? await buildPdf({ report: attendanceReport, rows, label: summary.label, timezone: summary.timezone }) : null;
+  const pdfBuffer = wantsPdf ? await buildPdf({
+    report: attendanceReport, rows, label: summary.label, timezone: summary.timezone,
+    columns: attendanceTable.columns, lines: attendanceTable.lines, selectedColumns: [],
+  }) : null;
   const pdfMs = Date.now() - pdfT0;
 
-  // Single-day Excel mirrors the PDF's expanded attendance table, including a
-  // custom schedule whose start/end are the same day. Multi-day schedules
-  // retain the status-matrix workbook.
+  // Email Excel uses the same one-row-per-employee-day values as email PDF.
   const xlsxT0 = Date.now();
-  const xlsxBuffer = wantsXlsx
-    ? usesDailyAttendanceWorkbook(attendanceReport, summary)
-      ? await buildAttendanceWorkbook({
-          ...displayLateDurationTable(selectTableColumns(REPORT_HEADERS, reportTableRows(rows), attendanceReport.selectedColumns)),
-          label: summary.label,
-          timezone: summary.timezone,
-          rowCount: summary.rowCount,
-        })
-      : await buildMonthlyStatusWorkbook({
-          rows,
-          label: summary.label,
-          timezone: summary.timezone,
-          start: summary.start,
-          end: summary.end,
-          frequency: attendanceReport.schedule.frequency,
-        })
-    : null;
+  const xlsxBuffer = wantsXlsx ? await buildAttendanceWorkbook({
+    headers: attendanceTable.headers,
+    lines: attendanceTable.lines,
+    label: summary.label,
+    timezone: summary.timezone,
+    rowCount: summary.rowCount,
+    highlightCheckTimes: true,
+  }) : null;
   const xlsxMs = Date.now() - xlsxT0;
 
   // Break logs: one row per break rather than per work session — see
@@ -1468,8 +1627,52 @@ export function departmentAttendanceGroups(rows, departments = []) {
 async function prepareAttendanceReport(report, options = {}) {
   const attendanceReport = reportForContent(report, "attendance");
   const rows = [];
-  const summary = await streamReportRows(attendanceReport, options.reference, (row) => rows.push(row));
   const target = attendanceReport.target || {};
+  const rowsBySelection = new Map();
+  const summary = await streamReportRows(attendanceReport, options.reference, (row, selectionId) => {
+    rows.push(row);
+    if (target.scope === "shifts" || target.scope === "cameras") {
+      if (!rowsBySelection.has(selectionId)) rowsBySelection.set(selectionId, []);
+      rowsBySelection.get(selectionId).push(row);
+    }
+  });
+  if (target.scope === "shifts" || target.scope === "cameras") {
+    const ids = [...new Set(((target.scope === "shifts" ? target.shiftIds : target.cameraIds) || []).map(String))];
+    const admin = target.scope === "cameras"
+      ? await Admin.findById(attendanceReport.adminId).select("user_id").lean()
+      : null;
+    const items = target.scope === "shifts"
+      ? await Shift.find({ adminId: attendanceReport.adminId, _id: { $in: ids.map(asObjectId) } }).select("name").lean()
+      : await Channel.find({ userId: String(admin?.user_id || ""), _id: { $in: ids.map(asObjectId) } }).select("name customName").lean();
+    const namesById = new Map(items.map((item) => [String(item._id), target.scope === "shifts" ? item.name : item.customName || item.name]));
+    const usedNames = new Set();
+    const pdfFormats = attendanceReport.formats.filter((format) => format === "pdf" || format === "breakPdf");
+    const otherFormats = attendanceReport.formats.filter((format) => format !== "pdf" && format !== "breakPdf");
+    const prepared = [];
+    for (const id of ids) {
+      if (!pdfFormats.length) break;
+      const groupRows = rowsBySelection.get(id) || [];
+      let name = safeDepartmentFileName(namesById.get(id)) || `${target.scope === "shifts" ? "Shift" : "Camera"}-${id.slice(-6)}`;
+      if (usedNames.has(name.toLowerCase())) name = `${name.slice(0, 92)}-${id.slice(-6)}`;
+      usedNames.add(name.toLowerCase());
+      const selectionReport = await prepareAttendanceFiles(
+        { ...attendanceReport, formats: pdfFormats }, groupRows,
+        { ...summary, rowCount: groupRows.length },
+        { main: name, breaks: `${name}-break-logs`, departmentScoped: true },
+      );
+      selectionReport.files.forEach((file) => { file.reportName = name; });
+      prepared.push(selectionReport);
+    }
+    if (otherFormats.length) prepared.push(await prepareAttendanceFiles(
+      { ...attendanceReport, formats: otherFormats }, rows, summary,
+    ));
+    return {
+      ...summary,
+      files: prepared.flatMap((item) => item.files),
+      attachments: prepared.flatMap((item) => item.attachments),
+      deliveryMode: prepared.some((item) => item.deliveryMode === "attachments") ? "attachments" : "links",
+    };
+  }
   const departmentFormats = attendanceReport.formats.filter((format) => format === "pdf" || format === "xlsx");
   const splitByDepartment = target.scope === "organization" ||
     (target.scope === "departments" && new Set((target.departmentIds || []).map(String)).size > 1);
@@ -1605,7 +1808,11 @@ class AttendanceAutoEmailReportService {
           { emp_id: { $regex: escaped, $options: "i" } },
         ];
       }
-      const [employees, departments] = await Promise.all([
+      const channelQuery = { userId: String(req.verified?.userData?.user_id || "") };
+      if (req.verified?.userData?.memberId) {
+        channelQuery._id = { $in: req.verified?.authorizedChannel?.channels || [] };
+      }
+      const [employees, departments, shifts, cameras] = await Promise.all([
         // Whole roster — the picker loads once and filters client-side, so a
         // low cap here silently hid most employees on any org over ~100. The
         // 5000 cap is a sanity ceiling far above any real employee count.
@@ -1615,9 +1822,11 @@ class AttendanceAutoEmailReportService {
           .limit(5000)
           .lean(),
         Department.find({ adminId }).select("departmentName").sort({ departmentName: 1 }).lean(),
+        Shift.find({ adminId }).select("name").sort({ name: 1 }).lean(),
+        Channel.find(channelQuery).select("name customName").sort({ customName: 1, name: 1 }).lean(),
       ]);
       return res.json(Response.userSuccessResp("Attendance report audience options fetched", {
-        employees, departments, attendanceColumns: ATTENDANCE_COLUMNS, breakColumns: BREAK_COLUMNS,
+        employees, departments, shifts, cameras, attendanceColumns: ATTENDANCE_COLUMNS, breakColumns: BREAK_COLUMNS,
       }));
     } catch (error) {
       return res.status(500).json(Response.errorResp("Failed to fetch attendance report audience options", error.message));

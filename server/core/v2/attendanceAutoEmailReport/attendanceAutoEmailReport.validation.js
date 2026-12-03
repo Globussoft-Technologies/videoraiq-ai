@@ -39,15 +39,23 @@ const schedule = Joi.object({
 }, "schedule validation").messages({ "any.custom": "{{#message}}" });
 
 const target = Joi.object({
-  scope: Joi.string().valid("organization", "employees", "departments").default("organization"),
+  scope: Joi.string().valid("organization", "employees", "departments", "shifts", "cameras").default("organization"),
   employeeIds: Joi.array().items(objectId).default([]),
   departmentIds: Joi.array().items(objectId).default([]),
+  shiftIds: Joi.array().items(objectId).default([]),
+  cameraIds: Joi.array().items(objectId).default([]),
 }).custom((value, helpers) => {
   if (value.scope === "employees" && !value.employeeIds.length) {
     return helpers.error("any.custom", { message: "target.employeeIds is required for employees scope" });
   }
   if (value.scope === "departments" && !value.departmentIds.length) {
     return helpers.error("any.custom", { message: "target.departmentIds is required for departments scope" });
+  }
+  if (value.scope === "shifts" && !value.shiftIds.length) {
+    return helpers.error("any.custom", { message: "target.shiftIds is required for shifts scope" });
+  }
+  if (value.scope === "cameras" && !value.cameraIds.length) {
+    return helpers.error("any.custom", { message: "target.cameraIds is required for cameras scope" });
   }
   return value;
 }, "target validation").messages({ "any.custom": "{{#message}}" });
@@ -93,7 +101,7 @@ const report = Joi.object({
   formats: Joi.array().items(Joi.string().valid("pdf", "csv", "xlsx", "breakPdf", "breakXlsx")).min(1).unique().required(),
   enabled: Joi.boolean().default(true),
   selectedColumns: Joi.array().items(Joi.string().valid(...ATTENDANCE_COLUMNS)).unique().default([]),
-  selectedBreakColumns: Joi.array().items(Joi.string().valid(...BREAK_COLUMNS)).unique().default([]),
+  selectedBreakColumns: Joi.array().items(Joi.string().valid(...BREAK_COLUMNS, "View Image")).unique().default([]),
   sendTestMail: Joi.boolean().default(false),
 }).custom(validateContentSelection, "report content validation").messages({ "any.custom": "{{#message}}" });
 
@@ -111,6 +119,6 @@ export const updateReportSchema = Joi.object({
   formats: Joi.array().items(Joi.string().valid("pdf", "csv", "xlsx", "breakPdf", "breakXlsx")).min(1).unique(),
   enabled: Joi.boolean(),
   selectedColumns: Joi.array().items(Joi.string().valid(...ATTENDANCE_COLUMNS)).unique(),
-  selectedBreakColumns: Joi.array().items(Joi.string().valid(...BREAK_COLUMNS)).unique(),
+  selectedBreakColumns: Joi.array().items(Joi.string().valid(...BREAK_COLUMNS, "View Image")).unique(),
   sendTestMail: Joi.boolean(),
 }).min(1);

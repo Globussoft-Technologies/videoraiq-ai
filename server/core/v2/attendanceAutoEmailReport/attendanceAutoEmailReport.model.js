@@ -21,11 +21,13 @@ const targetSchema = new mongoose.Schema(
   {
     scope: {
       type: String,
-      enum: ["organization", "employees", "departments"],
+      enum: ["organization", "employees", "departments", "shifts", "cameras"],
       default: "organization",
     },
     employeeIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "authorizedUsers" }],
     departmentIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "Department" }],
+    shiftIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "Shift" }],
+    cameraIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "Channel" }],
   },
   { _id: false },
 );

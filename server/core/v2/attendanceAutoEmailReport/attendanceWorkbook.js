@@ -21,8 +21,10 @@ const COLUMN_WIDTHS = {
   "Check out": 15,
   Duration: 13,
   "Total Working Hours for the Day": 20,
+  "Total Working Hours": 20,
   "Break Time": 15,
   "Total Break Hours for the Day": 20,
+  "Total Break Hours": 20,
   "Total Break Hours for the Selected Period": 23,
   "Total Working Hours for the Selected Period": 23,
   "Checkin Camera": 20,
@@ -54,7 +56,7 @@ function worksheetValue(value) {
 }
 
 /** Daily workbook using the PDF's expanded day/session/total table. */
-export async function buildAttendanceWorkbook({ headers, lines, label, timezone, rowCount, displayTitle, allWave = isAllWave() }) {
+export async function buildAttendanceWorkbook({ headers, lines, label, timezone, rowCount, displayTitle, allWave = isAllWave(), highlightCheckTimes = false }) {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = reportBrandName(allWave);
   workbook.created = new Date();
@@ -115,12 +117,16 @@ export async function buildAttendanceWorkbook({ headers, lines, label, timezone,
   for (const line of lines) {
     const row = sheet.addRow(line.cells.map(worksheetValue));
     row.height = line.kind === "total" ? 23 : 30;
-    row.eachCell({ includeEmpty: true }, (cell) => {
+    row.eachCell({ includeEmpty: true }, (cell, columnNumber) => {
       cell.font = { size: 9, bold: line.kind === "day" || line.kind === "total", color: { argb: NAVY } };
       cell.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
       cell.border = thinBorder;
       if (line.kind === "day") cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: DAY_FILL } };
       if (line.kind === "total") cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: TOTAL_FILL } };
+      if (highlightCheckTimes && line.kind === "day" && cell.value !== "--" &&
+        (headers[columnNumber - 1] === "Check in" || headers[columnNumber - 1] === "Check out")) {
+        cell.font = { ...cell.font, bold: true, color: { argb: "FF2763BF" } };
+      }
       if (cell.value && typeof cell.value === "object" && cell.value.hyperlink) {
         cell.font = { ...cell.font, color: { argb: "FF3973E6" }, underline: true };
       }

@@ -9,7 +9,7 @@ export const ATTENDANCE_COLUMNS = [
 export const BREAK_COLUMNS = [
   "S No", "Employee ID", "Employee Name", "Department", "Shift Name", "Shift Timings",
   "Date", "Location", "Break #", "Break Out", "Break In", "Break Time", "Total Break Time",
-  "Break Out Camera", "Break In Camera", "View Image",
+  "Break Out Camera", "Break In Camera", "Break Out Image", "Break In Image",
 ];
 
 // Keep schema order and project headers and cells together, including image

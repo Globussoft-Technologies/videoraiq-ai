@@ -47,7 +47,8 @@ const BREAK_COLUMNS = [
   },
   { header: "Break Out Camera", width: 96, wrap: true, break: (ctx) => (ctx.item ? ctx.item.outCamera : "-") },
   { header: "Break In Camera", width: 96, wrap: true, break: (ctx) => (ctx.item ? ctx.item.inCamera : "-") },
-  { header: "View Image", width: 56, break: (ctx) => (ctx.item ? imageCell(ctx.item.image) : "-") },
+  { header: "Break Out Image", width: 60, break: (ctx) => (ctx.item ? imageCell(ctx.item.outImage, "View image") : "-") },
+  { header: "Break In Image", width: 60, break: (ctx) => (ctx.item ? imageCell(ctx.item.inImage, "View image") : "-") },
 ];
 
 export const BREAK_HEADERS = BREAK_COLUMNS.map((column) => column.header);
@@ -131,7 +132,7 @@ export async function buildBreakPdf({ report, rows, label, timezone }) {
     lines: breakTableRows(rows),
     title: TITLE,
     emptyText: EMPTY_TEXT,
-    selectedColumns: report?.selectedBreakColumns || [],
+    selectedColumns: (report?.selectedBreakColumns || []).map((name) => name === "View Image" ? "Break Out Image" : name),
   });
 }
 
@@ -141,7 +142,7 @@ const BORDER = { style: "thin", color: { argb: "FFD8DFEC" } };
 
 /** The break log as a real .xlsx workbook — one sheet, one row per break. */
 export async function buildBreakWorkbook({ rows, label, timezone, selectedColumns = [] }) {
-  const table = selectTableColumns(BREAK_HEADERS, breakTableRows(rows), selectedColumns);
+  const table = selectTableColumns(BREAK_HEADERS, breakTableRows(rows), selectedColumns.map((name) => name === "View Image" ? "Break Out Image" : name));
   const columns = table.headers.map((header) => BREAK_COLUMNS.find((column) => column.header === header));
   const workbook = new ExcelJS.Workbook();
   workbook.creator = reportBrandName();
