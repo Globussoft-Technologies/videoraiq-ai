@@ -1791,6 +1791,8 @@ export default function IncidentCenter() {
   const [timeTo,     setTimeTo]     = useState('');
 
   const [selectedForDelete, setSelectedForDelete] = useState([]);
+  const [selectingAllIncidents, setSelectingAllIncidents] = useState(false);
+  const deleteSelectionRequest = useRef(0);
   const [deleting, setDeleting] = useState(false);
   const [deletingAll, setDeletingAll] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -2135,6 +2137,8 @@ export default function IncidentCenter() {
   // users can build a selection across pages without selecting a whole new
   // page accidentally.
   useEffect(() => {
+    deleteSelectionRequest.current += 1;
+    setSelectingAllIncidents(false);
     setSelectedForDelete([]);
     setSelectedForResolve(new Set());
     setPageScopePage(null);
@@ -2153,17 +2157,46 @@ export default function IncidentCenter() {
   }, [page, pageScopePage, currentPageIds, selectedForResolve]);
 
   const handleToggleSelectForDelete = useCallback((id) => {
+    if (selectingAllIncidents || deleting || deletingAll) return;
     setSelectedForDelete((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  }, []);
+  }, [selectingAllIncidents, deleting, deletingAll]);
 
   const allOnPageSelected = items.length > 0 && items.every((item) => selectedForDelete.includes(item._id || item.id));
 
   const handleToggleSelectAll = () => {
+    if (selectingAllIncidents || deleting || deletingAll) return;
     const pageIds = items.map((item) => item._id || item.id).filter(Boolean);
     setSelectedForDelete((prev) => {
       if (allOnPageSelected) return prev.filter((id) => !pageIds.includes(id));
       return [...new Set([...prev, ...pageIds])];
     });
+  };
+
+  const allIncidentsSelected = totalCount > 0 && selectedForDelete.length >= totalCount;
+
+  const handleSelectAllIncidents = async () => {
+    if (selectingAllIncidents || deleting || deletingAll || !totalCount) return;
+    if (allIncidentsSelected) return;
+    const request = ++deleteSelectionRequest.current;
+    setSelectingAllIncidents(true);
+    try {
+      const ids = new Set();
+      for (let skip = 0; skip < totalCount;) {
+        const { items: batch } = await fetchIncidents({ skip, limit: DELETE_BATCH_SIZE }, serverFilter);
+        if (request !== deleteSelectionRequest.current) return;
+        if (!batch.length) break;
+        for (const item of batch) {
+          const id = item._id || item.id;
+          if (id) ids.add(id);
+        }
+        skip += batch.length;
+      }
+      setSelectedForDelete([...ids]);
+    } catch (error) {
+      if (request === deleteSelectionRequest.current) toast.error('Unable to select all incidents. Please try again.');
+    } finally {
+      if (request === deleteSelectionRequest.current) setSelectingAllIncidents(false);
+    }
   };
 
   const handleResolveScope = useCallback((mode) => {
@@ -3007,73 +3040,61 @@ export default function IncidentCenter() {
 
       {/* Delete mode action bar */}
       {isDeleteMode && (
-        <div style={{
-          background: 'var(--bg1solid)', border: '1px solid var(--bd)', borderRadius: 12,
-          padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          boxShadow: '0 1px 3px rgba(0,0,0,.07)', flexWrap: 'wrap', gap: 10,
-        }}>
-          <span style={{ fontSize: 13, color: 'var(--tx2)' }}>
-            <strong style={{ color: 'var(--tx)' }}>{selectedForDelete.length}</strong> incident{selectedForDelete.length !== 1 ? 's' : ''} selected
-          </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--bd)] bg-[var(--bg1solid)] px-4 py-3 shadow-[0_1px_3px_rgba(0,0,0,0.07)]">
+          <div className="flex items-center gap-3">
+            <span className="text-[13px] text-[var(--tx2)]">
+              <strong className="text-[var(--tx)]">{num(selectedForDelete.length)}</strong> incident{selectedForDelete.length !== 1 ? 's' : ''} selected
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
             {items.length > 0 && (
               <button
+                className={`min-h-9 cursor-pointer whitespace-nowrap rounded-lg border px-3.5 py-2 text-[12.5px] font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-[var(--blue)] disabled:cursor-not-allowed disabled:opacity-50 ${allOnPageSelected ? ' border-emerald-300 bg-emerald-50 text-emerald-800 enabled:hover:border-emerald-400 enabled:hover:bg-emerald-100' : ' border-blue-200 bg-blue-50 text-blue-800 enabled:hover:border-blue-300 enabled:hover:bg-blue-100'}`}
                 onClick={handleToggleSelectAll}
-                style={{
-                  fontSize: 12.5, fontWeight: 600, color: 'var(--blue)',
-                  border: '1px solid var(--blue)', borderRadius: 8, padding: '7px 14px',
-                  background: 'transparent', cursor: 'pointer', transition: 'background .15s, color .15s',
-                }}
-                onMouseEnter={e => { e.currentTarget.style.background = 'var(--blue)'; e.currentTarget.style.color = '#fff'; }}
-                onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--blue)'; }}
+                disabled={selectingAllIncidents || deleting || deletingAll || grid.loading || !!grid.error}
               >
-                {allOnPageSelected ? 'Deselect All' : 'Select All'}
+                {allOnPageSelected ? 'Deselect Current Page' : 'Select Current Page'}
               </button>
             )}
-            {selectedForDelete.length > 0 && (
+            {!allOnPageSelected && items.some((item) => selectedForDelete.includes(item._id || item.id)) && (
               <button
-                onClick={() => setSelectedForDelete([])}
-                disabled={deleting || deletingAll}
-                style={{
-                  fontSize: 12.5, fontWeight: 600,
-                  border: '1px solid var(--bd)', borderRadius: 8, padding: '7px 14px',
-                  background: '#fff7ed', borderColor: '#fdba74', color: '#c2410c',
-                  cursor: deleting || deletingAll ? 'not-allowed' : 'pointer',
-                  opacity: deleting || deletingAll ? 0.6 : 1,
+                type="button"
+                className="min-h-9 cursor-pointer whitespace-nowrap rounded-lg border px-3.5 py-2 text-[12.5px] font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-[var(--blue)] disabled:cursor-not-allowed disabled:opacity-50 border-emerald-300 bg-emerald-50 text-emerald-800 enabled:hover:border-emerald-400 enabled:hover:bg-emerald-100"
+                onClick={() => {
+                  const pageIds = new Set(items.map((item) => item._id || item.id).filter(Boolean));
+                  setSelectedForDelete((previous) => previous.filter((id) => !pageIds.has(id)));
                 }}
-                onMouseEnter={e => { if (!deleting && !deletingAll) e.currentTarget.style.background = '#fed7aa'; }}
-                onMouseLeave={e => { e.currentTarget.style.background = '#fff7ed'; }}
+                disabled={selectingAllIncidents || deleting || deletingAll || grid.loading || !!grid.error}
               >
-                Deselect Selected ({selectedForDelete.length})
+                Deselect Current Page
               </button>
             )}
             <button
-              onClick={() => selectedForDelete.length > 0 && setDeleteConfirmOpen(true)}
-              disabled={selectedForDelete.length === 0 || deleting || deletingAll}
-              style={{
-                fontSize: 12.5, fontWeight: 600, color: '#fff',
-                background: 'var(--crit)', border: '1px solid var(--crit)', borderRadius: 8,
-                padding: '7px 16px', cursor: selectedForDelete.length === 0 || deleting || deletingAll ? 'not-allowed' : 'pointer',
-                opacity: selectedForDelete.length === 0 || deleting || deletingAll ? 0.5 : 1,
-              }}
-              onMouseEnter={e => { if (selectedForDelete.length > 0 && !deleting && !deletingAll) e.currentTarget.style.background = '#dc2626'; }}
-              onMouseLeave={e => { e.currentTarget.style.background = 'var(--crit)'; }}
+                className="min-h-9 cursor-pointer whitespace-nowrap rounded-lg border px-3.5 py-2 text-[12.5px] font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-[var(--blue)] disabled:cursor-not-allowed disabled:opacity-50 border-indigo-600 bg-indigo-600 text-white enabled:hover:border-indigo-700 enabled:hover:bg-indigo-700"
+              onClick={handleSelectAllIncidents}
+              disabled={allIncidentsSelected || !totalCount || grid.loading || !!grid.error || selectingAllIncidents || deleting || deletingAll}
             >
-              {deleting ? 'Deleting…' : `Delete Selected (${selectedForDelete.length})`}
+              {selectingAllIncidents ? 'Selecting incidents...' : `${allIncidentsSelected ? 'All Incidents Selected' : 'Select All Incidents'} (${num(totalCount)})`}
             </button>
             <button
-              onClick={() => totalCount > 0 && setDeleteAllConfirmOpen(true)}
-              disabled={!totalCount || deleting || deletingAll}
-              style={{
-                fontSize: 12.5, fontWeight: 600, color: '#fff',
-                background: '#b91c1c', border: '1px solid #b91c1c', borderRadius: 8,
-                padding: '7px 16px', cursor: !totalCount || deleting || deletingAll ? 'not-allowed' : 'pointer',
-                opacity: !totalCount || deleting || deletingAll ? 0.5 : 1,
-              }}
-              onMouseEnter={e => { if (totalCount > 0 && !deleting && !deletingAll) e.currentTarget.style.background = '#991b1b'; }}
-              onMouseLeave={e => { e.currentTarget.style.background = '#b91c1c'; }}
+              type="button"
+              className="min-h-9 cursor-pointer whitespace-nowrap rounded-lg border px-3.5 py-2 text-[12.5px] font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-[var(--blue)] disabled:cursor-not-allowed disabled:opacity-50 border-[#1e293b] bg-white text-[#0f172a] enabled:hover:border-[#0f172a] enabled:hover:bg-[#0f172a] enabled:hover:text-white"
+              onClick={() => setSelectedForDelete([])}
+              disabled={!selectedForDelete.length || selectingAllIncidents || deleting || deletingAll}
             >
-              {deletingAll ? 'Deleting All…' : `Delete All (${num(totalCount)})`}
+              Clear Selection
+            </button>
+            <span className="mx-2 h-7 basis-px shrink-0 grow-0 bg-[var(--tx3)] opacity-55" aria-hidden="true" />
+            <button
+                className="min-h-9 cursor-pointer whitespace-nowrap rounded-lg border px-3.5 py-2 text-[12.5px] font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-[var(--blue)] disabled:cursor-not-allowed disabled:opacity-50 border-red-600 bg-red-600 text-white enabled:hover:border-red-700 enabled:hover:bg-red-700"
+              onClick={() => {
+                if (!selectedForDelete.length) return;
+                if (allIncidentsSelected) setDeleteAllConfirmOpen(true);
+                else setDeleteConfirmOpen(true);
+              }}
+              disabled={selectedForDelete.length === 0 || deleting || deletingAll || selectingAllIncidents}
+            >
+              {deleting || deletingAll ? 'Deleting...' : `${allIncidentsSelected ? 'Delete All' : 'Delete Selected'} (${num(selectedForDelete.length)})`}
             </button>
           </div>
         </div>
