@@ -89,6 +89,8 @@ const PORT = Number(process.env.PORT || config.get("port"));
 //   ? `[API visualizer] Enabled: http://localhost:${PORT}/__visualizer (local access only)`
 //   : '[API visualizer] Disabled (set API_FLOW_VISUALIZER=true locally to enable)');
 
+
+//middlware for logging request and response data for swagger api calls
 // ------------------------
 // 🔧 MIDDLEWARE SETUP
 // ------------------------

@@ -6,7 +6,8 @@ const deliveryBrand = new AsyncLocalStorage();
 export const isAllWave = () => deliveryBrand.getStore() === true;
 
 export function isAllWaveRequest(req) {
-  const allWaveOrigin = config.get('allWaveOrigin');
+  const allWaveOrigin = config.has('allWaveOrigin') ? config.get('allWaveOrigin') : null;
+  if (!allWaveOrigin) return false;
   const { origin, referer, host } = req.headers ?? {};
   if (origin !== undefined) return origin === allWaveOrigin;
   if (referer) {
