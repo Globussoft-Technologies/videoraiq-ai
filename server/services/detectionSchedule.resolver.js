@@ -396,7 +396,7 @@ export const resolveDesiredDetectionState = async (
   settingType,
   { index, scheduleTime, strict = false } = {},
 ) => {
-  if (channel?.subscriptionPaused) {
+  if (channel?.subscriptionPaused && channel?.detections?.[settingType]?.subscriptionPaused !== false) {
     return { active: false, source: 'subscription-expired', schedule: channel?.detections?.[settingType]?.schedule };
   }
   if (channel?.detectionBulkPaused && settingType !== 'faceAuthenticationSettings' &&

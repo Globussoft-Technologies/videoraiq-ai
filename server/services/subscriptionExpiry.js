@@ -1,45 +1,28 @@
 import { isLocalXrayTest } from "../core/v2/xray/dev/localTestSafety.js";
 import Admin from '../core/v1/admin/admin.model.js';
-import Channel from '../core/v1/channels/channels.model.js';
-import GlobalSchedule from '../core/v1/globalSchedule/globalSchedule.model.js';
 import AttendanceReport from '../core/v2/attendanceAutoEmailReport/attendanceAutoEmailReport.model.js';
 import MeasurementReport from '../core/v2/measurementAutoEmailReport/measurementAutoEmailReport.model.js';
 import SolderReport from '../core/v2/solderAutoEmailReport/solderAutoEmailReport.model.js';
 import LegacyReport from '../core/v1/autoEmailReport/autoEmailReport.model.js';
 import User from '../core/v1/users/users.model.js';
-import { stopAllStreams } from '../utils/stopStreams.js';
 import logger from '../utils/logger.js';
 import config from 'config';
 import { subscriptionSnapshotUpdate } from './subscriptionSnapshot.js';
 import { loadAmemberSubscriptions } from './amemberSubscriptionAccess.js';
+import { pauseExpiredSubscription, queueSubscriptionRecovery } from './subscriptionRecovery.js';
 
-// Persist the scheduler barrier before removing schedules or stopping streams.
-// Repeated expired requests retry cleanup; one failed write must not skip others.
-export async function expireSubscription(adminId) {
-  if (isLocalXrayTest()) return;
-  if (!adminId) return;
-  const owner = await Admin.findById(adminId).select('user_id').lean();
-  if (!owner) return;
-  await Admin.updateOne({ _id: adminId }, { $set: { streamsStopped: true } });
+// Save enabled detector links before pausing. Keep schedules/settings so the
+// same detectors can recover under their original schedules after renewal.
+export async function expireSubscription(adminId, options = {}) {
+  if (isLocalXrayTest() || !adminId) return;
+  let pauseError;
+  let paused;
+  try { paused = await pauseExpiredSubscription(adminId, { authoritative: true, ...options }); }
+  catch (error) { pauseError = error; paused = true; }
+  if (!paused) return; // Another worker owns the transition, or this is a stale JWT.
   try {
-    // Update existing links in place: keep setting IDs, zones and schedules,
-    // but make every toggle reflect the stopped state (including attendance).
-    await Channel.updateMany({ userId: String(owner.user_id) }, [{
-      $set: {
-        subscriptionPaused: true,
-        detectionBulkPaused: true,
-        detectionBulkPauseExceptions: [],
-        checkType: 'none',
-        detections: { $arrayToObject: { $map: {
-          input: { $objectToArray: { $ifNull: ['$detections', {}] } },
-          as: 'detection',
-          in: { k: '$$detection.k', v: { $mergeObjects: ['$$detection.v', { enabled: false }] } },
-        } } },
-      },
-    }]).setOptions({ includeInactive: true });
     const members = await User.find({ adminId }).select('_id').lean();
     const results = await Promise.allSettled([
-      GlobalSchedule.deleteMany({ $or: [{ adminId: String(adminId) }, { userId: String(owner.user_id) }] }),
       ...[AttendanceReport, MeasurementReport, SolderReport].map(model =>
         model.updateMany({ adminId }, { $set: { enabled: false } })),
       LegacyReport.updateMany({ $or: [{ adminId }, { userId: { $in: members.map(user => user._id) } }] },
@@ -48,35 +31,33 @@ export async function expireSubscription(adminId) {
     const failure = results.find(result => result.status === 'rejected');
     if (failure) throw failure.reason;
   } finally {
-    stopAllStreams(adminId);
+    if (pauseError) throw pauseError;
   }
 }
 
-// Renewal restores account access, never detector execution. Also catch an
-// expiry that occurred while the API was offline and was renewed before login.
+// Login and browser refresh share subscription snapshots and scoped recovery.
 export async function activateSubscription(owner, subscriptions) {
-  if (isLocalXrayTest()) return;
-  if (!owner?._id) return;
+  if (isLocalXrayTest() || !owner?._id) return;
   const previousExpiry = owner.subscriptionSnapshot?.expiresAt;
-  if (owner.streamsStopped || (previousExpiry && new Date(previousExpiry) < new Date())) {
-    await expireSubscription(owner._id);
+  if (!owner.subscriptionRecovery && (owner.streamsStopped || (previousExpiry && new Date(previousExpiry) < new Date()))) {
+    try { await expireSubscription(owner._id); }
+    catch (error) { logger.error(`[PLAN_EXPIRED] pre-renewal pause ${owner._id}: ${error.message}`); }
   }
   const snapshot = subscriptionSnapshotUpdate(subscriptions, { previous: owner.subscriptionSnapshot });
-  await Admin.updateOne({ _id: owner._id }, { $set: {
-    streamsStopped: false,
-    ...snapshot,
-  } });
+  await Admin.updateOne({ _id: owner._id }, { $set: { streamsStopped: false, ...snapshot } });
+  await queueSubscriptionRecovery(owner._id, snapshot['subscriptionSnapshot.expiresAt']);
 }
 
 export async function runSubscriptionExpirySweep(now = new Date()) {
   if (isLocalXrayTest()) return;
-  const owners = await Admin.find({}).select('_id user_id login streamsStopped subscriptionSnapshot').lean();
+  const owners = await Admin.find({}).select('_id user_id login streamsStopped subscriptionSnapshot subscriptionVerifiedUntil').lean();
   const bypassLogins = new Set((config.has('bypass_users') ? config.get('bypass_users') : []).map(user => user.login));
   let cursor = 0;
   const checkOwner = async owner => {
     try {
       // Repeated sweeps retry failed remote stops as well as failed cleanup.
-      if (owner.streamsStopped || (owner.subscriptionSnapshot?.expiresAt && new Date(owner.subscriptionSnapshot.expiresAt) < now)) {
+      const verifiedActive = owner.subscriptionVerifiedUntil && new Date(owner.subscriptionVerifiedUntil) > now;
+      if (!verifiedActive && (owner.streamsStopped || (owner.subscriptionSnapshot?.expiresAt && new Date(owner.subscriptionSnapshot.expiresAt) < now))) {
         await expireSubscription(owner._id);
         return;
       }

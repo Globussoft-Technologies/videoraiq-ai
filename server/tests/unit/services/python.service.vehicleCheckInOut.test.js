@@ -11,6 +11,12 @@
  * the picker worked, and nothing ever populated the argument.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
+vi.mock("../../../core/v1/admin/admin.model.js", () => ({ default: {
+  exists: vi.fn(async () => false),
+} }));
+vi.mock("../../../utils/adminEndpoints.js", () => ({ resolveAdminEndpoints: async () => ({
+  detectionUrl: 'http://detection.test', attendanceUrl: 'http://attendance.test',
+}) }));
 
 const post = vi.fn().mockResolvedValue({ data: { status: "ok" } });
 vi.mock("axios", () => ({

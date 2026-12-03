@@ -3,6 +3,12 @@ import Response from "../utils/response.js";
 
 import { expireSubscription } from '../services/subscriptionExpiry.js';
 import Admin from '../core/v1/admin/admin.model.js';
+import logger from '../utils/logger.js';
+
+const pauseForBlocker = async adminId => {
+  try { await expireSubscription(adminId, { authoritative: false }); }
+  catch (error) { logger.error(`[PLAN_EXPIRED] pause failed for ${adminId}: ${error.message}`); }
+};
 
 export const checkActivePlan = async (req, res, next) => {
   try {
@@ -10,13 +16,13 @@ export const checkActivePlan = async (req, res, next) => {
     // A deleted access record cannot change the subscription copied into an
     // existing JWT. Honour the account barrier persisted by the expiry sweep.
     const owner = user?.adminId
-      ? await Admin.findById(user.adminId).select('streamsStopped').lean()
+      ? await Admin.findById(user.adminId).select('streamsStopped subscriptionVerifiedUntil').lean()
       : null;
 
     if (!user?.userSubscriptionType) {
       // No subscription = expired; stop this admin's detection + face-auth streams.
       // No subscription map here, so there is no expiry date to send.
-      await expireSubscription(user?.adminId);
+      await pauseForBlocker(user?.adminId);
       return res
         .status(403)
         .json(
@@ -31,9 +37,9 @@ export const checkActivePlan = async (req, res, next) => {
       subscriptions: user.userSubscriptionType,
     });
 
-    if (!isActive || owner?.streamsStopped) {
+    if (!isActive || (owner?.streamsStopped && !(owner.subscriptionVerifiedUntil && new Date(owner.subscriptionVerifiedUntil) > new Date()))) {
       // Persist account-scoped pause state before rejecting the request.
-      await expireSubscription(user?.adminId);
+      await pauseForBlocker(user?.adminId);
       return res
         .status(403)
         .json(

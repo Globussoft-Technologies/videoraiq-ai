@@ -1,5 +1,6 @@
 import { scheduleSubscriptionExpirySweep } from "./services/subscriptionExpiry.js";
 import { configuredAuthOrigins } from './utils/authOrigins.js';
+import { startSubscriptionRecoveryRunner } from "./services/subscriptionRecovery.js";
 import express from "express";
 import http from "http";
 import morgan from "morgan";
@@ -284,6 +285,7 @@ const startServer = async () => {
     startMeasurementMediaRetryWorker();
     const { startCameraSnapshotRunner } = await import("./services/cameraSnapshots.service.js");
     startCameraSnapshotRunner();
+    startSubscriptionRecoveryRunner();
     }
   } catch (error) {
     logger.error(`❗ Failed to start server: ${error.message}`);

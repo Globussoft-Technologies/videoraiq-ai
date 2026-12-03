@@ -6,6 +6,7 @@ import config from 'config';
 vi.mock('../../../services/amemberSubscriptionAccess.js', () => ({ loadAmemberSubscriptions: vi.fn() }));
 vi.mock('../../../utils/database.js', () => ({ redis: {} }));
 vi.mock('../../../utils/stopStreams.js', () => ({ stopAllStreams: vi.fn() }));
+vi.mock('axios', () => ({ default: { post: vi.fn(async () => ({ data: { success: true, status: 'ok', resumed: ['pipeline'], skipped: [], failed: [] } })) } }));
 vi.mock('../../../core/v2/Auth/refreshToken.service.js', () => ({
   refreshBrowserTokens: vi.fn(), issueBrowserTokens: vi.fn(), logoutBrowserSession: vi.fn(),
 }));
@@ -96,7 +97,7 @@ describe("v2 subscription snapshot persistence", () => {
     expect(await AUTHService.refresh({}, {})).toBeNull();
     expect((await Admin.findById(admin._id)).streamsStopped).toBe(true);
     expect((await Channel.findById(camera._id)).toObject()).toMatchObject({
-      subscriptionPaused: true, detectionBulkPaused: true, checkType: 'none',
+      subscriptionPaused: true, detectionBulkPaused: false, checkType: 'none',
       detections: { crowdDetectionSettings: { enabled: false }, faceAuthenticationSettings: { enabled: false } },
     });
   });

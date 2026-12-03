@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto';
 import { beforeAll, afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import mongoose from 'mongoose';
+import axios from 'axios';
 import { connectMongo, disconnectMongo, clearCollections } from '../dbSetup.js';
 import { serviceCtx, payload } from '../../helpers/service.js';
 
 vi.mock('../../../utils/database.js', () => ({ redis: {} }));
 vi.mock('../../../utils/stopStreams.js', () => ({ stopAllStreams: vi.fn() }));
+vi.mock('axios', () => ({ default: { post: vi.fn(async () => ({ data: { success: true, status: 'ok', resumed: ['pipeline'], skipped: [], failed: [] } })) } }));
 vi.mock('../../../services/amemberSubscriptionAccess.js', () => ({ loadAmemberSubscriptions: vi.fn() }));
 vi.mock('../../../services/python.service.js', () => ({ default: {
-  stopAdminPipelines: vi.fn(), handleDetectionStartStop: vi.fn(),
+  stopNewDetection: vi.fn(), getCameraActiveLogics: vi.fn(), handleDetectionStartStop: vi.fn(),
 } }));
 vi.mock('../../../core/v2/clientConfig/detectionLicense.service.js', () => ({
   assertCanEnableDetection: vi.fn(async () => ({ ok: true })),
@@ -32,9 +34,11 @@ afterAll(disconnectMongo);
 beforeEach(async () => {
   await clearCollections();
   vi.resetAllMocks();
+  axios.post.mockResolvedValue({ data: { success: true, status: 'ok', resumed: ['pipeline'], skipped: [], failed: [] } });
   const { assertCanEnableDetection } = await import('../../../core/v2/clientConfig/detectionLicense.service.js');
   assertCanEnableDetection.mockResolvedValue({ ok: true });
-  python.stopAdminPipelines.mockResolvedValue({ success: true });
+  python.stopNewDetection.mockResolvedValue({ success: true });
+  python.getCameraActiveLogics.mockResolvedValue(['mobilePhoneDetectionSettings']);
   python.handleDetectionStartStop.mockResolvedValue({ success: true });
   owner = await Admin.create({ user_id: 'bulk-owner', email: 'bulk@test.test', login: 'bulk-owner' });
   setting = await MobilePhoneDetectionSetting.create({ userId: owner.user_id,
@@ -70,7 +74,7 @@ async function control(action) {
 }
 
 describe('bulk detection pause and resume', () => {
-  it('pauses crowd detection after remote expiry and keeps it paused through renewal until Resume', async () => {
+  it('recovers saved crowd detection after remote expiry and retains manual bulk controls', async () => {
     owner.user_id = '42';
     owner.subscriptionSnapshot = { expiresAt: new Date('2099-01-01'), source: 'amember_login' };
     await owner.save();
@@ -84,23 +88,23 @@ describe('bulk detection pause and resume', () => {
     loadAmemberSubscriptions.mockResolvedValue({ 3: '2020-01-01' });
     await runSubscriptionExpirySweep(new Date('2030-01-02'));
     expect((await Channel.findById(camera._id)).toObject()).toMatchObject({
-      subscriptionPaused: true, detectionBulkPaused: true, checkType: 'none',
+      subscriptionPaused: true, detectionBulkPaused: false, checkType: 'none',
       detections: { crowdDetectionSettings: { enabled: false }, faceAuthenticationSettings: { enabled: false } },
     });
     await activateSubscription(await Admin.findById(owner._id), { 3: '2099-01-01' });
-    // Background checks must not restart a renewed account either.
     loadAmemberSubscriptions.mockResolvedValue({ 3: '2099-01-01' });
     await runSubscriptionExpirySweep(new Date('2030-01-02'));
-    expect((await Channel.findById(camera._id)).detections.crowdDetectionSettings.enabled).toBe(false);
-    expect(python.handleDetectionStartStop).not.toHaveBeenCalled();
-    expect(await DetectionSetting.findById(crowd._id)).toBeTruthy();
-    await control('resume');
+    await vi.waitFor(async () => expect((await Admin.findById(owner._id)).subscriptionRecovery).toBeUndefined());
     expect((await Channel.findById(camera._id)).toObject()).toMatchObject({
       subscriptionPaused: false, detectionBulkPaused: false, checkType: 'none',
       detections: { crowdDetectionSettings: { enabled: true }, faceAuthenticationSettings: { enabled: false } },
     });
+    expect(await DetectionSetting.findById(crowd._id)).toBeTruthy();
+    await control('pause');
+    await control('resume');
+    expect((await Channel.findById(camera._id)).detections.crowdDetectionSettings.enabled).toBe(true);
   });
-  it('turns toggles off on expiry, keeps saved settings through renewal, and requires manual resume', async () => {
+  it('turns toggles off on expiry and restores saved settings automatically after renewal', async () => {
     const before = await cameras();
     for (let i = 0; i < before.length; i++) {
       before[i].checkType = i === 0 ? 'checkin' : 'checkout';
@@ -115,7 +119,7 @@ describe('bulk detection pause and resume', () => {
     await expireSubscription(owner._id);
     for (const camera of await cameras()) {
       expect(camera.subscriptionPaused).toBe(true);
-      expect(camera.detectionBulkPaused).toBe(true);
+      expect(camera.detectionBulkPaused).toBe(false);
       expect(camera.checkType).toBe('none');
       expect(camera.detections.mobilePhoneDetectionSettings.enabled).toBe(false);
       expect(camera.detections.faceAuthenticationSettings.enabled).toBe(false);
@@ -125,14 +129,11 @@ describe('bulk detection pause and resume', () => {
     expect((await Channel.findOne({ userId: 'other' })).detections.mobilePhoneDetectionSettings.enabled).toBe(true);
     expect((await Channel.findOne({ userId: 'other' })).checkType).toBe('checkin');
     await activateSubscription(await Admin.findById(owner._id), { 3: '2099-01-01' });
-    expect((await cameras()).every(camera => camera.subscriptionPaused && !camera.detections.mobilePhoneDetectionSettings.enabled)).toBe(true);
-    expect((await cameras()).every(camera => camera.checkType === 'none')).toBe(true);
-    expect(python.handleDetectionStartStop).not.toHaveBeenCalled();
-    expect((await Channel.findById(original._id).setOptions({ includeInactive: true })).detections.mobilePhoneDetectionSettings.schedule.toObject())
-      .toEqual(original.detections.mobilePhoneDetectionSettings.schedule.toObject());
-    await control('resume');
+    await vi.waitFor(async () => expect((await Admin.findById(owner._id)).subscriptionRecovery).toBeUndefined());
     expect((await cameras()).every(camera => !camera.subscriptionPaused && camera.detections.mobilePhoneDetectionSettings.enabled)).toBe(true);
     expect((await cameras()).every(camera => camera.checkType === 'none')).toBe(true);
+    expect((await Channel.findById(original._id).setOptions({ includeInactive: true })).detections.mobilePhoneDetectionSettings.schedule.toObject())
+      .toEqual(original.detections.mobilePhoneDetectionSettings.schedule.toObject());
   });
   it('returns account-wide toggle state, including inactive cameras', async () => {
     const state = async () => {
@@ -153,7 +154,7 @@ describe('bulk detection pause and resume', () => {
     c.req.verified.userData.memberId = 'member';
     await bulkDetectionControl(c.req, c.res);
     expect(c.res.statusCode).toBe(403);
-    expect(python.stopAdminPipelines).not.toHaveBeenCalled();
+    expect(python.stopNewDetection).not.toHaveBeenCalled();
   });
   it('pauses every owned camera while preserving settings, face authentication and other tenants', async () => {
     expect(payload(await control('pause')).status).toBe('success');
@@ -203,7 +204,7 @@ describe('bulk detection pause and resume', () => {
   });
   it('retries only the failed camera three times, preserves DS errors, and supports an explicit retry', async () => {
     const [first, second] = await cameras();
-    python.stopAdminPipelines.mockImplementation(async (_admin, _target, ids) => String(ids[0]) === String(second._id)
+    python.stopNewDetection.mockImplementation(async cameraId => String(cameraId) === String(second._id)
       ? { status: 'partial', failed: [{ error: 'GPU memory capacity exceeded' }] }
       : { status: 'ok', failed: [] });
     const response = await control('pause');
@@ -211,11 +212,11 @@ describe('bulk detection pause and resume', () => {
     expect(response.job.items.find(item => item.cameraId === String(first._id)).status).toBe('success');
     expect(response.job.events).toHaveLength(3);
     expect(response.job.events.every(event => event.error === 'GPU memory capacity exceeded')).toBe(true);
-    const callCount = id => python.stopAdminPipelines.mock.calls.filter(call => String(call[2][0]) === String(id)).length;
+    const callCount = id => python.stopNewDetection.mock.calls.filter(call => String(call[0]) === String(id)).length;
     expect(callCount(first._id)).toBe(1);
     expect(callCount(second._id)).toBe(3);
     expect((await cameras()).every(camera => camera.detectionBulkPaused)).toBe(true);
-    python.stopAdminPipelines.mockResolvedValue({ success: true });
+    python.stopNewDetection.mockResolvedValue({ success: true });
     const retry = await control('pause');
     expect(retry.job.total).toBe(1);
     expect(retry.job.status).toBe('success');

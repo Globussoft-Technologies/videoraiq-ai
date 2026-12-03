@@ -42,6 +42,7 @@ const detectionSettingSchema = new mongoose.Schema(
       default: null,
     },
     enabled: Boolean,
+    subscriptionPaused: { type: Boolean, default: undefined },
     schedule: {
       type: detectionScheduleSchema,
       default: undefined,

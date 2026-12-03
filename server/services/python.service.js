@@ -574,8 +574,11 @@ class PythonService {
   }
 
   // attendance
-  async registerChannel(channel, type, admin_id) {
+  async registerChannel(channel, type, admin_id, requestOptions) {
     try {
+      if (channel?.subscriptionPaused && channel?.detections?.faceAuthenticationSettings?.subscriptionPaused !== false) {
+        throw new Error('Attendance is paused pending subscription recovery');
+      }
       const nvr = await NVR.findById(channel?.nvrId);
       if (channel && type && admin_id && nvr) {
         // Zones come from the camera's linked faceAuthenticationSettings
@@ -619,7 +622,9 @@ class PythonService {
           detection_modes: ["face"],
         };
 
-        const response = await this.startDetection(payload, admin_id);
+        const response = requestOptions
+          ? await this.startDetection(payload, admin_id, requestOptions)
+          : await this.startDetection(payload, admin_id);
 
         console.log("Channel registered successfully:", response);
         return response;
@@ -644,12 +649,13 @@ class PythonService {
     line_crossing_settings = {},
     vehicle_check_in_out_settings = {},
     detectionControlToken = null,
+    requestOptions,
   ) {
     if (await Admin.exists({ _id: admin_id, 'detectionControlLock.expiresAt': { $gt: new Date() },
       'detectionControlLock.token': { $ne: detectionControlToken } })) {
       throw new Error('Another detection action is running. Please retry after it finishes.');
     }
-    if (enable && channel?.subscriptionPaused) {
+    if (enable && channel?.subscriptionPaused && channel?.detections?.[type]?.subscriptionPaused !== false) {
       throw new Error('Detection is paused due to subscription expiry');
     }
             if (enable && channel?.detectionBulkPaused && type !== 'faceAuthenticationSettings' &&
@@ -714,7 +720,7 @@ class PythonService {
         line_crossing_settings,
         vehicle_check_in_out_settings,
       };
-      return await this.startNewDetection(payload);
+      return requestOptions ? await this.startNewDetection(payload, requestOptions) : await this.startNewDetection(payload);
     } else {
       // return await this.stopDetection(channel?._id?.toString());
       // Pass the detector modes and the admin. Without the modes the payload
@@ -731,7 +737,7 @@ class PythonService {
     }
   }
 
-  async startNewDetection(payload) {
+  async startNewDetection(payload, requestOptions) {
     try {
       const {
         camera_id,
@@ -1056,6 +1062,7 @@ class PythonService {
           "Content-Type": "application/json",
           ...aiAuthHeaders(),
         },
+        ...requestOptions,
       });
 
       return assertDetectionServiceSuccess(response.data);
@@ -1675,7 +1682,7 @@ class PythonService {
   }
 
   // to start detections
-  async startDetection(payload, adminId) {
+  async startDetection(payload, adminId, requestOptions) {
     try {
       const { attendanceUrl } = await resolveAdminEndpoints(adminId);
       const response = await axios.post(
@@ -1686,6 +1693,7 @@ class PythonService {
             "Content-Type": "application/json",
             ...aiAuthHeaders(),
           },
+          ...requestOptions,
         },
       );
       return response.data;

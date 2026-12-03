@@ -1463,42 +1463,6 @@ return bypassUsers.find(
       }
 
       if (!this.isPlanActive(userData)) {
-        if(APP_ENV === "local") {
-          let detectionServiceRevokeSecretKey = config.get(
-            "detectionServiceRevokeSecretKey"
-          );
-          let attendanceServiceRevokeSecretKey = config.get(
-            "attendanceServiceRevokeSecretKey"
-          );
-
-          // Register admin license for bypass users only (non-blocking)
-          if (bypassUser) {
-            let adminData = await adminModel.findOne({
-              email: userData?.email,
-              user_id: userData?.user_id,
-            });
-            if (!adminData) {
-              adminData = (await this.registerAdminIfNotExists(userData))?.admin;
-            }
-            if (adminData?._id) {
-              this.registerAdminLicense(adminData, userData).catch((err) => {
-                logger.warn(`[BYPASS_USER_LICENSE] Registration failed for ${userData?.email}:`, err?.message);
-              });
-            }
-          }
-
-          try {
-            await this.revokeDetectionService(detectionServiceRevokeSecretKey);
-          } catch (error) {
-            logger.error("Failed to revoke detection service:", error.message);
-          }
-          try {
-            await this.revokeAttendanceService(attendanceServiceRevokeSecretKey);
-          } catch (error) {
-            logger.error("Failed to revoke attendance service:", error.message);
-          }
-        }
-
         // Persist pause intent before stopping detection and face-auth streams.
         // Cleanup failures must not prevent the expired-plan response.
         let inactiveAdminId = null;
@@ -1649,7 +1613,7 @@ return bypassUsers.find(
         }
       }
 
-      // A renewed subscription unlocks access; detections require manual resume.
+      // Refresh the subscription snapshot and queue only saved detector recovery.
       await activateSubscription(adminData, userData?.subscriptions);
 
       if (adminData?._id) {
@@ -1979,7 +1943,8 @@ return bypassUsers.find(
           ? { bypass: bypass.expire }
           : this.extractSubscriptions(await this.getAmemberAccessByUserId(Number(admin.user_id)));
         if (!this.isPlanActive({ subscriptions })) {
-          await expireSubscription(admin._id);
+          try { await expireSubscription(admin._id); }
+          catch (error) { logger.error(`[PLAN_EXPIRED] refresh pause ${admin._id}: ${error.message}`); }
           return null;
         }
         await activateSubscription(admin, subscriptions);

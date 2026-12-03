@@ -50,8 +50,8 @@ const adminSchema = new mongoose.Schema({
   // customers are never shown the tour retroactively.
   onboarded: { type: Boolean, default: false },
   // True while this admin's detection/face-auth streams have been stopped due to
-  // plan expiry. Set when stop-all fires; cleared (and resume-all fired) when the
-  // admin logs in again with an active plan.
+  // plan expiry. Renewal restores account access; camera pause flags continue
+  // to protect individual detectors until their saved recovery completes.
   streamsStopped: { type: Boolean, default: false },
   detectionResetApproval: { hash: String, expiresAt: Date },
   detectionControlLock: { token: String, kind: String, expiresAt: Date },
@@ -59,6 +59,19 @@ const adminSchema = new mongoose.Schema({
   // Per-admin IANA timezone. Existing null values are resolved to the same
   // fallback by verifyToken; new admins persist the default explicitly.
   timezone: { type: String, default: "Asia/Kolkata" },
+  // A renewed login supersedes expiry carried in older browser JWTs.
+  subscriptionVerifiedUntil: { type: Date, default: null },
+  // Written before expiry pauses cameras. Only these links may auto-resume.
+  subscriptionRecovery: {
+    type: new mongoose.Schema({
+      capturedAt: Date,
+      expiresAt: Date,
+      pending: [{ cameraId: String, settingType: String, settingId: String, cameraType: String, _id: false }],
+    }, { _id: false }),
+    default: undefined,
+  },
+  subscriptionRecoveryLock: { type: String, default: null },
+  subscriptionRecoveryLockUntil: { type: Date, default: null },
   // Camera purchase limit set by the super-admin app. Admins may add at most
   // this many cameras (channels) across all their NVRs. New clients start with
   // 20 cameras; an explicit 0 still means no cameras are allowed.

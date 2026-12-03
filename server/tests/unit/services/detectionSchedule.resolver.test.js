@@ -621,3 +621,23 @@ describe("v1 runner and v2 immediate save agree", () => {
     expect(await resolveAsV1Runner(channel, index)).toEqual(await resolveAsV2Save(channel));
   });
 });
+
+
+describe('subscription recovery barriers', () => {
+  it('prevents an always schedule from restarting an expired detector', async () => {
+    const channel = { subscriptionPaused: true, detections: {
+      crowdDetectionSettings: { enabled: false, subscriptionPaused: true, schedule: { mode: 'always' } },
+    } };
+    const desired = await resolveDesiredDetectionState(channel, 'crowdDetectionSettings');
+    expect(desired).toMatchObject({ active: false, source: 'subscription-expired' });
+  });
+  it('lets a recovered detector follow its schedule while its sibling stays pending', async () => {
+    const channel = { subscriptionPaused: true, detections: {
+      crowdDetectionSettings: { subscriptionPaused: false, schedule: { mode: 'always' } },
+      mobilePhoneDetectionSettings: { subscriptionPaused: true, schedule: { mode: 'always' } },
+    } };
+    const index = createGlobalScheduleIndex([]);
+    expect((await resolveDesiredDetectionState(channel, 'crowdDetectionSettings', { index })).active).toBe(true);
+    expect((await resolveDesiredDetectionState(channel, 'mobilePhoneDetectionSettings', { index })).active).toBe(false);
+  });
+});
