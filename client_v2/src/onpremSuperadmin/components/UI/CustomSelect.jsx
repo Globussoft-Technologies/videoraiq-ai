@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Check, ChevronDown } from 'lucide-react'
 
 /**
@@ -25,10 +26,43 @@ export default function CustomSelect({
 }) {
   const [open, setOpen] = useState(false)
   const wrapperRef = useRef(null)
+  const menuRef = useRef(null)
+  const triggerRef = useRef(null)
+  const [position, setPosition] = useState(null)
+
+  useLayoutEffect(() => {
+    if (!open) { setPosition(null); return }
+    const placeMenu = () => {
+      if (!triggerRef.current || !menuRef.current) return
+      const rect = triggerRef.current.getBoundingClientRect()
+      if (rect.bottom < 0 || rect.top > window.innerHeight) { setOpen(false); return }
+      const margin = 8, gap = 6
+      const below = Math.max(0, window.innerHeight - rect.bottom - gap - margin)
+      const above = Math.max(0, rect.top - gap - margin)
+      const desiredHeight = Math.min(256, menuRef.current.scrollHeight)
+      const upwards = below < desiredHeight && above > below
+      const maxHeight = Math.min(256, upwards ? above : below)
+      const height = Math.min(desiredHeight, maxHeight)
+      const width = Math.min(Math.max(rect.width, 96), window.innerWidth - margin * 2)
+      setPosition({
+        left: Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin)),
+        top: Math.max(margin, Math.min(upwards ? rect.top - gap - height : rect.bottom + gap, window.innerHeight - height - margin)),
+        width,
+        maxHeight,
+      })
+    }
+    placeMenu()
+    window.addEventListener('resize', placeMenu)
+    window.addEventListener('scroll', placeMenu, true)
+    return () => {
+      window.removeEventListener('resize', placeMenu)
+      window.removeEventListener('scroll', placeMenu, true)
+    }
+  }, [open, options.length])
 
   useEffect(() => {
     const handleOutsideClick = (event) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target) && !menuRef.current?.contains(event.target)) {
         setOpen(false)
       }
     }
@@ -49,6 +83,7 @@ export default function CustomSelect({
   return (
     <div ref={wrapperRef} className={`relative ${open ? 'z-20' : 'z-0'}`}>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => !disabled && setOpen((current) => !current)}
         disabled={disabled}
@@ -70,10 +105,12 @@ export default function CustomSelect({
         />
       </button>
 
-      {open && (
+      {open && createPortal(
         <div
+          ref={menuRef}
           role="listbox"
-          className="absolute left-0 top-[calc(100%+6px)] max-h-64 min-w-full overflow-y-auto rounded-xl border border-gray-200 bg-white py-1.5 shadow-xl dark:border-white/10 dark:bg-[#12151d]"
+          style={{ ...position, visibility: position ? 'visible' : 'hidden' }}
+          className="fixed z-50 overflow-y-auto overscroll-contain rounded-xl border border-gray-200 bg-white py-1.5 shadow-xl dark:border-white/10 dark:bg-[#12151d]"
         >
           {options.map((option) => {
             const selected = option.value === value
@@ -103,7 +140,8 @@ export default function CustomSelect({
               </button>
             )
           })}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

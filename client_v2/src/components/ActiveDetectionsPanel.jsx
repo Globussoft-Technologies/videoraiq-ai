@@ -274,14 +274,15 @@ export default function ActiveDetectionsPanel({ channel, showActiveDetections = 
           className="relative flex items-center gap-2.5 overflow-hidden px-4 py-3.5"
           style={{ background: 'linear-gradient(120deg, rgba(59,130,246,.12), rgba(168,85,247,.12))' }}
         >
+          <SectionIcon icon={Monitor} tint="var(--blue)" />
+          <div className="min-w-0 flex-1 font-[var(--disp)] text-[13.5px] font-semibold leading-tight text-[var(--tx)]">Camera Information</div>
           <span
-            className="pointer-events-none absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full"
+            aria-hidden="true"
+            className="pointer-events-none flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
             style={{ background: 'rgba(168,85,247,.16)', color: 'var(--violet)' }}
           >
             <Cctv size={20} strokeWidth={1.75} />
           </span>
-          <SectionIcon icon={Monitor} tint="var(--blue)" />
-          <div className="relative font-[var(--disp)] text-[13.5px] font-semibold text-[var(--tx)]">Camera Information</div>
         </div>
         <div className="flex flex-col px-4 pb-1 pt-1">
           <InfoRow icon={MapPin} tint="var(--blue)" label="Site" value={site} />

@@ -22,6 +22,7 @@ import DetectionRow from './components/config/DetectionRow'
 import CamerasPanel from './components/config/CamerasPanel'
 import ModuleManagement from './components/config/ModuleManagement'
 import LoadingState from '../../components/UI/LoadingState'
+import ConfirmationModal from '../../components/UI/ConfirmationModal'
 import { getClientConfig, getClientCameras } from './apis/get/clientConfig'
 import {
   updatePurchasedCameras,
@@ -97,6 +98,8 @@ const ClientConfig = () => {
 
   // Filters the Detection Configuration table only — never what gets saved.
   const [detectionSearch, setDetectionSearch] = useState('')
+  const [bulkConfirmation, setBulkConfirmation] = useState(null)
+  useEffect(() => { setBulkConfirmation(null) }, [adminId])
   const [syncing, setSyncing] = useState(false)
 
   // Push a fetched config response into local + baseline state.
@@ -372,9 +375,9 @@ const ClientConfig = () => {
   // Scoped to whatever the search box is showing. Flipping rows the admin
   // cannot see while a filter is applied is the classic footgun, so with a
   // search active this only touches the matches (and the button says so).
-  const setAllEnabled = (enabled) => {
+  const setAllEnabled = (enabled, settingTypes) => {
     setSaved(false)
-    const scope = new Set(visibleDetections.map((d) => d.settingType))
+    const scope = new Set(settingTypes || visibleDetections.map((d) => d.settingType))
     setDetections((prev) =>
       prev.map((d) =>
         scope.has(d.settingType)
@@ -474,14 +477,19 @@ const ClientConfig = () => {
           latestRef.current.totalCameras === sentTotalCameras) {
         applyData(fresh)
         setSaved(true)
+        const persisted = fresh?.body?.data ?? fresh?.data ?? {}
+        const confirmed = (!camerasDirty || Number(persisted.stats?.totalCameras) === Number(sentTotalCameras)) &&
+          dirtyDetections.every(d => persisted.detections?.some(row =>
+            row.settingType === d.settingType && row.enabled === d.enabled &&
+            Number(row.cameraAllocation) === Number(d.cameraAllocation)))
+        if (confirmed) toast.success('Configuration saved successfully', { toastId: `client-config-saved-${adminId}` })
       } else {
         // Edited mid-save. Keep those edits on screen — the effect will fire
         // again and persist them — and take only the server-owned stats.
         setStats(fresh?.body?.data?.stats ?? fresh?.data?.stats ?? null)
       }
     } catch (err) {
-      // No success toast — auto-save fires constantly and would be noise. A
-      // FAILURE still needs saying, and carries the API's own message (e.g.
+      // A failed save carries the API's own message (e.g.
       // "purchasedCameras exceeds available cameras…").
       notifyApiError(err, 'Failed to save configuration')
       // Re-read so the screen shows what the server actually has, rather than
@@ -720,7 +728,12 @@ const ClientConfig = () => {
                       so a filtered "Enable all" is never a surprise. */}
                   <button
                     type="button"
-                    onClick={() => setAllEnabled(!allEnabled)}
+                    onClick={() => setBulkConfirmation({
+                      adminId,
+                      enabled: !allEnabled,
+                      settingTypes: visibleDetections.map(d => d.settingType),
+                      filtered: isFiltered,
+                    })}
                     disabled={visibleDetections.length === 0}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-600 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/4 dark:text-gray-300 dark:hover:bg-white/8"
                   >
@@ -814,6 +827,22 @@ const ClientConfig = () => {
           </>
         )}
       </div>
+      <ConfirmationModal
+        open={Boolean(bulkConfirmation && bulkConfirmation.adminId === adminId)}
+        title={`${bulkConfirmation?.enabled ? 'Enable' : 'Disable'} ${bulkConfirmation?.filtered ? 'shown' : 'all'} detections?`}
+        message={<>
+          {bulkConfirmation?.enabled ? 'Enable' : 'Disable'} {bulkConfirmation?.settingTypes.length || 0} {bulkConfirmation?.filtered ? 'shown ' : ''}detections for {clientName || 'this client'}?
+          {bulkConfirmation && !bulkConfirmation.enabled && <span className="mt-2 block">This clears their camera allocations and can stop running detections.</span>}
+        </>}
+        confirmLabel={`${bulkConfirmation?.enabled ? 'Enable' : 'Disable'} ${bulkConfirmation?.filtered ? 'shown' : 'all'}`}
+        danger={bulkConfirmation?.enabled === false}
+        onClose={() => setBulkConfirmation(null)}
+        onConfirm={() => {
+          if (!bulkConfirmation || bulkConfirmation.adminId !== adminId) return
+          setAllEnabled(bulkConfirmation.enabled, bulkConfirmation.settingTypes)
+          setBulkConfirmation(null)
+        }}
+      />
     </>
   )
 }

@@ -57,7 +57,7 @@ const Pagination = ({ page, pageSize, total, onPageChange, onPageSizeChange }) =
       </p>
 
       {/* Center: numbered pages */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
           className={arrow}
@@ -105,7 +105,7 @@ const Pagination = ({ page, pageSize, total, onPageChange, onPageSizeChange }) =
       </div>
 
       {/* Right: go-to + rows */}
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex items-center gap-2">
           <span className="text-sm text-gray-400 dark:text-gray-500">Go to</span>
           <input

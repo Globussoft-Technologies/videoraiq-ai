@@ -1,3 +1,4 @@
+import { notifySubscriptionExpired, subscribeToSubscriptionBlocker, subscriptionPurchaseUrl } from '@/utils/subscriptionBlocker';
 import { authFetch, saveAccessToken } from '@/utils/refreshAuth';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -9,6 +10,7 @@ import { logout } from '@/hooks/logout';
 import { setSessionId, sessionHeaders } from '@/utils/sessionIdentity';
 import { isLocalSetup } from '@/utils/jwt';
 import AuthLoader from '@/page/user/Users/AuthLoader';
+import SubscriptionBlocker from './SubscriptionBlocker';
 import MobilePageLoader from '@/components/MobilePageLoader';
 import { getMobileEmbed, isMobileEmbedded, clearMobileEmbed, verifyMobileEmbedSession } from '@/utils/mobileEmbed';
 import { IS_ALLWAVE } from '@/lib/branding';
@@ -66,6 +68,7 @@ const authFailure = (result, response) => {
       ? new Date(result.latestExpiry).toLocaleDateString()
       : null;
     return {
+      subscription: true,
       title: 'Your subscription has expired',
       message: expiry
         ? `Your last subscription expired on ${expiry}. Renew it to continue to VideoraIQ.`
@@ -75,6 +78,7 @@ const authFailure = (result, response) => {
 
   if (result?.authenticated || result?.reason === 'subscription_inactive') {
     return {
+      subscription: true,
       title: 'No active subscription',
       message:
         'Your account is valid, but access is not active. Check for a pending, cancelled, expired, or failed recurring payment.',
@@ -122,6 +126,20 @@ export default function IsAuth({ children }) {
   const { setUser } = useAuth();
   const [isLoading, setIsLoading] = useState(true);
   const [failure, setFailure] = useState(null);
+  const hasRenderedApp = useRef(false);
+  useEffect(() => {
+    if (isMobileEmbedded()) return undefined;
+    return subscribeToSubscriptionBlocker(result => {
+      setFailure(authFailure(result));
+      setIsLoading(false);
+    });
+  }, []);
+
+  const signOutFromBlocker = async () => {
+    await logout();
+    setUser(null);
+    window.location.replace(logoutToLoginUrl());
+  };
   const exchangeStarted = useRef(false);
   const cancelledRef = useRef(false);
   const cancelTimerRef = useRef(null);
@@ -284,9 +302,10 @@ export default function IsAuth({ children }) {
               (result?.authenticated === true && result?.access === false) ||
               result?.expired === true ||
               result?.reason === 'subscription_inactive' ||
-              result?.reason === 'subscription_expired';
+              result?.reason === 'subscription_expired' || notifySubscriptionExpired(result);
             if (hasInactiveAccess) {
-              window.location.replace(memberUrl());
+              setFailure({ ...authFailure({ ...result, ...(result.body || {}) }, response), subscription: true });
+              setIsLoading(false);
               return false;
             }
 
@@ -319,8 +338,8 @@ export default function IsAuth({ children }) {
             setUser(null);
 
             // aMember accepted the credentials, but the account has no active
-            // VideoraIQ access. Send the authenticated member to aMember's
-            // membership page to renew or manage the subscription.
+            // VideoraIQ access. Block the app until the member chooses to
+            // subscribe again or log out.
             const inactiveReasons = new Set([
               'subscription_inactive',
               'subscription_expired',
@@ -332,10 +351,11 @@ export default function IsAuth({ children }) {
             const hasInactiveAccess =
               (result?.authenticated === true && result?.access === false) ||
               result?.expired === true ||
-              inactiveReasons.has(result?.reason);
+              inactiveReasons.has(result?.reason) || notifySubscriptionExpired(result);
 
             if (hasInactiveAccess) {
-              window.location.replace(memberUrl());
+              setFailure({ ...authFailure({ ...result, ...(result.body || {}) }, response), subscription: true });
+              setIsLoading(false);
               return false;
             }
 
@@ -373,6 +393,12 @@ export default function IsAuth({ children }) {
           return false;
         }
 
+        if (notifySubscriptionExpired(result)) {
+          setFailure(authFailure({ ...result, expired: true }));
+          setIsLoading(false);
+          return false;
+        }
+
         if (!result?.success) {
           await logout();
           setIsLoading(false);
@@ -391,6 +417,11 @@ export default function IsAuth({ children }) {
       } catch (error) {
         if (isCancelled()) return false;
         if (!initial) return false;
+        if (error.code === 'SUBSCRIPTION_EXPIRED' && !isMobileEmbedded()) {
+          setFailure(authFailure({ expired: true }));
+          setIsLoading(false);
+          return false;
+        }
         if (error.status === 401 || error.status === 403) {
           await logout();
           setIsLoading(false);
@@ -454,6 +485,41 @@ export default function IsAuth({ children }) {
   // becoming available rather than running once on mount.
   const { socket } = useSocket() || {};
   useEffect(() => {
+    // Observe account-level revocation without refreshing AuthContext on every
+    // tick. Existing tokens can outlive an access record deleted in aMember.
+    if (isLoading || failure || isMobileEmbedded() || isLocalSetup() || !getAccessToken()) return undefined;
+    let disposed = false;
+    let checking = false;
+    const checkSubscription = async () => {
+      if (checking || document.visibilityState === 'hidden') return;
+      checking = true;
+      try {
+        const response = await authFetch(`${HOST}/auth/by-login-token`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-auth-refresh': '1', ...(await sessionHeaders()) },
+          body: JSON.stringify({ token: getAccessToken() }),
+        });
+        const result = await response.json();
+        if (!disposed) notifySubscriptionExpired(result);
+      } catch (error) {
+        // Network/upstream failures must not be mistaken for deleted access.
+        if (!disposed) notifySubscriptionExpired(error);
+      } finally {
+        checking = false;
+      }
+    };
+    const interval = setInterval(checkSubscription, 30000);
+    window.addEventListener('focus', checkSubscription);
+    document.addEventListener('visibilitychange', checkSubscription);
+    return () => {
+      disposed = true;
+      clearInterval(interval);
+      window.removeEventListener('focus', checkSubscription);
+      document.removeEventListener('visibilitychange', checkSubscription);
+    };
+  }, [isLoading, failure]);
+
+  useEffect(() => {
     if (!socket) return undefined;
     const onRevoked = () => endLocalSession();
     socket.on('session-revoked', onRevoked);
@@ -465,18 +531,27 @@ export default function IsAuth({ children }) {
   if (isMobileEmbedded() && !failure && getMobileEmbed()?.screen.webPath !== location.pathname) {
     return <main role="alert" style={{ padding: 24 }}>Open the selected page again from the mobile app.</main>;
   }
+  if (failure?.subscription && !isMobileEmbedded()) {
+    return <>
+      <div inert aria-hidden="true" style={{ minHeight: '100vh', background: 'var(--bg, #f5f7fb)' }}>
+        {hasRenderedApp.current ? children : null}
+      </div>
+      <SubscriptionBlocker title={failure.title} message={failure.message}
+        purchaseUrl={subscriptionPurchaseUrl(import.meta.env)} logoutUrl={logoutToLoginUrl()} onLogout={signOutFromBlocker} />
+    </>;
+  }
   if (failure) {
     return (
       <main
         style={{
-          minHeight: '100vh', display: 'grid', placeItems: 'center', padding: '24px',
+          boxSizing: 'border-box', minHeight: '100vh', display: 'grid', placeItems: 'center', padding: '24px',
           background: '#f5f7fb', color: '#172033',
         }}
       >
         <section
           role="alert"
           style={{
-            width: 'min(480px, 100%)', padding: '32px', border: '1px solid #dfe5ef',
+            boxSizing: 'border-box', width: 'min(480px, 100%)', padding: '32px', border: '1px solid #dfe5ef',
             borderRadius: '16px', background: '#fff',
             boxShadow: '0 18px 50px rgba(20, 38, 70, 0.10)',
           }}
@@ -487,29 +562,33 @@ export default function IsAuth({ children }) {
           </p>
           {!isMobileEmbedded() && <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
             <a
-              href={memberUrl()}
+              href={failure.subscription ? subscriptionPurchaseUrl(import.meta.env) : memberUrl()}
               style={{
                 padding: '10px 16px', borderRadius: '8px', background: '#2563eb',
                 color: '#fff', textDecoration: 'none', fontWeight: 600,
               }}
             >
-              Manage subscription
+              {failure.subscription ? 'Subscribe again' : 'Manage subscription'}
             </a>
             <a
               href={logoutToLoginUrl()}
+              onClick={failure.subscription ? (event) => { event.preventDefault(); void signOutFromBlocker(); } : undefined}
               style={{
                 padding: '10px 16px', border: '1px solid #cbd5e1', borderRadius: '8px',
                 color: '#25324a', textDecoration: 'none', fontWeight: 600,
               }}
             >
-              Sign in with another account
+              {failure.subscription ? 'Log out' : 'Sign in with another account'}
             </a>
           </div>}
         </section>
       </main>
     );
   }
-  if (getAccessToken()) return <>{children}</>;
+  if (getAccessToken()) {
+    hasRenderedApp.current = true;
+    return <>{children}</>;
+  }
   return <AuthLoader pending />;
 }
 

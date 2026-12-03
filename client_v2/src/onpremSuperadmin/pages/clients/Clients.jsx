@@ -16,7 +16,6 @@ const STATUS_OPTIONS = [
   { value: 'active', label: 'Active' },
   { value: 'pending', label: 'Pending' },
   { value: 'expired', label: 'Expired' },
-  { value: 'unknown', label: 'Unknown' },
 ]
 
 // Map an API admin record → the shape ClientRow expects.

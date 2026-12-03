@@ -1,3 +1,4 @@
+import { notifySubscriptionExpired, clearSubscriptionBlocker } from './subscriptionBlocker';
 import Cookies from 'js-cookie';
 import getAccessToken from './getAccessToken';
 import { sessionHeaders, setSessionId } from './sessionIdentity';
@@ -16,6 +17,7 @@ export function tokenClaims(token = getAccessToken()) {
 
 export function saveAccessToken(token, sessionId) {
   signingOut = false;
+  clearSubscriptionBlocker();
   Cookies.set(accessCookieName(), token, { expires: 1, secure: location.protocol === 'https:', path: '/' });
   if (sessionId) setSessionId(sessionId);
   window.dispatchEvent(new Event('vq-access-token'));
@@ -51,7 +53,8 @@ export function refreshAccessToken() {
       if (!response.ok || !body.token) {
         const error = new Error(body.message || 'Unable to renew session');
         error.status = response.status;
-        error.code = body.code;
+        error.code = body.code || body.body?.code;
+        if (!isMobileEmbedded() && notifySubscriptionExpired(body)) error.code = 'SUBSCRIPTION_EXPIRED';
         throw error;
       }
       if (signingOut) throw new Error('Session is ending');
@@ -91,6 +94,7 @@ export async function authFetch(url, options = {}) {
       response = await send();
     }
   }
+  if (!response.ok && !isMobileEmbedded()) notifySubscriptionExpired(await response.clone().json().catch(() => ({})));
   return response;
 }
 
@@ -130,6 +134,7 @@ export function installAuthenticatedFetch() {
         response = await send();
       }
     }
+    if (!response.ok) notifySubscriptionExpired(await response.clone().json().catch(() => ({})));
     return response;
   };
 }

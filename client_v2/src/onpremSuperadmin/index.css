@@ -21,6 +21,15 @@
   --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, Consolas, monospace;
 
+  /* Theme tokens for the existing shared confirmation modal in this console. */
+  --bg1solid: var(--bg);
+  --bd: var(--border);
+  --tx: var(--text-h);
+  --tx2: var(--text);
+  --bg2: var(--code-bg);
+  --bg3: var(--accent-bg);
+  --crit: #ef4444;
+
   color-scheme: light;
   font-synthesis: none;
   text-rendering: optimizeLegibility;

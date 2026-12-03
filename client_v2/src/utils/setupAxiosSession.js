@@ -1,3 +1,4 @@
+import { notifySubscriptionExpired } from './subscriptionBlocker';
 import getAccessToken from './getAccessToken';
 import { ensureAccessToken, refreshAccessToken, isBackendRequest, installAuthenticatedFetch, tokenClaims } from './refreshAuth';
 import axios from 'axios';
@@ -24,6 +25,7 @@ export function installAxiosSession(instance) {
       try { config.headers['x-access-token'] = await ensureAccessToken(); }
       catch (error) {
         // Preserve network/upstream errors without clearing a valid session.
+        if (!isMobileEmbedded() && notifySubscriptionExpired(error)) throw error;
         if (error.status === 401 || error.status === 403) {
           await logout({ clearSession: true });
           window.location.replace('/admin-login');
@@ -47,6 +49,7 @@ export function installAxiosSession(instance) {
     (response) => response,
     async (error) => {
       if (!isBackendRequest(requestUrl(error?.config))) return Promise.reject(error);
+      if (!error?.config?.skipSessionRedirect && !isMobileEmbedded() && notifySubscriptionExpired(error?.response?.data)) return Promise.reject(error);
       const code = error?.response?.data?.code || error?.response?.data?.body?.code;
       if (code === 'ACCESS_TOKEN_EXPIRED' && tokenClaims(error.config?.headers?.['x-access-token'])?.tokenType === 'browser-access' && !error.config._authRetried && !error.config.skipAuthRefresh && !isMobileEmbedded()) {
         error.config._authRetried = true;
@@ -58,6 +61,7 @@ export function installAxiosSession(instance) {
           error.config.headers['x-access-token'] = token;
           return instance(error.config);
         } catch (refreshError) {
+          if (!isMobileEmbedded() && notifySubscriptionExpired(refreshError)) return Promise.reject(refreshError);
           if (refreshError.status === 401 || refreshError.status === 403) {
             await logout({ clearSession: true });
             window.location.replace('/admin-login');
