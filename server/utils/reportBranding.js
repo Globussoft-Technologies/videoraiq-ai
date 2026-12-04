@@ -29,16 +29,18 @@ export function withScheduledReportBrand(report, deliver) {
 }
 export const reportBrandName = (allWave = isAllWave()) => allWave ? 'waveIQ' : 'VideoraIQ';
 
-const frontendAssetDirs = [
+const reportAssetDir = new URL('../assets/', import.meta.url);
+const waveIqLogoNames = new Set(['waveiq-logo-transparent.png', 'waveIQ Tech-Eye Logo with Tagline.png']);
+const legacyLogoDirs = [
   new URL('../../client_v2/src/assets/', import.meta.url),
   new URL('../../../client_v2/src/assets/', import.meta.url),
 ];
 const logos = {};
 export function readReportLogo(filename) {
   if (!logos[filename]) {
-    const paths = frontendAssetDirs.map((directory) => new URL(encodeURIComponent(filename), directory));
-    const source = paths.find((path) => existsSync(path));
-    if (!source) throw new Error(`Missing frontend logo asset: ${filename}. Make client_v2/src/assets available to the backend.`);
+    const dirs = waveIqLogoNames.has(filename) ? [reportAssetDir] : legacyLogoDirs;
+    const source = dirs.map((dir) => new URL(encodeURIComponent(filename), dir)).find((url) => existsSync(url));
+    if (!source) throw new Error(`Missing report logo asset: ${filename}`);
     logos[filename] = readFileSync(source);
   }
   return logos[filename];

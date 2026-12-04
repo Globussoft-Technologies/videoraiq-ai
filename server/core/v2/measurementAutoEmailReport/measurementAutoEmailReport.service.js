@@ -814,7 +814,7 @@ async function deliver(report, options = {}) {
       : `Mattress QC Report — ${label}`;
 
   const email = {
-    from: { name: config.get("sendgrid.name"), email: config.get("sendgrid.email") },
+    from: { name: isAllWave() ? reportBrandName() : config.get("sendgrid.name"), email: config.get("sendgrid.email") },
     to: recipients,
     subject: `[QC Report] ${subject}`,
     html: emailHtml(report, details),

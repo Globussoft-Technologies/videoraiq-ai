@@ -5,6 +5,7 @@ import adminModel from "./../admin/admin.model.js";
 import RecipientModel from "./recipients.model.js";
 import recipientValidation from './recipients.validate.js';
 import mailHelper from "../../../mailService/mail.helper.js";
+import { withRequestedReportBrand } from "../../../utils/reportBranding.js";
 import {generateToken} from "../../../utils/cryptoUtils.js";
 import { buildVerificationLinkMessage } from "../../../messagingService/message.helper.js";
 import alertModel from "../alerts/alerts.model.js"
@@ -85,7 +86,7 @@ class AlertService {
               incidentTypes: value?.incidentTypes || [],
               ...scope,
             };
-            mailHelper.verifyEmail(value?.email,verificationLink);
+            await withRequestedReportBrand(req, () => mailHelper.verifyEmail(value.email, verificationLink));
       
           } else if (alertType === 'phoneNumber' && value?.phoneNumber) {
             // Check for duplicate
@@ -234,7 +235,7 @@ class AlertService {
               verified: false,
             };
       
-            await mailHelper.verifyEmail(value?.email, verificationLink);
+            await withRequestedReportBrand(req, () => mailHelper.verifyEmail(value.email, verificationLink));
       
           } else if (alertType === 'phoneNumber' && value?.phoneNumber) {
             let verificationLink = `?token=${token}&value=${value.phoneNumber}`;

@@ -1491,7 +1491,7 @@ async function sendReportEmail(report, details, recipients) {
       ? (details.detectionName ? `${details.detectionName} Incident Report` : INCIDENT_REPORT_DISPLAY_TITLE)
       : REPORT_DISPLAY_TITLE;
   const email = {
-    from: { name: config.get("sendgrid.name"), email: config.get("sendgrid.email") },
+    from: { name: isAllWave() ? reportBrandName() : config.get("sendgrid.name"), email: config.get("sendgrid.email") },
     to: recipients,
     subject: `[${category}] ${displayTitle} | ${details.label}`,
     html: emailHtml(report, details),

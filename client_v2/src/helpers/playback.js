@@ -61,7 +61,7 @@ export function toCompactLocalTime(date) {
  * per-session id and the NVR-native `streamId` (channel.channelId) — V1 sends
  * both channelId (Mongo _id) and streamId (device channel number) in the body.
  */
-export const getPlaybackUrl = async ({ channelId, streamId, startTime, endTime, sessionId }) => {
+export const getPlaybackUrl = async ({ channelId, streamId, startTime, endTime, sessionId, signal }) => {
   const token = getAccessToken();
   const res = await axios.post(
     `${Api_url}/channel/playback-url`,
@@ -72,7 +72,7 @@ export const getPlaybackUrl = async ({ channelId, streamId, startTime, endTime, 
       endTime: toCompactLocalTime(endTime),
       sessionId,
     },
-    { headers: { 'Content-Type': 'application/json', 'x-access-token': token } }
+    { headers: { 'Content-Type': 'application/json', 'x-access-token': token }, signal }
   );
   const body = unwrap(res);
   return resolveStreamUrl(body?.playbackUrl || '');

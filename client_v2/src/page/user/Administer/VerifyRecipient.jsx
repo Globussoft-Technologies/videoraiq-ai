@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Loader2, Mail, Smartphone } from 'lucide-react';
 import { toast } from 'sonner';
-import { IS_ALLWAVE } from '@/lib/branding';
-import { REPORT_BRAND_NAME, reportLogoOnLight as logo } from '@/lib/reportBranding';
+import { allwaveLogo, IS_ALLWAVE } from '@/lib/branding';
+import { reportLogoOnLight as logo } from '@/lib/reportBranding';
 import { verifyRecipientOtp, verifyUserEmail } from '@/helpers/recipients';
 
 function contactType(value) {
@@ -95,6 +95,8 @@ export default function VerifyRecipient() {
   const Icon = copy.Icon;
   const ContactIcon = type === 'email' ? Mail : Smartphone;
   const spinning = state === 'loading';
+  const showWaveIq = IS_ALLWAVE || window.location.origin === 'https://allwave-av.videoraiq.com';
+  const statusColor = showWaveIq && (state === 'loading' || state === 'success') ? '#172554' : copy.color;
 
   return (
     <main
@@ -103,8 +105,9 @@ export default function VerifyRecipient() {
         display: 'grid',
         placeItems: 'center',
         padding: 24,
-        background:
-          'radial-gradient(circle at 20% 15%, rgba(59,130,246,.18), transparent 30%), radial-gradient(circle at 82% 78%, rgba(168,85,247,.16), transparent 32%), linear-gradient(135deg, #eef4ff 0%, #f8fafc 48%, #f4f7fb 100%)',
+        background: showWaveIq
+          ? 'radial-gradient(circle at 20% 15%, #17255420, transparent 35%), radial-gradient(circle at 82% 78%, #fa7d2e30, transparent 38%), #f8fafc'
+          : 'radial-gradient(circle at 20% 15%, rgba(59,130,246,.18), transparent 30%), radial-gradient(circle at 82% 78%, rgba(168,85,247,.16), transparent 32%), linear-gradient(135deg, #eef4ff 0%, #f8fafc 48%, #f4f7fb 100%)',
       }}
     >
       <section
@@ -119,7 +122,7 @@ export default function VerifyRecipient() {
           textAlign: 'center',
         }}
       >
-        <img src={logo} alt={IS_ALLWAVE ? REPORT_BRAND_NAME : 'VideorAIQ'} style={{ width: 145, height: 'auto', margin: '0 auto 26px', display: 'block' }} />
+        <img src={showWaveIq ? allwaveLogo : logo} alt={showWaveIq ? 'waveIQ' : 'VideoraIQ'} style={{ width: 145, height: 'auto', margin: '0 auto 26px', display: 'block' }} />
 
         <span
           style={{
@@ -129,15 +132,15 @@ export default function VerifyRecipient() {
             borderRadius: 18,
             display: 'grid',
             placeItems: 'center',
-            color: copy.color,
-            background: `${copy.color}14`,
-            border: `1px solid ${copy.color}30`,
+            color: statusColor,
+            background: `color-mix(in srgb, ${statusColor} 8%, transparent)`,
+            border: `1px solid color-mix(in srgb, ${statusColor} 19%, transparent)`,
           }}
         >
           <Icon size={30} strokeWidth={2.2} className={spinning ? 'animate-spin' : ''} />
         </span>
 
-        <h1 style={{ margin: 0, fontFamily: 'var(--disp)', fontSize: 24, fontWeight: 800, color: copy.color }}>
+        <h1 style={{ margin: 0, fontFamily: 'var(--disp)', fontSize: 24, fontWeight: 800, color: statusColor }}>
           {copy.title}
         </h1>
         <p style={{ margin: '10px 0 0', fontSize: 14, fontWeight: 700, color: '#172033' }}>

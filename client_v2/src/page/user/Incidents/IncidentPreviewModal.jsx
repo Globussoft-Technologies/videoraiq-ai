@@ -22,7 +22,7 @@ import FullscreenZoomSurface from '../../../components/FullscreenZoomSurface';
  * rather than spinning.
  */
 const MANIFEST_RETRY_MS = 1000;
-const MANIFEST_RETRY_LIMIT = 15;
+const PREVIEW_STARTUP_TIMEOUT_MS = 60000;
 
 /*
  * The recorder never closes its playlist with EXT-X-ENDLIST, so nothing ever
@@ -116,6 +116,16 @@ export default function IncidentPreviewModal({ item, channel, channelId, at, onC
     return Number.isNaN(parsed.getTime()) ? null : parsed;
   }, [at]);
 
+  useEffect(() => {
+    if (state !== 'loading' || !url) return undefined;
+    const timeout = setTimeout(() => {
+      setPlaybackError((message) => message || 'The recording stream did not start in time. Please try again.');
+      setState('none');
+      setUrl('');
+    }, PREVIEW_STARTUP_TIMEOUT_MS);
+    return () => clearTimeout(timeout);
+  }, [state, url]);
+
   /* Resolve a playable URL for [incident - before, incident + after + pad]. */
   useEffect(() => {
     if (!channelId || !incidentAt) {
@@ -124,6 +134,13 @@ export default function IncidentPreviewModal({ item, channel, channelId, at, onC
     }
 
     let cancelled = false;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => {
+      cancelled = true;
+      controller.abort();
+      setPlaybackError('The playback request timed out. Please try again.');
+      setState('none');
+    }, PREVIEW_STARTUP_TIMEOUT_MS);
     setState('loading');
     setPlaybackError('');
     setUrl('');
@@ -149,6 +166,7 @@ export default function IncidentPreviewModal({ item, channel, channelId, at, onC
           startTime,
           endTime,
           sessionId: getPlaybackSessionId(),
+          signal: controller.signal,
         });
         if (cancelled) return;
 
@@ -166,10 +184,16 @@ export default function IncidentPreviewModal({ item, channel, channelId, at, onC
             : message || 'Unable to connect to the recorder. Please try again.');
           setState('none');
         }
+      } finally {
+        clearTimeout(timeout);
       }
     })();
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+      controller.abort();
+    };
   }, [channelId, incidentAt, channel]);
 
   /* Honeywell uses DASH; other recorder URLs keep the existing HLS path. */
@@ -180,6 +204,7 @@ export default function IncidentPreviewModal({ item, channel, channelId, at, onC
 
     // Raw RTSP (Tiandy and local-Tiandy branches) is not playable in a browser.
     if (/^rtsp:\/\//i.test(url)) {
+      setPlaybackError('This recorder returned an RTSP stream that the browser cannot play.');
       setState('none');
       return undefined;
     }
@@ -238,7 +263,6 @@ export default function IncidentPreviewModal({ item, channel, channelId, at, onC
     let hls;
     let cancelled = false;
     let retryTimer = null;
-    let attempts = 0;
 
     /*
      * The recorder writes the window a segment at a time, so playback catches
@@ -363,12 +387,23 @@ export default function IncidentPreviewModal({ item, channel, channelId, at, onC
 
         hls.on(Hls.Events.ERROR, (_, data) => {
           if (!data?.fatal || cancelled) return;
-          const status = data?.response?.status || data?.networkDetails?.status;
-          if (status === 404 && attempts < MANIFEST_RETRY_LIMIT) {
-            attempts += 1;
+          const status = data.response?.code || data.response?.status || data.networkDetails?.status;
+          const isPlaylistError = [
+            Hls.ErrorDetails.MANIFEST_LOAD_ERROR,
+            Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT,
+            Hls.ErrorDetails.MANIFEST_PARSING_ERROR,
+            Hls.ErrorDetails.LEVEL_LOAD_ERROR,
+            Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT,
+          ].includes(data.details);
+          if (isPlaylistError && status === 404 && !firstFrag) {
+            setPlaybackError('The recording playlist was still unavailable after retries (HTTP 404).');
             retryTimer = setTimeout(attach, MANIFEST_RETRY_MS);
             return;
           }
+          const httpStatus = status >= 400 && status <= 599 ? ` (HTTP ${status})` : '';
+          setPlaybackError(isPlaylistError
+            ? `The recording playlist could not be loaded${httpStatus}.`
+            : `The recording stream could not be played${httpStatus}.`);
           setState('none');
         });
       };

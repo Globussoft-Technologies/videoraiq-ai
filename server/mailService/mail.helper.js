@@ -345,7 +345,7 @@ class MailHelper {
         sendGridMail.setApiKey(config.get('sendgrid.key'));
         const email = {
             from: {
-                name: config.get('sendgrid.name'),
+                name: isAllWave() ? 'waveIQ' : config.get('sendgrid.name'),
                 email: config.get('sendgrid.email'),
             },
             to: userEmail,
