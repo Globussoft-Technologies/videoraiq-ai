@@ -404,16 +404,18 @@ const LoginForm = () => {
           )}
 
           {/* cross-portal: jump to the employee / user portal login */}
-          <div style={{ textAlign: "center", marginTop: 18, fontSize: 12.5, color: "#98a2bd" }}>
-            Not an admin?{" "}
-            <span
-              className="vqlogin-link"
-              onClick={() => navigate("/employee-login")}
-              style={{ color: "#6ea0ff", cursor: "pointer", fontWeight: 600 }}
-            >
-              Login as user
-            </span>
-          </div>
+          {!IS_ALLWAVE && (
+            <div style={{ textAlign: "center", marginTop: 18, fontSize: 12.5, color: "#98a2bd" }}>
+              Not an admin?{" "}
+              <span
+                className="vqlogin-link"
+                onClick={() => navigate("/employee-login")}
+                style={{ color: "#6ea0ff", cursor: "pointer", fontWeight: 600 }}
+              >
+                Login as user
+              </span>
+            </div>
+          )}
 
           {/* switch-mode footer */}
       {/* <div style={{ textAlign: "center", marginTop: 18, fontSize: 12.5, color: "#98a2bd" }}>

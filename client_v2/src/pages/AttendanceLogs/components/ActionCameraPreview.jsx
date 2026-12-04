@@ -11,6 +11,10 @@ import moment from 'moment-timezone';
 import { avatarColor } from './avatarUtils';
 import { useTimezone } from '@/context/TimezoneContext';
 
+const PREVIEW_SHORT_EDGE_SCALE = 1.24;
+const TARGET_NARROW_PORTRAIT_RATIO = 0.54;
+const MAX_PORTRAIT_WIDTH_SCALE = 1.55;
+
 /**
  * Image preview + capture details for attendance / access-log rows.
  * Theme-aware (uses the V2 CSS-var tokens), styled to match UserDetailModal.
@@ -36,8 +40,8 @@ const DetailItem = ({ icon: Icon, label, value }) => (
 const ActionCameraPreview = ({ module = '', selectedLog = {}, isOpen = false, onClose = () => {} }) => {
   const BASE_URL = import.meta.env.VITE_BACKEND + '/uploads';
 
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [imageLoaded, setImageLoaded] = useState(false);
+  const [requestedIndex, setRequestedIndex] = useState(0);
+  const [imageResult, setImageResult] = useState(null);
   const [fullscreen, setFullscreen] = useState(false);
   const fullscreenButton = useRef(null);
   const closeFullscreen = useCallback(() => setFullscreen(false), []);
@@ -69,6 +73,11 @@ const ActionCameraPreview = ({ module = '', selectedLog = {}, isOpen = false, on
     [validCaptures, BASE_URL]
   );
 
+  const displayedCapture = imageResult?.url && fullImageUrls[imageResult.index] === imageResult.url
+    ? imageResult
+    : null;
+  const currentIndex = displayedCapture?.index ?? requestedIndex;
+
   const fullTimestamps = useMemo(
     () => validCaptures.map((obj) => obj?.timestamp),
     [validCaptures]
@@ -84,11 +93,11 @@ const ActionCameraPreview = ({ module = '', selectedLog = {}, isOpen = false, on
   );
 
   const handleNext = useCallback(() => {
-    setCurrentIndex((prev) => (prev + 1) % fullImageUrls.length);
+    setRequestedIndex((prev) => (prev + 1) % fullImageUrls.length);
   }, [fullImageUrls.length]);
 
   const handlePrevious = useCallback(() => {
-    setCurrentIndex((prev) => (prev - 1 + fullImageUrls.length) % fullImageUrls.length);
+    setRequestedIndex((prev) => (prev - 1 + fullImageUrls.length) % fullImageUrls.length);
   }, [fullImageUrls.length]);
 
   useEffect(() => {
@@ -102,8 +111,11 @@ const ActionCameraPreview = ({ module = '', selectedLog = {}, isOpen = false, on
   }, [isOpen, fullscreen, fullImageUrls.length, handleNext, handlePrevious]);
 
   useEffect(() => {
-    if (isOpen) setCurrentIndex(0);
-    else closeFullscreen();
+    if (!isOpen) {
+      setRequestedIndex(0);
+      setImageResult(null);
+      closeFullscreen();
+    }
   }, [isOpen, closeFullscreen]);
 
   // Warm the neighbouring frames while the current one is on screen so
@@ -122,10 +134,26 @@ const ActionCameraPreview = ({ module = '', selectedLog = {}, isOpen = false, on
     });
   }, [isOpen, currentIndex, fullImageUrls]);
 
-  // Re-arm the spinner whenever the shown image changes.
-  useEffect(() => {
-    setImageLoaded(false);
-  }, [currentIndex, isOpen]);
+  const currentImageUrl = fullImageUrls[currentIndex];
+  const imageStatus = displayedCapture?.status ?? 'loading';
+  const imageLoaded = imageStatus === 'loaded';
+  const imageFailed = imageStatus === 'error';
+  const imageIndexes = currentIndex === requestedIndex ? [currentIndex] : [currentIndex, requestedIndex];
+  const previewWidth = imageLoaded ? displayedCapture.width : 0;
+  const previewHeight = imageLoaded ? displayedCapture.height : 0;
+  const isPortraitCapture = previewWidth < previewHeight;
+  const adjustedWidth = isPortraitCapture
+    ? Math.min(
+        Math.max(previewWidth * PREVIEW_SHORT_EDGE_SCALE, previewHeight * TARGET_NARROW_PORTRAIT_RATIO),
+        previewWidth * MAX_PORTRAIT_WIDTH_SCALE,
+        previewHeight
+      )
+    : previewWidth;
+  const adjustedHeight = previewWidth > previewHeight
+    ? Math.min(previewHeight * PREVIEW_SHORT_EDGE_SCALE, previewWidth)
+    : previewHeight;
+  const previewRatio = adjustedWidth / adjustedHeight;
+  const maxPreviewWidth = `calc(var(--capture-height) * ${previewRatio})`;
 
   const cameraType = fullCameraTypes[currentIndex] || '—';
 
@@ -169,79 +197,110 @@ const ActionCameraPreview = ({ module = '', selectedLog = {}, isOpen = false, on
         <div className="flex flex-col md:flex-row max-h-[85vh] overflow-y-auto md:overflow-hidden md:h-full">
           {/* Left: capture carousel */}
           <div className="group/carousel w-full md:w-1/2 min-w-0 bg-[var(--bg2)] flex flex-col items-center justify-center p-4 sm:p-6 relative">
-            <div className="relative w-full aspect-[4/3] sm:aspect-square max-h-[32vh] sm:max-h-none max-w-[260px] sm:max-w-sm rounded-2xl overflow-hidden shadow-xl bg-black flex items-center justify-center">
-              {fullImageUrls.length === 0 ? (
-                <div className="flex flex-col items-center gap-3 text-[var(--tx3)]">
-                  <div className="w-16 h-16 rounded-2xl bg-[var(--bg3)] flex items-center justify-center">
-                    <Camera className="w-8 h-8" />
-                  </div>
-                  <span className="text-sm font-medium">No images available</span>
-                </div>
-              ) : (
-                <>
-                  {!imageLoaded && (
-                    <div className="absolute inset-0 flex items-center justify-center bg-black/40 z-20">
-                      <div className="w-10 h-10 border-[3px] border-[var(--bg3)] border-t-[var(--blue)] rounded-full animate-spin" />
+            <div className="flex h-[var(--capture-height)] w-full shrink-0 items-center justify-center [--capture-height:min(32vh,24rem)] sm:[--capture-height:min(55vh,24rem)]">
+              <div
+                className="relative max-h-full max-w-full shrink-0 overflow-hidden shadow-xl bg-[var(--bg3)]"
+                style={imageLoaded ? {
+                  width: isPortraitCapture
+                    ? `min(100%, ${maxPreviewWidth})`
+                    : `min(100%, ${adjustedWidth}px, ${maxPreviewWidth})`,
+                  aspectRatio: previewRatio,
+                } : undefined}
+              >
+                {(!currentImageUrl || imageFailed) && (
+                  <div className="flex h-36 w-64 max-w-full flex-col items-center justify-center gap-3 text-[var(--tx3)]">
+                    <div className="w-16 h-16 rounded-2xl bg-[var(--bg3)] flex items-center justify-center">
+                      <Camera className="w-8 h-8" />
                     </div>
-                  )}
-                  <img
-                    src={fullImageUrls[currentIndex]}
-                    alt={`Capture ${currentIndex + 1}`}
-                    decoding="async"
-                    fetchpriority="high"
-                    style={{ objectFit: 'contain', objectPosition: 'center' }}
-                    className={`absolute inset-0 w-full h-full transition-opacity duration-500 ${
-                      imageLoaded ? 'opacity-100' : 'opacity-0'
-                    }`}
-                    onLoad={() => setImageLoaded(true)}
-                    onError={() => setImageLoaded(true)}
-                  />
-                  {imageLoaded && (
-                    <button
-                      ref={fullscreenButton}
-                      type="button"
-                      aria-label="View capture fullscreen"
-                      title="View fullscreen"
-                      onClick={() => setFullscreen(true)}
-                      className="absolute inset-0 cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white"
-                    >
-                      <Maximize2 aria-hidden="true" className="absolute right-3 top-3 size-8 rounded-lg bg-black/65 p-2 text-white" />
-                    </button>
-                  )}
-
-                  {fullImageUrls.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={handlePrevious}
-                        className="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-[var(--bg1solid)]/90 text-[var(--tx)] shadow-lg hover:scale-110 transition-all cursor-pointer opacity-100 md:opacity-0 md:group-hover/carousel:opacity-100 md:focus-visible:opacity-100 z-30 backdrop-blur-sm"
-                        aria-label="Previous image"
-                      >
-                        <ChevronLeft className="w-5 h-5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleNext}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-[var(--bg1solid)]/90 text-[var(--tx)] shadow-lg hover:scale-110 transition-all cursor-pointer opacity-100 md:opacity-0 md:group-hover/carousel:opacity-100 md:focus-visible:opacity-100 z-30 backdrop-blur-sm"
-                        aria-label="Next image"
-                      >
-                        <ChevronRight className="w-5 h-5" />
-                      </button>
-                      {/* Pill-scrim indicator dots — keeps them legible over any photo */}
-                      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1 rounded-full bg-black/45 backdrop-blur-sm px-1.5 py-1 shadow-lg z-30">
-                        {fullImageUrls.map((_, idx) => (
-                          <div
-                            key={idx}
-                            className={`h-1 rounded-full transition-all ${
-                              idx === currentIndex ? 'w-3.5 bg-[var(--blue)]' : 'w-1 bg-white/65'
-                            }`}
-                          />
-                        ))}
+                    <span className="text-sm font-medium">{imageFailed ? 'Capture unavailable' : 'No images available'}</span>
+                  </div>
+                )}
+                {currentImageUrl && (
+                  <>
+                    {imageStatus === 'loading' && (
+                      <div role="status" aria-label="Loading capture" className="flex h-36 w-64 max-w-full items-center justify-center">
+                        <div className="w-10 h-10 border-[3px] border-[var(--bg3)] border-t-[var(--blue)] rounded-full animate-spin" />
                       </div>
-                    </>
-                  )}
-                </>
-              )}
+                    )}
+                    {imageIndexes.map((index) => {
+                      const url = fullImageUrls[index];
+                      const visible = index === currentIndex && imageLoaded;
+                      if (!url) return null;
+
+                      return (
+                        <img
+                          key={JSON.stringify([index, url])}
+                          src={url}
+                          alt={visible ? `Capture ${index + 1}` : ''}
+                          decoding="sync"
+                          fetchPriority="high"
+                          className={`absolute inset-0 h-full w-full object-fill ${
+                            visible ? '' : 'invisible'
+                          }`}
+                          onLoad={({ currentTarget }) => {
+                            if (index === requestedIndex) {
+                              setImageResult({
+                                index,
+                                url,
+                                status: 'loaded',
+                                width: currentTarget.naturalWidth,
+                                height: currentTarget.naturalHeight,
+                              });
+                            }
+                          }}
+                          onError={() => {
+                            if (index === requestedIndex) setImageResult({ index, url, status: 'error' });
+                          }}
+                        />
+                      );
+                    })}
+                    {imageLoaded && (
+                      <button
+                        ref={fullscreenButton}
+                        type="button"
+                        aria-label="View capture fullscreen"
+                        title="View fullscreen"
+                        onClick={() => setFullscreen(true)}
+                        className="absolute inset-0 cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white"
+                      >
+                        <Maximize2 aria-hidden="true" className="absolute right-3 top-3 size-8 rounded-lg bg-black/65 p-2 text-white" />
+                      </button>
+                    )}
+
+                    {fullImageUrls.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handlePrevious}
+                          className="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-[var(--bg1solid)]/90 text-[var(--tx)] shadow-lg hover:scale-110 transition-all cursor-pointer opacity-100 md:opacity-0 md:group-hover/carousel:opacity-100 md:focus-visible:opacity-100 z-30 backdrop-blur-sm"
+                          aria-label="Previous image"
+                        >
+                          <ChevronLeft className="w-5 h-5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleNext}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-[var(--bg1solid)]/90 text-[var(--tx)] shadow-lg hover:scale-110 transition-all cursor-pointer opacity-100 md:opacity-0 md:group-hover/carousel:opacity-100 md:focus-visible:opacity-100 z-30 backdrop-blur-sm"
+                          aria-label="Next image"
+                        >
+                          <ChevronRight className="w-5 h-5" />
+                        </button>
+                        {/* Pill-scrim indicator dots — keeps them legible over any photo */}
+                        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1 rounded-full bg-black/45 backdrop-blur-sm px-1.5 py-1 shadow-lg z-30">
+                          {fullImageUrls.map((_, idx) => (
+                            <div
+                              key={idx}
+                              className={`h-1 rounded-full transition-all ${
+                                idx === currentIndex ? 'w-3.5 bg-[var(--blue)]' : 'w-1 bg-white/65'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
 
             <div className="mt-3 sm:mt-6 text-center">

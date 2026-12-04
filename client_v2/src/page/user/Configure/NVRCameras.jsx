@@ -28,6 +28,7 @@ import { usePermissions } from '@/context/PermissionContext';
 import { isLocalSetup } from '@/utils/jwt';
 import * as XLSX from 'xlsx';
 import { limitedTextError } from '@/utils/limitedText';
+import { IS_ALLWAVE } from '@/lib/branding';
 
 const isKhanbas = import.meta.env.VITE_KHANBAS === 'true';
 
@@ -2239,7 +2240,7 @@ export default function NVRCameras() {
         }}>
           {nvrs.length} NVR{nvrs.length !== 1 ? 's' : ''}
         </span>
-        {SHOW_NVR_ACTIONS && (
+        {SHOW_NVR_ACTIONS && !IS_ALLWAVE && (
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 7 }}>
             <button
               data-tour="nvr-add"
