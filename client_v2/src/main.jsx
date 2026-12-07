@@ -10,10 +10,8 @@ import { SocketProvider } from '@/context/SocketContext';
 import { LogsConfigProvider } from '@/context/LogsConfigContext';
 import { ModuleConfigProvider } from '@/context/ModuleConfigContext';
 import { AttendanceSocketProvider } from '@/context/AttendanceSocketContext';
-import { DetectionNotificationProvider } from '@/context/DetectionNotificationContext';
 import { TimezoneProvider } from '@/context/TimezoneContext';
 import { applyBrowserBranding } from '@/lib/branding';
-import { router } from './App';
 import OnpremSuperadmin from './pages/OnpremSuperadmin';
 import DemoSso from './pages/DemoSso';
 import './utils/setupAxiosSession';
@@ -25,11 +23,13 @@ applyBrowserBranding();
 // Static hosts such as `serve -s` redirect .html entries to clean URLs. If
 // that URL receives the SPA fallback, boot the console instead of normal auth.
 if (['/sso/start', '/sso/return'].includes(window.location.pathname)) {
-  // No sockets, account providers or analytics run while completing a handoff.
   createRoot(document.getElementById('root')).render(<StrictMode><DemoSso /></StrictMode>);
 } else if (/^\/onprem-superadmin(?:\.html)?\/?$/.test(window.location.pathname)) {
   import('./onpremSuperadmin/main.jsx');
 } else {
+// The notification provider also imports App; defer both dashboard dependencies.
+Promise.all([import('./App'), import('@/context/DetectionNotificationContext')]).then(
+  ([{ router }, { DetectionNotificationProvider }]) => {
 createRoot(document.getElementById('root')).render(
   /^\/videora-(?:superadmin|admin)(?:\/|$)/.test(window.location.pathname) ? <OnpremSuperadmin /> : <StrictMode>
     <AuthProvider>
@@ -59,4 +59,5 @@ createRoot(document.getElementById('root')).render(
     </AuthProvider>
   </StrictMode>
 );
+  });
 }
