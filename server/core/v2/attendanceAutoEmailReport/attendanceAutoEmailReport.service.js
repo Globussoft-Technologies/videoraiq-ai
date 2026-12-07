@@ -786,7 +786,7 @@ export function reportTableRows(rows) {
 const EMAIL_ATTENDANCE_COLUMNS = [
   { head: "S No", width: 28, value: (_row, index) => String(index + 1) },
   { head: "Employee ID", width: 66, value: (row) => row.employeeId },
-  { head: "Employee Name", width: 90, wrap: true, value: (row) => row.employee },
+  { head: "Employee Name", width: 90, wrap: true, value: (row) => row.employee, total: (row) => `Total: ${row.employee}` },
   { head: "Department", width: 76, wrap: true, value: (row) => row.department },
   { head: "Shift Name", width: 60, wrap: true, value: (row) => shiftNameFor(row.shift) },
   { head: "Shift Timings", width: 72, value: (row) => shiftTimingsFor(row.shift) },
@@ -794,9 +794,9 @@ const EMAIL_ATTENDANCE_COLUMNS = [
   { head: "Location/Unit Number", width: 70, wrap: true, value: (row) => row.location },
   { head: "Check in", width: 68, emphasis: true, value: (row) => row.firstCheckInTime },
   { head: "Check out", width: 68, emphasis: true, value: (row) => row.lastCheckOutTime },
-  { head: "Duration", width: 52, value: () => "" },
-  { head: "Total Working Hours", width: 66, value: (row) => row.attendanceActive ? "active" : row.attendanceHoursMinutes == null ? "--" : formatAttendanceHours(row.attendanceHoursMinutes) },
-  { head: "Total Break Hours", width: 66, value: (row) => row.breakCount ? `${formatAttendanceHours(row.breakMinutesDay)} (${row.breakCount})` : "--" },
+  { head: "Duration (HH:MM)", key: "Duration", width: 52, value: () => "", total: (row) => row.workingHoursDay },
+  { head: "Total Working Hours (HH:MM)", key: "Total Working Hours", width: 66, value: () => "", total: (row) => row.attendanceActive ? "active" : row.attendanceHoursMinutes == null ? "--" : formatPeriodDuration(row.attendanceHoursMinutes) },
+  { head: "Total Break Hours (HH:MM)", key: "Total Break Hours", width: 66, value: () => "", total: (row) => row.breakCount ? `${formatPeriodDuration(row.breakMinutesDay)} (${row.breakCount})` : "--" },
   { head: "Checkin Camera", width: 70, wrap: true, value: (row) => row.checkInCamera },
   { head: "Checkout Camera", width: 70, wrap: true, value: (row) => row.lastCheckOutCamera },
   { head: "Checkin Image", width: 52, value: (row) => imageCell(row.checkInImage, "Checkin Image") },
@@ -804,11 +804,6 @@ const EMAIL_ATTENDANCE_COLUMNS = [
   { head: "Late Check-in", width: 48, value: (row) => row.isLate == null ? "-" : row.isLate ? "Yes" : "No" },
   { head: "Late By (HH:mm:ss)", width: 62, value: (row) => row.lateMinutes == null ? "-" : formatLateDuration(row.lateMinutes) },
 ];
-
-function formatAttendanceHours(minutes) {
-  const total = Math.max(0, Math.round(minutes));
-  return `${Math.floor(total / 60)}h ${total % 60}m`;
-}
 
 export function emailAttendanceTable(rows, selectedColumns = []) {
   const aliases = {
@@ -821,9 +816,11 @@ export function emailAttendanceTable(rows, selectedColumns = []) {
   };
   const selected = new Set(selectedColumns.map((name) => aliases[name] || name));
   const columns = selected.size
-    ? EMAIL_ATTENDANCE_COLUMNS.filter((column) => selected.has(column.head))
+    ? EMAIL_ATTENDANCE_COLUMNS.filter((column) => selected.has(column.key || column.head))
     : EMAIL_ATTENDANCE_COLUMNS;
   if (!columns.length) throw new Error("No valid report columns selected");
+  const hasCalculatedColumns = columns.some((column) =>
+    ["Duration", "Total Working Hours", "Total Break Hours"].includes(column.key));
   return {
     columns,
     headers: columns.map((column) => column.head),
@@ -832,7 +829,7 @@ export function emailAttendanceTable(rows, selectedColumns = []) {
       ...(row.allSessions || []).map((session) => ({
         kind: "session",
         cells: columns.map((column) => {
-          switch (column.head) {
+          switch (column.key || column.head) {
             case "Check in": return session.checkIn;
             case "Check out": return session.checkOut;
             case "Duration": return session.duration;
@@ -844,6 +841,9 @@ export function emailAttendanceTable(rows, selectedColumns = []) {
           }
         }),
       })),
+      ...(hasCalculatedColumns
+        ? [{ kind: "total", cells: columns.map((column) => column.total?.(row) ?? "") }]
+        : []),
     ]),
   };
 }
@@ -962,15 +962,20 @@ export async function buildPdf({ report, rows, label, timezone, columns: columnS
     };
     const drawTableHeader = (y) => {
       let x = 32;
+      document.font("Helvetica-Bold").fontSize(7.5);
+      const headerHeight = columns.some(({ head }) => head.includes("(HH:MM)"))
+        ? Math.max(34, ...columns.map(({ head, width, noWrap }) => noWrap
+          ? 0 : Math.ceil(document.heightOfString(head, { width: width - 8 })) + 10))
+        : 34;
       // Solid dark blue bar with white text — deliberately unlike any data row
       // (white / pale-blue zebra), so the header never blends into the first row.
-      document.fillColor("#173b83").rect(x, y, pageWidth, 34).fill();
-      document.fillColor("#ffffff").font("Helvetica-Bold").fontSize(7.5);
+      document.fillColor("#173b83").rect(x, y, pageWidth, headerHeight).fill();
+      document.fillColor("#ffffff");
       for (const { head, width, noWrap } of columns) {
-        document.text(head, x + 4, y + 5, { width: width - 8, height: 26, lineBreak: !noWrap });
+        document.text(head, x + 4, y + 5, { width: width - 8, height: headerHeight - 8, lineBreak: !noWrap });
         x += width;
       }
-      return y + 34;
+      return y + headerHeight;
     };
 
     const PAD_X = 4;
