@@ -47,8 +47,8 @@ const SortHeader = ({ label, field, sortField, sortOrder, dispatch }) => (
 );
 
 /**
- * Full-bleed image area for a grid card. When a log has multiple session
- * images, shows left/right arrows + a counter to flip through them.
+ * Image area for a grid card. When a log has multiple session images,
+ * shows left/right arrows + a counter to flip through them.
  */
 export const SessionImageCarousel = ({ images = [], fallback, alt }) => {
   const list = images && images.length > 0 ? images : fallback ? [fallback] : [];
@@ -67,7 +67,7 @@ export const SessionImageCarousel = ({ images = [], fallback, alt }) => {
         src={list[safeIndex] || fallback}
         alt={alt}
         className="w-full h-full"
-        imgClassName="w-full h-full object-cover object-top"
+        imgClassName="w-full h-full object-contain"
       />
 
       {hasMultiple && (

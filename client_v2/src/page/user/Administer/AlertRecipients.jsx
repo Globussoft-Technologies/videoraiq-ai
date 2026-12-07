@@ -957,7 +957,9 @@ function RecipientMobileCard({ recipient, canEdit, canDelete, onVerify, onEdit, 
             {recipient.value}
           </div>
           {hasDepartments(recipient) && (
-            <div style={{ marginTop: 2, fontSize: 11, color: 'var(--tx3)' }}>{departmentTitle(recipient)}</div>
+            <div title={departmentTitle(recipient)} style={{ marginTop: 2, fontSize: 11, color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {departmentLabel(recipient)}
+            </div>
           )}
         </div>
 
