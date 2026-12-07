@@ -91,6 +91,8 @@ describe("API 1: save visits", () => {
       message({ seq: 0 }),
       message({ visitId: "not-a-uuid" }),
       message({ extra: true }),
+      message({ images: { face: "javascript:alert(1)" } }),
+      message({ images: { thumb: "https://nas/x.jpg" } }),
       { ...message(), personName: undefined },
     ]) {
       const res = await send(bad);
@@ -98,6 +100,16 @@ describe("API 1: save visits", () => {
       expect(res._body).toMatchObject({ success: false, message: expect.any(String) });
     }
     expect(await MovementVisit.countDocuments()).toBe(0);
+  });
+
+  it("keeps saved photos when a later message has none or an empty URL, replaces them with a newer one, and returns them", async () => {
+    await send(message({ source: "FACE", start: "2026-12-01T03:33:05Z", end: "2026-12-01T03:33:05Z" })); // photos upload late
+    await send(message({ seq: 2, end: "2026-12-01T03:34:00Z", images: { face: "https://nas/f1.jpg", person: "https://nas/p1.jpg", frame: "" } }));
+    await send(message({ seq: 3, end: "2026-12-01T03:36:00Z", images: { face: "", person: "https://nas/p2.jpg", frame: "https://nas/fr2.jpg" } }));
+    await send(message({ seq: 4, status: "closed", end: "2026-12-01T03:38:00Z" }));
+    const images = { face: "https://nas/f1.jpg", person: "https://nas/p2.jpg", frame: "https://nas/fr2.jpg" };
+    expect((await row()).images).toEqual(images);
+    expect((await query()).body.data.visits.map((v) => v.images)).toEqual([images]);
   });
 
   it("accepts cancelled (case 10) and a user token only for its own admin", async () => {

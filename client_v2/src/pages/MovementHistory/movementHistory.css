@@ -534,6 +534,32 @@
   overflow-wrap: anywhere;
 }
 
+.movement-visit-photo {
+  display: inline-block;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--bg2);
+}
+
+.movement-visit-photo[hidden] {
+  display: none;
+}
+
+.movement-visit-photo:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.movement-visit-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .movement-visit-note {
   flex-basis: 100%;
   color: var(--tx2);

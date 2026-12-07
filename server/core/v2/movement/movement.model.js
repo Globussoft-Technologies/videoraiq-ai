@@ -23,6 +23,7 @@ const movementVisitSchema = new mongoose.Schema(
     status: { type: String, enum: ["open", "closed", "cancelled"], required: true },
     source: { type: String, enum: ["FACE", "BODY"], required: true },
     score: Number,
+    images: { face: String, person: String, frame: String }, // photo URLs from the AI
     closedBy: { type: String, enum: ["ai", "auto"] },
   },
   { timestamps: true },

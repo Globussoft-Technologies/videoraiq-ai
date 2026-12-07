@@ -13,6 +13,8 @@ import logger from "../../../utils/logger.js";
 export const STALE_MS = 10 * 60_000;
 
 const objectId = Joi.string().hex().length(24);
+// Rendered as <img src>/<a href> on the dashboard, so only http(s) URLs. "" means no photo.
+const imageUrl = Joi.string().trim().max(2048).uri({ scheme: ["http", "https"] }).allow("");
 
 // Unknown fields are rejected (Joi's default), so the AI and backend must use the same names.
 const visitSchema = Joi.object({
@@ -29,6 +31,7 @@ const visitSchema = Joi.object({
   status: Joi.string().valid("open", "closed", "cancelled").required(),
   source: Joi.string().valid("FACE", "BODY").required(),
   score: Joi.number().min(0).max(1).required(),
+  images: Joi.object({ face: imageUrl, person: imageUrl, frame: imageUrl }),
 });
 
 const querySchema = Joi.object({
@@ -49,11 +52,13 @@ export async function saveVisit(req, res, next) {
       return res.status(403).json({ success: false, message: "adminId does not match the access token" });
     }
 
-    const { visitId, seq, adminId, userId, cameraId, nvrId, start, ...latest } = value;
+    const { visitId, seq, adminId, userId, cameraId, nvrId, start, images = {}, ...latest } = value;
+    // A newer URL replaces a saved photo; a missing or "" one never clears it.
+    const photos = Object.fromEntries(Object.entries(images).filter(([, url]) => url).map(([key, url]) => [`images.${key}`, url]));
     // Applies only to a still-open visit with an older seq; start/ids are fixed on insert.
     const filter = { visitId, adminId, status: "open", seq: { $lt: seq } };
     const update = {
-      $set: { seq, ...latest, ...(latest.status === "closed" && { closedBy: "ai" }) },
+      $set: { seq, ...latest, ...photos, ...(latest.status === "closed" && { closedBy: "ai" }) },
       $setOnInsert: { userId, cameraId, nvrId, start },
     };
     try {
@@ -96,6 +101,7 @@ export function summarizeDay({ visits, names = {}, date, tz, now = new Date() })
       durationSec: Math.round((end - start) / 1000),
       status: visit.status,
       source: visit.source,
+      images: visit.images || {}, // face / person / frame URLs; old visits have none
       clippedStart,
       clippedEnd,
     };

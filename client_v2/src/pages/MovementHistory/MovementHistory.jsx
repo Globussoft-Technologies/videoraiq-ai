@@ -110,6 +110,17 @@ function SourceIcon({ source }) {
   );
 }
 
+// The AI's photo for a visit: face (or person) thumbnail; clicking opens the full camera frame.
+function VisitPhoto({ images }) {
+  const thumb = images?.face || images?.person || images?.frame;
+  if (!thumb) return null;
+  return (
+    <a href={images.frame || thumb} target="_blank" rel="noreferrer" className="movement-visit-photo" title="Open camera frame" aria-label="Open camera frame">
+      <img src={thumb} alt="" loading="lazy" referrerPolicy="no-referrer" onError={event => { event.currentTarget.parentElement.hidden = true; }} />
+    </a>
+  );
+}
+
 const ResultSection = ({ title, children }) => (
   <section className="movement-result-section">
     <h3>{title}</h3>
@@ -251,6 +262,7 @@ export default function MovementHistory() {
                         <time dateTime={visit.start}>{start.format(timeFormat)}</time> – {stillHere ? 'now' : <time dateTime={visit.end}>{end.format(timeFormat)}</time>}
                       </span>
                       <span className="movement-visit-camera">
+                        <VisitPhoto images={visit.images} />
                         <strong>{visit.cameraName}</strong>
                         <SourceIcon source={visit.source} />
                         {visit.clippedStart && <span className="movement-visit-note">Continued from previous day</span>}
