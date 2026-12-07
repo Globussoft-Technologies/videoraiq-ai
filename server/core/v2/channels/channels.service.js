@@ -441,6 +441,22 @@ class ChannelService {
         })
       );
     } catch (error) {
+      // The DS attendance service refused the camera start/stop (checkType): show its own message.
+      const ai = error?.response;
+      if (ai) {
+        const detail = ai.data?.detail ?? ai.data?.message;
+        logger.error(`Update channel: AI service ${error.config?.url} returned ${ai.status}: ${String(JSON.stringify(ai.data ?? null)).slice(0, 500)}`);
+        const status = ai.status === 503 ? 503 : 502;
+        return res.status(status).json({
+          statusCode: status,
+          body: {
+            status: "failed",
+            message: typeof detail === "string" && detail.trim()
+              ? `AI service: ${detail}`
+              : `AI service did not respond (HTTP ${ai.status}). Try again shortly.`,
+          },
+        });
+      }
       logger.error(error);
       return res
         .status(500)
