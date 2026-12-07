@@ -8,7 +8,6 @@ delete window.__vqDemoHandoff;
 
 export default function DemoSso() {
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
   const start = useRef(null);
   const action = useRef(false);
   const starting = location.pathname === '/sso/start';
@@ -40,7 +39,10 @@ export default function DemoSso() {
   }
 
   useEffect(() => {
-    if (!starting) return;
+    if (!starting) {
+      if (handoff.code && handoff.transaction) complete();
+      return;
+    }
     // Share one start request across React StrictMode's effect replay.
     let cancelled = false;
     start.current ||= post('start');
@@ -53,24 +55,18 @@ export default function DemoSso() {
     return () => { cancelled = true; };
   }, []);
 
-  async function complete(cancel) {
+  async function complete() {
     if (action.current) return;
     action.current = true;
-    setBusy(true);
     setError('');
     try {
-      if (cancel) {
-        await post('cancel');
-        location.replace('/');
-        return;
-      }
       const result = await post('redeem', { ...handoff, confirm: true });
       if (!result.ok || !result.token || !result.sessionId) throw new Error('Unable to create a demo session.');
       clearMobileEmbed();
       saveAccessToken(result.token, result.sessionId);
       // Fixed internal destination; no caller-controlled next URL.
       location.replace('/');
-    } catch (reason) { setError(reason.message); setBusy(false); action.current = false; }
+    } catch (reason) { setError(reason.message); }
   }
 
   const missing = !starting && (!handoff.code || !handoff.transaction);
@@ -79,10 +75,6 @@ export default function DemoSso() {
     {error || missing ? <>
       <p role="alert">{error || 'This demo link is missing or has already been used. Start again from AI Suite.'}</p>
       <a href="/admin-login">Use normal login</a>
-    </> : starting ? <p role="status">Connecting to AI Suite…</p> : <>
-      <p>Continue into the shared demo account? This will replace the signed-in account in this browser. Use demo data only.</p>
-      <button disabled={busy} onClick={() => complete(false)}>{busy ? 'Please wait…' : 'Continue to demo'}</button>{' '}
-      <button disabled={busy} onClick={() => complete(true)}>Cancel</button>
-    </>}
+    </> : <p role="status">{starting ? 'Connecting to AI Suite?' : 'Signing you in?'}</p>}
   </main>;
 }

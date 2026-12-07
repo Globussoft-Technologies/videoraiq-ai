@@ -117,7 +117,8 @@ export function createDemoSsoRouter({ auth, store = handoffs, env = readDemoSsoC
   router.post('/redeem', browserOnly, wrap(async (req, res) => {
     const browser = req.cookies?.[cookie];
     if (!valid(browser) || !valid(req.body?.code) || !valid(req.body?.transaction)) throw reject(403, 'DEMO_SSO_INVALID_HANDOFF');
-    // Confirmation is required for every launch, including browsers with existing sessions.
+    // Retained completion flag for API compatibility. The automatic receiver sends
+    // this after Suite launch; browser binding and credentials authorize the login.
     if (req.body.confirm !== true) throw reject(409, 'DEMO_SSO_CONFIRMATION_REQUIRED');
     const record = await store.findOneAndDelete({ kind: 'code', digest: hash(req.body.code),
       transaction: hash(req.body.transaction), browser: hash(browser), expiresAt: { $gt: new Date() } }).select('+credentials');
