@@ -43,6 +43,27 @@ beforeEach(async () => {
   app.use('/demo', createDemoSsoRouter({ auth, store, env: { ...env } }));
 });
 describe('browser-bound demo handoff with shared Mongo storage', () => {
+  it('accepts HTTPS forwarded by the trusted proxy over a plaintext backend connection', async () => {
+    const result = await post('start', {});
+    expect(result.status).toBe(200);
+    expect(result.headers['set-cookie'][0]).toContain('Secure');
+  });
+  it.each([undefined, 'http'])('rejects missing/insecure proxy HTTPS evidence: %s', async forwarded => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const req = request(app).post('/demo/start').set('Origin', env.DEMO_SSO_PRODUCT_ORIGIN);
+      if (forwarded) req.set('X-Forwarded-Proto', forwarded);
+      const result = await req.send({ password: 'never-log-this-password' });
+      expect(result.status).toBe(403);
+      expect(result.body.code).toBe('DEMO_SSO_HTTPS_REQUIRED');
+      expect(warn).toHaveBeenCalledWith('[DEMO_SSO_HTTPS_REQUIRED]', expect.any(String));
+      const diagnostic = JSON.parse(warn.mock.calls[0][1]);
+      expect(diagnostic).toMatchObject({ secure: false, trustProxy: 1, socketEncrypted: false,
+        forwardedProto: forwarded || 'missing' });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('never-log-this-password');
+      expect(await store.countDocuments()).toBe(0);
+    } finally { warn.mockRestore(); }
+  });
   it('creates only hashes, sets a secure host cookie and fixes the redirect destination', async () => {
     const { transaction, cookie, response } = await start();
     expect(response.headers['set-cookie'][0]).toMatch(/HttpOnly/);

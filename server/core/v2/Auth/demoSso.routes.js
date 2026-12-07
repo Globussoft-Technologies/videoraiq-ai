@@ -41,7 +41,21 @@ export function createDemoSsoRouter({ auth, store = handoffs, env = readDemoSsoC
   router.use((req, res, next) => {
     try {
       req.demoSettings = demoSettings(env);
-      if (!req.secure) throw reject(403, 'DEMO_SSO_HTTPS_REQUIRED');
+      if (!req.secure) {
+        // Safe server-side diagnostics only. Never log request bodies, cookies,
+        // credentials, handoff values or arbitrary forwarded-header contents.
+        const forwarded = req.get('x-forwarded-proto');
+        const trust = req.app.get('trust proxy');
+        console.warn('[DEMO_SSO_HTTPS_REQUIRED]', JSON.stringify({
+          protocol: req.protocol === 'https' ? 'https' : 'http',
+          secure: false,
+          forwardedProto: !forwarded ? 'missing' : forwarded.split(',').slice(0, 3)
+            .map(value => ['https', 'http'].includes(value.trim()) ? value.trim() : 'other').join(','),
+          socketEncrypted: Boolean(req.socket.encrypted),
+          trustProxy: typeof trust === 'number' || typeof trust === 'boolean' ? trust : 'custom',
+        }));
+        throw reject(403, 'DEMO_SSO_HTTPS_REQUIRED');
+      }
       next();
     } catch (error) { res.status(error.status || 503).json({ success: false, code: error.code }); }
   });
