@@ -1429,6 +1429,49 @@ return bypassUsers.find(
     }
   }
 
+  async authenticateDemoSso(credentials) {
+    const denied = () => Object.assign(new Error('Demo access denied'), { status: 403, code: 'DEMO_SSO_ACCESS_DENIED' });
+    try {
+      // Use the real upstream password check, never config bypass_users or impersonation.
+      const base = new URL(this.baseUrl);
+      if (base.protocol !== 'https:') throw new Error('HTTPS required');
+      const params = new URLSearchParams({ _key: this.apiKey, login: credentials.login, pass: credentials.password });
+      const response = await fetchWithTimeout(`${this.baseUrl}/check-access/by-login-pass?${params}`, { redirect: 'error' });
+      if (!response.ok) throw new Error('Upstream unavailable');
+      const data = await response.json();
+      if (data?.ok !== true || !/^[1-9]\d*$/.test(String(data.user_id)) ||
+          data.requires2FA || data.requires_2fa || data.mfa_required || data.active === false || data.disabled === true) {
+        throw denied();
+      }
+      const allowed = config.get('allowed_users') || [];
+      if ((allowed.length && ![credentials.login, data.login, data.email].some(value => allowed.includes(value))) ||
+          !this.isPlanActive(data)) throw denied();
+      // Keep the existing-tenant restriction; changing Suite credentials selects
+      // another real account, never an arbitrary tenant or a newly provisioned one.
+      const admin = await adminModel.findOne({ user_id: String(data.user_id) }).lean();
+      if (!admin || admin.active === false) throw denied();
+      return { data, adminId: admin._id };
+    } catch (error) {
+      if (error.code === 'DEMO_SSO_ACCESS_DENIED') throw error;
+      throw Object.assign(new Error('Demo authentication unavailable'), { status: 503, code: 'DEMO_SSO_UNAVAILABLE' });
+    }
+  }
+
+  async verifyDemoSso(req, res, credentials) {
+    try {
+      const { data, adminId } = await this.authenticateDemoSso(credentials);
+      if (String(data.user_id) !== credentials.userId || String(adminId) !== credentials.adminId) {
+        return res.status(403).json({ success: false, code: 'DEMO_SSO_ACCESS_DENIED' });
+      }
+      req.body = { login: data.login || credentials.login };
+      req.amemberSsoUserData = data;
+      req.demoSsoAdminId = adminId;
+      return await this.verifyUser(req, res);
+    } catch (error) {
+      return res.status(error.status || 503).json({ success: false, code: error.code || 'DEMO_SSO_UNAVAILABLE' });
+    }
+  }
+
   async verifyUser(req, res) {
     const login = req.body;
     const trustedSsoUserData = req.amemberSsoUserData;
@@ -1540,7 +1583,9 @@ return bypassUsers.find(
       // aMember's user_id is the stable identity. Email, login and names are
       // mutable profile fields, so resolve by user_id and refresh those fields
       // on every successful login.
-      const adminRegistration = await this.registerAdminIfNotExists(userData);
+      const adminRegistration = req.demoSsoAdminId
+        ? await this.registerAdminIfNotExists(userData, { existingAdminId: req.demoSsoAdminId })
+        : await this.registerAdminIfNotExists(userData);
       if (!adminRegistration?.ok || !adminRegistration?.admin) {
         throw new Error(
           adminRegistration?.error || "Failed to synchronize aMember profile"
@@ -2125,7 +2170,7 @@ return bypassUsers.find(
       });
     }
   }
-  async registerAdminIfNotExists(userData) {
+  async registerAdminIfNotExists(userData, { existingAdminId } = {}) {
     try {
       const userId = String(userData?.user_id ?? "").trim();
       const login = String(userData?.login ?? "").trim();
@@ -2169,6 +2214,10 @@ return bypassUsers.find(
       }
 
       const existingUser = matchingUsers[0] ?? null;
+      if (existingAdminId && (!existingUser || String(existingUser._id) !== String(existingAdminId) ||
+          String(existingUser.user_id) !== userId)) {
+        throw new Error('Approved demo tenant is no longer available');
+      }
 
       // If no admin -> atomically create one. Two webhook deliveries can race
       // across API instances, so a find-then-create here is not sufficient.
