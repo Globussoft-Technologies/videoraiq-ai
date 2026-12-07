@@ -11,6 +11,7 @@ import logger from '../utils/logger.js';
 import pythonService from './python.service.js';
 import { aiAuthHeaders } from '../utils/aiAuthHeaders.js';
 import { isLocalXrayTest } from '../core/v2/xray/dev/localTestSafety.js';
+import { detectionServiceErrorMessage } from './detectionServiceResult.js';
 
 const options = { timeout: 10000 };
 const streamOptions = (admin = false) => {
@@ -18,13 +19,49 @@ const streamOptions = (admin = false) => {
   return Object.keys(headers).length ? { ...options, headers } : options;
 };
 
+export function recoveryErrorMessage(error) {
+  const body = error?.response?.data;
+  const failed = body?.failed;
+  if (Array.isArray(failed) && failed.length) {
+    return failed.map(item => detectionServiceErrorMessage(item?.error || item?.message || item)).join('; ');
+  }
+  const skipped = body?.skipped?.filter(item => item.reason !== 'already running');
+  if (skipped?.length) return skipped.map(item => item.message || item.reason).join('; ');
+  if (typeof body?.error === 'string') return body.error;
+  return detectionServiceErrorMessage(error);
+}
+
+// Authenticated account owners can read their pending recovery errors even
+// when the failure happened before the browser established its connection.
+export async function getSubscriptionRecoveryStatus(req, res) {
+  const user = req.verified?.userData;
+  if (!user?.adminId) return res.status(401).json({ success: false, message: 'Authentication required' });
+  if (user.memberId) return res.json({ success: true, pending: false, errors: [] });
+  try {
+    const owner = await Admin.findById(user.adminId).select('subscriptionRecovery').lean();
+    const recovery = owner?.subscriptionRecovery;
+    return res.json({ success: true, pending: Boolean(recovery?.pending?.length),
+      errors: (recovery?.pending || []).filter(entry => entry.lastError).map(entry => ({
+        id: `${recovery.capturedAt?.toISOString?.() || recovery.capturedAt}:${entry.cameraId}:${entry.settingType}:${entry.lastError}`,
+        cameraName: entry.cameraName || null, message: entry.lastError,
+      })),
+    });
+  } catch (error) {
+    logger.error(`[PLAN_RESUMED] status: ${error.message}`);
+    return res.status(500).json({ success: false, message: 'Unable to read recovery status' });
+  }
+}
+
 // A HTTP 200 may still mean partial failure, or that licensing skipped a start.
 export function assertStreamResult(data, resume = false) {
   const confirmed = data?.status === 'ok' || (data?.status === undefined && data?.success === true);
   if (!confirmed || data.failed?.length || data.success === false ||
       (resume && (data.skipped?.some(item => item.reason !== 'already running') ||
         !(data.resumed?.length || data.skipped?.length)))) {
-    throw new Error('Stream service did not confirm the operation');
+    const error = new Error(data?.skipped?.find(item => item.reason !== 'already running')?.reason ||
+      data?.detail || data?.message || 'Stream service did not confirm the operation');
+    error.response = { data };
+    throw error;
   }
 }
 
@@ -193,15 +230,21 @@ export async function recoverSubscription(adminId, expiresAt) {
     const licenses = await Promise.allSettled(
       [`${detectionUrl}/admins/register`, `${attendanceUrl}/api/v1/admins/register`].map(async url => {
         const response = await axios.post(url, license, streamOptions(true));
-        if (response.data?.success !== true) throw new Error('License update failed');
+        if (response.data?.success !== true) {
+          const error = new Error('License update failed');
+          error.response = { data: response.data };
+          throw error;
+        }
       }),
     );
     let remaining = owner.subscriptionRecovery.pending.length;
     for (const entry of owner.subscriptionRecovery.pending) {
+      let cameraName = entry.cameraName;
       try {
         if (expiry <= new Date()) return;
         await renew();
         const camera = await Channel.findOne({ _id: entry.cameraId, userId: String(owner.user_id) }).setOptions({ includeInactive: true }).lean();
+        cameraName = camera?.customName || camera?.name || cameraName;
         const link = camera?.detections?.[entry.settingType];
         const attendance = entry.settingType === 'faceAuthenticationSettings';
         const sameSetting = entry.settingId
@@ -242,7 +285,17 @@ export async function recoverSubscription(adminId, expiresAt) {
         await Admin.updateOne({ _id: adminId }, { $pull: { 'subscriptionRecovery.pending': entry } });
         remaining--;
       } catch (error) {
-        logger.error(`[PLAN_RESUMED] ${adminId}/${entry.cameraId}/${entry.settingType}: ${error.message}`);
+        const message = recoveryErrorMessage(error).slice(0, 2000);
+        try {
+          await renew();
+          await Admin.updateOne({ _id: adminId, 'subscriptionRecovery.pending': { $elemMatch: {
+            cameraId: entry.cameraId, settingType: entry.settingType,
+          } } }, { $set: { 'subscriptionRecovery.pending.$.lastError': message,
+            'subscriptionRecovery.pending.$.errorAt': new Date(),
+            ...(cameraName && { 'subscriptionRecovery.pending.$.cameraName': cameraName }),
+          } });
+        } catch (writeError) { logger.error(`[PLAN_RESUMED] save error ${adminId}: ${writeError.message}`); }
+        logger.error(`[PLAN_RESUMED] ${adminId}/${entry.cameraId}/${entry.settingType}: ${message}`);
       }
     }
     if (!remaining) {

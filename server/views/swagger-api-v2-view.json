@@ -423,6 +423,22 @@
         }
       }
     },
+    "/api/v2/auth/subscription-recovery": {
+      "get": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
     "/api/v2/auth/by-login-pass": {
       "post": {
         "tags": [
@@ -4584,6 +4600,16 @@
       }
     },
     "/api/v2/incidents/logs/machine-ops-detection": {
+      "get": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v2/incidents/logs/cash-movement": {
       "get": {
         "description": "",
         "responses": {
@@ -15166,6 +15192,199 @@
         }
       }
     },
+    "/api/v2/movement/visits": {
+      "post": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v2/movement/": {
+      "get": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/v2/agent-chat/transcribe": {
+      "post": {
+        "description": "",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "request_id": {
+                  "example": "any"
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/v2/agent-chat/nvr-forms/{aid}": {
+      "get": {
+        "description": "",
+        "parameters": [
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v2/agent-chat/nvr-forms/{aid}/${step}": {
+      "post": {
+        "description": "",
+        "parameters": [
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v2/agent-chat/commands": {
+      "get": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "description": "",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "example": "any"
+                },
+                "request_id": {
+                  "example": "any"
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v2/agent-chat/conversations/{cid}/commands": {
+      "post": {
+        "description": "",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "example": "any"
+                },
+                "request_id": {
+                  "example": "any"
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v2/agent-chat/conversations/{cid}/export/{format}": {
+      "get": {
+        "description": "",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "format",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v2/agent-chat/conversations": {
       "post": {
         "description": "",
@@ -15344,6 +15563,24 @@
     "/api/v2/agent-chat/capabilities": {
       "get": {
         "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v2/agent-chat/guides/{name}": {
+      "get": {
+        "description": "",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK"
@@ -18422,15 +18659,60 @@
         "tags": [
           "Agent Actions"
         ],
-        "description": "List camera detector configuration and runtime observations.",
+        "description": "List camera detector configuration and runtime observations. adminId enables account synchronization including inactive cameras by default. Account tokens may only select their own admin; trusted Python backend tokens must supply adminId. cameras includes cameras with no configured detections; statuses/items retain the flat detector list. Pagination is by camera, up to 100 per page.",
         "security": [
           {
             "EncryptedAuthToken": []
           }
         ],
+        "parameters": [
+          {
+            "name": "adminId",
+            "in": "query",
+            "type": "string",
+            "description": "Admin MongoDB ID, not the numeric aMember user ID."
+          },
+          {
+            "name": "channelIds",
+            "in": "query",
+            "type": "string",
+            "description": "Optional comma-separated camera MongoDB IDs, up to 100."
+          },
+          {
+            "name": "includeInactive",
+            "in": "query",
+            "type": "boolean",
+            "description": "Include cameras not added to monitoring. Defaults to true with adminId, otherwise false."
+          },
+          {
+            "name": "detectionType",
+            "in": "query",
+            "type": "string",
+            "description": "Optional detector configuration key."
+          },
+          {
+            "name": "configuredEnabled",
+            "in": "query",
+            "type": "boolean",
+            "description": "Optional saved enable state; requires detectionType."
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "type": "integer",
+            "default": 0
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer",
+            "default": 100,
+            "maximum": 100
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Detector statuses and pagination"
+            "description": "Camera inventory, nested and flat detector statuses, total matching cameras, and pagination"
           }
         }
       }

@@ -11,6 +11,7 @@ import { setSessionId, sessionHeaders } from '@/utils/sessionIdentity';
 import { isLocalSetup } from '@/utils/jwt';
 import AuthLoader from '@/page/user/Users/AuthLoader';
 import SubscriptionBlocker from './SubscriptionBlocker';
+import SubscriptionRecoveryNotifier from './SubscriptionRecoveryNotifier';
 import MobilePageLoader from '@/components/MobilePageLoader';
 import { getMobileEmbed, isMobileEmbedded, clearMobileEmbed, verifyMobileEmbedSession } from '@/utils/mobileEmbed';
 import { IS_ALLWAVE } from '@/lib/branding';
@@ -587,7 +588,7 @@ export default function IsAuth({ children }) {
   }
   if (getAccessToken()) {
     hasRenderedApp.current = true;
-    return <>{children}</>;
+    return <><SubscriptionRecoveryNotifier />{children}</>;
   }
   return <AuthLoader pending />;
 }

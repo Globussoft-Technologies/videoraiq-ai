@@ -66,7 +66,8 @@ const adminSchema = new mongoose.Schema({
     type: new mongoose.Schema({
       capturedAt: Date,
       expiresAt: Date,
-      pending: [{ cameraId: String, settingType: String, settingId: String, cameraType: String, _id: false }],
+      pending: [{ cameraId: String, settingType: String, settingId: String, cameraType: String,
+        cameraName: String, lastError: String, errorAt: Date, _id: false }],
     }, { _id: false }),
     default: undefined,
   },

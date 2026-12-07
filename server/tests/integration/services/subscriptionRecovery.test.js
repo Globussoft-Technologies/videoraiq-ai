@@ -13,7 +13,7 @@ import axios from 'axios';
 import Admin from '../../../core/v1/admin/admin.model.js';
 import Channel from '../../../core/v1/channels/channels.model.js';
 import { CrowdDetectionSetting, MobilePhoneDetectionSetting } from '../../../core/v1/detectionSettings/detectionSettings.model.js';
-import { pauseExpiredSubscription, recoverSubscription, queueSubscriptionRecovery } from '../../../services/subscriptionRecovery.js';
+import { pauseExpiredSubscription, recoverSubscription, queueSubscriptionRecovery, getSubscriptionRecoveryStatus } from '../../../services/subscriptionRecovery.js';
 import { resolveDesiredDetectionState } from '../../../services/detectionSchedule.resolver.js';
 
 beforeAll(connectMongo);
@@ -175,4 +175,32 @@ it('never clears a newer control lease or marks a detector enabled after losing 
   const stored = await Admin.findById(owner._id);
   expect(stored.detectionControlLock.token).toBe('newer-action');
   expect(stored.subscriptionRecovery.pending).toHaveLength(1);
+});
+
+it('persists DS partial-failure details for the correct account and clears them on successful retry', async () => {
+  const owner = await Admin.create({ user_id: '42', login: 'owner', email: 'owner@example.test' });
+  const other = await Admin.create({ user_id: '43', login: 'other', email: 'other@example.test' });
+  const setting = await CrowdDetectionSetting.create({ userId: '42', name: 'crowd', enabled: true });
+  await Channel.create({ userId: '42', nvrId: new mongoose.Types.ObjectId(), isAdded: true, customName: 'Entrance',
+    streamingPath: '/Streaming/Channels/101', localChannelId: '1', detections: { crowdDetectionSettings: { id: setting._id, enabled: true } } });
+  await pauseExpiredSubscription(owner._id);
+  axios.post.mockImplementation(async url => ({ data: url.endsWith('/resume-all')
+    ? { status: 'partial', resumed: [], failed: [{ error: 'GPU memory capacity exceeded' }], skipped: [] }
+    : { success: true } }));
+  await recoverSubscription(owner._id, '2099-01-01');
+  const status = async (adminId, extra = {}) => {
+    const res = { json: vi.fn() };
+    await getSubscriptionRecoveryStatus({ verified: { userData: { adminId, ...extra } } }, res);
+    return res.json.mock.calls[0][0];
+  };
+  const result = await status(owner._id);
+  expect(result.pending).toBe(true);
+  expect(result.errors).toEqual([expect.objectContaining({ cameraName: 'Entrance', message: 'GPU memory capacity exceeded' })]);
+  expect((await status(other._id)).errors).toEqual([]);
+  expect((await status(owner._id, { memberId: 'member' })).errors).toEqual([]);
+  await recoverSubscription(owner._id, '2099-01-01');
+  expect((await status(owner._id)).errors[0].id).toBe(result.errors[0].id);
+  axios.post.mockResolvedValue({ data: { success: true, status: 'ok', resumed: ['pipeline'], failed: [], skipped: [] } });
+  await recoverSubscription(owner._id);
+  expect(await status(owner._id)).toEqual({ success: true, pending: false, errors: [] });
 });

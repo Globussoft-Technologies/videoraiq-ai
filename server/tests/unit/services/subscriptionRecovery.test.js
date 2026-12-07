@@ -29,7 +29,7 @@ vi.mock('../../../core/v2/clientConfig/detectionLicense.service.js', () => ({ as
 vi.mock('../../../utils/adminEndpoints.js', () => ({ resolveAdminEndpoints: async () => ({ detectionUrl: 'http://ds', attendanceUrl: 'http://attendance/face-auth' }) }));
 vi.mock('../../../utils/logger.js', () => ({ default: { error: vi.fn() } }));
 
-import { assertStreamResult, pauseExpiredSubscription, recoverSubscription, queueSubscriptionRecovery, startSubscriptionRecoveryRunner } from '../../../services/subscriptionRecovery.js';
+import { assertStreamResult, pauseExpiredSubscription, recoverSubscription, queueSubscriptionRecovery, startSubscriptionRecoveryRunner, recoveryErrorMessage } from '../../../services/subscriptionRecovery.js';
 
 const saved = { cameraId: 'camera-a', settingType: 'crowdDetectionSettings', settingId: 'setting-a' };
 const expiry = '2099-01-01T23:59:59.999Z';
@@ -61,6 +61,12 @@ function pending(entries = [saved]) {
 const removals = () => mocks.update.mock.calls.filter(([, update]) => update.$pull);
 
 describe('subscription expiry snapshot and scoped recovery', () => {
+  it('keeps service error details for HTTP errors, partial failures and skipped starts', () => {
+    expect(recoveryErrorMessage({ response: { data: { detail: 'Detection server is at capacity' } } })).toBe('Detection server is at capacity');
+    expect(recoveryErrorMessage({ response: { data: { message: 'One failed', failed: [{ error: 'GPU memory exhausted' }] } } })).toBe('GPU memory exhausted');
+    expect(recoveryErrorMessage({ response: { data: { message: 'Resumed zero', skipped: [{ reason: 'admin not licensed' }] } } })).toBe('admin not licensed');
+    expect(recoveryErrorMessage({ response: { data: { error: 'Camera is offline' } } })).toBe('Camera is offline');
+  });
   it('authenticates license and stream requests without mixing admin secrets into pipeline calls', async () => {
     vi.stubEnv('API_AUTH_BEARER', 'test-recovery-bearer');
     vi.stubEnv('ADMIN_API_SECRET', 'test-recovery-admin');
