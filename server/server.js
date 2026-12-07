@@ -77,6 +77,9 @@ if (isOnPrem) {
 
 // dotenv.config({ quiet: true }); // Local visualizer trial only.
 const app = express();
+// Configure the existing single-proxy deployment before middleware or subrouters
+// initialize. Child Express apps inherit settings when they mount.
+app.set("trust proxy", 1);
 // Optional local debugger: dashboard HTML is supplied by the npm package.
 // Dynamic import keeps this unsaved local dependency out of normal deployments.
 // Disabled for live deployments; uncomment only for local debugging.
@@ -150,7 +153,6 @@ app.use(
 );
 app.options("*", cors());
 app.use(bodyParser.text({ type: "application/xml" }));
-app.set("trust proxy", 1);
 
 // if (process.env.NODE_ENV === "production") {
 //   const limiter = rateLimit({
