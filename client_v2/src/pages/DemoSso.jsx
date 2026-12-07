@@ -15,13 +15,9 @@ export default function DemoSso() {
 
   async function post(path, body = {}) {
     const base = new URL(import.meta.env.VITE_BACKEND, location.origin);
-    // Cross-origin API access is opt-in to one deployment-controlled HTTPS origin.
-    // Never take an API URL from Suite, the handoff URL or browser storage.
-    const configuredOrigin = import.meta.env.VITE_DEMO_SSO_API_ORIGIN || '';
-    const trusted = configuredOrigin ? new URL(configuredOrigin) : null;
-    if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash ||
-        (base.origin !== location.origin && (!trusted || trusted.protocol !== 'https:' ||
-          trusted.origin !== configuredOrigin || trusted.origin !== base.origin))) {
+    // VITE_BACKEND is already the deployment-controlled API used by normal login.
+    // Do not accept an API override from Suite, URL parameters or browser storage.
+    if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash) {
       throw new Error('Demo sign-in is not configured for this host.');
     }
     const response = await fetch(`${base.href.replace(/\/$/, '')}/auth/demo-sso/${path}`, {
@@ -30,7 +26,16 @@ export default function DemoSso() {
       body: JSON.stringify(body),
     });
     const result = await response.json();
-    if (!response.ok) throw new Error('Demo sign-in failed or expired. Start again from AI Suite, or use normal login.');
+    if (!response.ok) {
+      const code = result.body?.errorCode || result.errorCode || result.code;
+      const messages = {
+        DEMO_SSO_DISABLED: 'Demo sign-in is disabled on the API. Enable it in the backend configuration.',
+        DEMO_SSO_NOT_CONFIGURED: 'Demo sign-in backend configuration is incomplete.',
+        DEMO_SSO_HTTPS_REQUIRED: 'The API is not detecting HTTPS. Its trusted proxy/HTTPS forwarding must be fixed.',
+        DEMO_SSO_ORIGIN_DENIED: 'This frontend origin does not match the backend demo sign-in configuration.',
+      };
+      throw new Error(messages[code] || 'Demo sign-in failed or expired. Start again from AI Suite, or use normal login.');
+    }
     return result;
   }
 
