@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import useHlsPlayer from '../../../hooks/useHlsPlayer';
 import { streamUrl } from '../../../lib/stream';
 import { mediaUrl, shortDateTime } from '../../../lib/format';
-import { cameraForDetectionPreview, shouldShowSnapshot, canResumeLivePreview } from './DetectionZoneMarking/preview';
+import { shouldShowSnapshot, canResumeLivePreview } from './DetectionZoneMarking/preview';
 import { undoAreaDrawing } from './DetectionZoneMarking/drawingDraft';
 import { useApi } from '../../../hooks/useApi';
 import { emptySchedule, buildScheduleFields, formatTime, scheduleError } from './ZoneScheduleFields';
@@ -239,7 +239,7 @@ export default function DetectionZoneMarking({
 
   const cameraNvrId = camera?.nvrId?._id || camera?.nvrId || camera?.NVRId || camera?.nvr?._id || camera?.nvr;
   const cameraId = camera?._id || camera?.id || camera?.channelId;
-  const url = streamUrl(cameraForDetectionPreview(camera));
+  const url = streamUrl(camera, { configurationPreview: true });
   const snapshotUrl = mediaUrl(camera?.latestSnapshot?.path);
   const [snapshotFailed, setSnapshotFailed] = useState(false);
   const [snapshotNoticeClosed, setSnapshotNoticeClosed] = useState(false);

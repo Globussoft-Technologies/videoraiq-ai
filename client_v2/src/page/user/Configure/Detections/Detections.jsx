@@ -18,7 +18,7 @@ import DetectionZoneMarking from '../DetectionZoneMarking';
 import SpecialDetectionSettings from './SpecialDetectionSettings';
 import MachineOpsTypeSettings from './MachineOpsTypeSettings';
 import { MACHINE_OPS_SETTING_TYPE, ROLLER_MACHINE_TYPE } from '../../../../helpers/machineOpsDetection?v=roller-export-1';
-import { cameraForDetectionPreview, snapshotForPreview } from '../DetectionZoneMarking/preview';
+import { snapshotForPreview } from '../DetectionZoneMarking/preview';
 import {
   ATTENDANCE_DETECTION_SETTING_TYPE,
   isAttendanceDetectionType,
@@ -2236,7 +2236,8 @@ export default function Detections() {
                         <div className="aspect-video">
                           <CameraStream
                             key={zoneCamera._id}
-                            channel={cameraForDetectionPreview(zoneCamera)}
+                            channel={zoneCamera}
+                            configurationPreview
                             fit="contain"
                             minH={0}
                             immediate

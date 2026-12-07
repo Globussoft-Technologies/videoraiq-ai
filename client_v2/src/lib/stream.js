@@ -9,12 +9,15 @@ import { isLocalSetup } from '../utils/jwt';
  * host decoded from the JWT's `streamHost` claim (dynamic per deployment —
  * no longer the VITE_STREAM_URL env var).
  */
-export function streamUrl(channel) {
-  const nvrId = typeof channel?.nvrId === 'object' ? channel.nvrId?._id : channel?.nvrId;
+export function streamUrl(channel, { configurationPreview = false } = {}) {
+  const primaryNvrId = typeof channel?.nvrId === 'object' ? channel.nvrId?._id : channel?.nvrId;
+  const nvrId = primaryNvrId || (configurationPreview && (channel?.NVRId ||
+    (typeof channel?.nvr === 'object' ? channel.nvr?._id : channel?.nvr)));
   // Camera configuration preview uses this same media-server key. The channel
   // API can omit streamingUrl when registration fails even if HLS is available.
-  const cameraId = channel?._id || channel?.dbId;
-  const fallback = nvrId && cameraId ? `stream/${nvrId}-${cameraId}/playlist.m3u8` : '';
+  const cameraId = channel?._id || (configurationPreview && (channel?.id || channel?.channelId)) || channel?.dbId;
+  const streamKey = (configurationPreview && channel?.localChannelId) || (nvrId && cameraId ? `${nvrId}-${cameraId}` : '');
+  const fallback = streamKey ? `stream/${streamKey}/playlist.m3u8` : '';
   const path = channel?.streamingUrl || channel?.StreamingUrl || channel?.config?.StreamingUrl || fallback;
   if (!path) return '';
   if (/^https?:\/\//i.test(path)) return path;

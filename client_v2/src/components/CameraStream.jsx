@@ -65,6 +65,7 @@ function fmtTimestamp(d) {
  */
 export default function CameraStream({
   channel,
+  configurationPreview = false,
   children,
   camLabel,          // e.g. "CAM-001" — injected by CameraGrid
   showOverlay = true,
@@ -104,7 +105,7 @@ export default function CameraStream({
   const [onScreen, setOnScreen] = useState(!requireVisible);
   const [everVisible, setEverVisible] = useState(false);
 
-  const url  = streamUrl(channel);
+  const url  = streamUrl(channel, { configurationPreview });
   const name = channel?.customName || channel?.name || channel?.channelId || 'Camera';
   const site = channel?.location   || channel?.locationName || '';
   const label = camLabel || name;

@@ -1,3 +1,4 @@
+// Keep this export for cached detection pages from the previous deployment.
 export function cameraForDetectionPreview(camera) {
   const nvrId = camera.nvrId?._id || camera.nvrId || camera.NVRId || camera.nvr?._id || camera.nvr;
   const cameraId = camera._id || camera.id || camera.channelId;
