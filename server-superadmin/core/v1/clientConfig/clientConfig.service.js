@@ -21,7 +21,6 @@ const MODULE_KEYS = {
     "measurementCalibration",
   ],
   solarLineQc: ["solderLine", "solderAlertLogs", "operatorReports"],
-  movementTracking: ["movementHistory"],
   boxPackingQc: ["boxPacking", "packingAlertLogs", "boxPackingReports"],
 };
 
@@ -30,7 +29,7 @@ const normalizeModuleConfig = (moduleConfig = {}) => Object.fromEntries(
     moduleKey,
     Object.fromEntries(pageKeys.map((pageKey) => [
       pageKey,
-      ["boxPackingQc", "movementTracking"].includes(moduleKey)
+      moduleKey === "boxPackingQc"
         ? moduleConfig?.[moduleKey]?.[pageKey] !== false
         : moduleConfig?.[moduleKey]?.[pageKey] === true,
     ])),

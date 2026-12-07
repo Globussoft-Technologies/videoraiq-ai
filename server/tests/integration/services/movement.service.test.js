@@ -14,8 +14,10 @@ const { default: MovementVisit } = await import("../../../core/v2/movement/movem
 const { default: AuthorizedUsers } = await import("../../../core/v2/authorizedUsers/authorizedUsers.model.js");
 const { default: Channel } = await import("../../../core/v2/channels/channels.model.js");
 const { default: Admin } = await import("../../../core/v2/admin/admin.model.js");
+const { default: Allocation } = await import("../../../core/v2/clientConfig/clientDetectionAllocation.model.js");
 
 const id = () => new mongoose.Types.ObjectId().toString();
+const movementType = "personMovementSettings";
 const adminId = id(), userId = id(), office = id(), entrance = id(), cafe = id(), nvrId = id();
 const visitId = randomUUID();
 
@@ -26,6 +28,8 @@ beforeAll(async () => {
 afterAll(disconnectMongo);
 beforeEach(async () => {
   await clearCollections();
+  await Admin.create({ _id: adminId, user_id: "movement-client", login: "movement-client", email: "movement@example.com" });
+  await Allocation.create({ adminId, settingType: movementType, enabled: true, cameraAllocation: 2 });
   await AuthorizedUsers.create({ _id: userId, adminId, firstName: "Rahul", lastName: "K" });
 });
 
@@ -126,14 +130,14 @@ const stored = (cameraId, cameraName, start, end, extra = {}) => MovementVisit.c
 });
 
 describe("API 2: movement for one employee and day", () => {
-  it("blocks history reads when the client module is disabled while continuing to accept visits", async () => {
-    await Admin.create({
-      _id: adminId, user_id: "movement-client", login: "movement-client", email: "movement@example.com",
-      moduleConfig: { movementTracking: { movementHistory: false } },
-    });
+  it("follows the detection allocation even when an older module flag is present", async () => {
+    await Admin.collection.updateOne({ _id: new mongoose.Types.ObjectId(adminId) },
+      { $set: { "moduleConfig.movementTracking.movementHistory": false } });
+    expect((await query()).status).toBe(200);
+    await Allocation.updateOne({ adminId, settingType: movementType }, { $set: { enabled: false } });
     expect((await send(message())).statusCode).toBe(200);
     expect((await query()).status).toBe(403);
-    await Admin.findByIdAndUpdate(adminId, { $set: { "moduleConfig.movementTracking.movementHistory": true } });
+    await Allocation.updateOne({ adminId, settingType: movementType }, { $set: { enabled: true } });
     expect((await query()).status).toBe(200);
   });
 
@@ -179,7 +183,7 @@ describe("API 2: movement for one employee and day", () => {
   });
 
   it("shows the camera's current name, falling back to the AI's name", async () => {
-    const renamed = await Channel.create({ nvrId, userId: "u1", streamingPath: "/s/1", localChannelId: "1", name: "Cam 1", customName: "Front Office", isAdded: true });
+    const renamed = await Channel.create({ nvrId, userId: "movement-client", streamingPath: "/s/1", localChannelId: "1", name: "Cam 1", customName: "Front Office", isAdded: true });
     await stored(renamed._id, "Office", "2026-12-01T04:00:00Z", "2026-12-01T05:00:00Z");
     expect((await query()).body.data.visits[0].cameraName).toBe("Front Office");
   });
@@ -189,7 +193,9 @@ describe("API 2: movement for one employee and day", () => {
     expect((await query({ date: "2026-13-01" })).status).toBe(400);
     expect((await query({ userId: "EMP-102" })).status).toBe(400);
     expect((await query({ userId: id() })).status).toBe(404);
-    expect((await query({}, { adminId: id() })).status).toBe(404); // another admin's employee
+    const otherAdmin = await Admin.create({ user_id: "other-movement", login: "other-movement", email: "other@example.com" });
+    await Allocation.create({ adminId: otherAdmin._id, settingType: movementType, enabled: true, cameraAllocation: 1 });
+    expect((await query({}, { adminId: String(otherAdmin._id) })).status).toBe(404); // another admin's employee
 
     await stored(office, "Office", "2026-12-01T04:00:00Z", "2026-12-01T05:00:00Z");
     await stored(cafe, "Cafeteria", "2026-12-01T06:00:00Z", "2026-12-01T06:30:00Z");

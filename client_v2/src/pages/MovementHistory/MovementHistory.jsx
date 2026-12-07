@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import moment from 'moment-timezone';
-import { ArrowRight, ChartBar, ChevronDown, Clock3, Footprints, Loader2, MapPin, RefreshCw, ScanFace, Shirt, UserRound } from 'lucide-react';
+import { ArrowRight, ChevronDown, Clock3, Loader2, RefreshCw, ScanFace, Shirt, UserRound } from 'lucide-react';
 import api, { unwrap } from '@/helpers/client';
 import { getAuthorizedUsers } from '@/api/administer';
 import { useTimezone } from '@/context/TimezoneContext';
@@ -21,7 +21,6 @@ const RETENTION_DAYS = 90; // server keeps visits this long (movement.model.js)
 
 export { formatDuration } from './movementHistoryFormat';
 const employeeName = (u) => [u?.firstName, u?.lastName].filter(Boolean).join(' ') || u?.userName || 'Unnamed';
-const cameraColors = ['var(--blue)', 'var(--violet)', '#0d9488', '#db2777', '#d97706'];
 
 function EmployeePicker({ value, onChange }) {
   const [open, setOpen] = useState(false);
@@ -111,9 +110,9 @@ function SourceIcon({ source }) {
   );
 }
 
-const Section = ({ title, icon: Icon, children }) => (
-  <section className="movement-section">
-    <h2 className="movement-section-heading"><Icon size={17} aria-hidden="true" />{title}</h2>
+const ResultSection = ({ title, children }) => (
+  <section className="movement-result-section">
+    <h3>{title}</h3>
     {children}
   </section>
 );
@@ -166,21 +165,17 @@ export default function MovementHistory() {
   const cameras = data?.timePerCamera || [];
   const maxCameraSec = Math.max(1, ...cameras.map((camera) => camera.totalSec));
   const visits = data?.visits || [];
-  const cameraVisitOrder = new Set(visits.map((visit) => visit.cameraId));
-  const colorsByCamera = new Map(Array.from(cameraVisitOrder, (cameraId, index) => [
-    cameraId, cameraColors[index % cameraColors.length],
-  ]));
   const path = visits.filter((visit, index) => visit.cameraId !== visits[index - 1]?.cameraId);
   const currentLocation = data?.currentLocation;
 
   return (
-    <div className="movement-history">
+    <div className="movement-history" data-face-auth={!anonymous}>
       <div className="movement-history-content">
         <div className="movement-filters movement-mode-filters" data-anonymous={anonymous}>
           <label className="min-w-0">
             <span className="movement-filter-label">Tracking mode</span>
             <select className="movement-select w-full" value={mode} onChange={event => setMode(event.target.value)}>
-              {TRACKING_MODES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+              {TRACKING_MODES.map(({ value, label }) => <option key={value} value={value}>{value === FACE_TRACKING ? 'With Face Auth' : label}</option>)}
             </select>
           </label>
           {!anonymous && <EmployeePicker value={employee} onChange={setEmployee} />}
@@ -228,21 +223,20 @@ export default function MovementHistory() {
         )}
 
         {selectedId && status === 'ready' && visits.length > 0 && (
-          <div className="movement-results" key={resultKey}>
+          <section className="movement-section movement-results" key={resultKey} aria-labelledby="movement-employee-title">
+            <h2 id="movement-employee-title">{data.personName || employeeName(employee)}’s movement</h2>
             {isToday && (
               <div className={`movement-location${currentLocation ? ' movement-location-active' : ''}`}>
-                <span className="movement-location-icon"><MapPin size={19} aria-hidden="true" /></span>
                 {currentLocation ? (
-                  <div className="min-w-0">
-                    <div className="movement-location-label"><span className="movement-live-dot" />Currently in</div>
-                    <strong>{currentLocation.cameraName}</strong>
-                    <span className="movement-location-since">Since {hhmm(currentLocation.since)}</span>
-                  </div>
+                  <>
+                    <span className="movement-live-dot" aria-hidden="true" />
+                    <span>Currently in: <strong>{currentLocation.cameraName}</strong> (since <time dateTime={currentLocation.since}>{hhmm(currentLocation.since)}</time>)</span>
+                  </>
                 ) : <span>Not currently seen on any camera</span>}
               </div>
             )}
 
-            <Section title="Movement timeline" icon={Footprints}>
+            <ResultSection title="Movement timeline">
               <ol className="movement-timeline">
                 {data.visits.map((visit, index) => {
                   const stillHere = isToday && visit.status === 'open';
@@ -251,10 +245,8 @@ export default function MovementHistory() {
                   const timeFormat = !stillHere && start.isSame(end, 'minute') ? 'HH:mm:ss' : 'HH:mm';
                   return (
                     <li key={visit.visitId} className="movement-visit" style={{
-                      '--camera-color': colorsByCamera.get(visit.cameraId),
                       '--movement-delay': `${Math.min(index, 8) * 32}ms`,
                     }}>
-                      <span className="movement-visit-marker" aria-hidden="true" />
                       <span className="movement-visit-time">
                         <time dateTime={visit.start}>{start.format(timeFormat)}</time> – {stillHere ? 'now' : <time dateTime={visit.end}>{end.format(timeFormat)}</time>}
                       </span>
@@ -266,7 +258,7 @@ export default function MovementHistory() {
                       </span>
                       <span className="movement-visit-duration">
                         <strong>{formatDuration(visit.durationSec)}</strong>
-                        {stillHere && <span className="movement-still-here">Still here</span>}
+                        {stillHere && <span className="movement-still-here"><span className="movement-live-dot" aria-hidden="true" />Still here</span>}
                       </span>
                     </li>
                   );
@@ -274,22 +266,21 @@ export default function MovementHistory() {
               </ol>
               <ol className="movement-path" aria-label="Camera path">
                 {path.map((visit, index) => (
-                  <li key={visit.visitId} style={{ '--camera-color': colorsByCamera.get(visit.cameraId) }}>
+                  <li key={visit.visitId}>
                     {index > 0 && <ArrowRight size={13} aria-hidden="true" />}
                     <span>{visit.cameraName}</span>
                   </li>
                 ))}
               </ol>
-            </Section>
+            </ResultSection>
 
-            <Section title="Time spent per camera" icon={ChartBar}>
+            <ResultSection title="Time spent per camera">
               <ul className="movement-camera-times">
                 {cameras.map((camera, index) => (
                   <li key={camera.cameraId} style={{
-                    '--camera-color': colorsByCamera.get(camera.cameraId),
                     '--movement-delay': `${Math.min(index, 8) * 38}ms`,
                   }}>
-                    <span className="movement-camera-label"><span className="movement-camera-dot" />{camera.cameraName}</span>
+                    <span className="movement-camera-label">{camera.cameraName}</span>
                     <div className="movement-camera-track" aria-hidden="true">
                       <div className="movement-camera-bar" style={{ width: `${Math.min(100, camera.totalSec / maxCameraSec * 100)}%` }} />
                     </div>
@@ -298,11 +289,11 @@ export default function MovementHistory() {
                 ))}
               </ul>
               <div className="movement-total">
-                <span><Clock3 size={16} aria-hidden="true" />Total tracked</span>
+                <span>Total tracked: </span>
                 <strong>{formatDuration(data.totalTrackedSec)}</strong>
               </div>
-            </Section>
-          </div>
+            </ResultSection>
+          </section>
         )}
       </div>
     </div>

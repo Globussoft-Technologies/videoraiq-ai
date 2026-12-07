@@ -39,13 +39,13 @@ export default function RequirePermission({ permissionKey, permissionSubKey, mod
   const { logs, loading: logsLoading, refresh: refreshLogs } = useLogsConfig();
   const { license } = useLicense();
   const { pathname } = useLocation();
+  const routePath = pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
   const routeItem = NAV_GROUPS.flatMap(group => group.items.flatMap(item => [item, ...(item.children || [])]))
-    .find(item => item.path === pathname.replace(/^\//, ''));
+    .find(item => item.path?.toLowerCase() === routePath);
   const onpremAccess = IS_LICENSING_ENABLED && license?.onpremSuperadminEnabled === true;
-  const gatesLogs = onpremAccess && Boolean(routeItem?.logsConfigKey);
+  const gatesLogs = routeItem?.logsConfigKey === 'movementLogs' || (onpremAccess && Boolean(routeItem?.logsConfigKey));
 
-  const gatesModules = IS_LICENSING_ENABLED || moduleKey === 'movementTracking';
-  if (loading || (gatesModules && modulesLoading) || (gatesLogs && logsLoading)) return <PageLoader />;
+  if (loading || (IS_LICENSING_ENABLED && modulesLoading) || (gatesLogs && logsLoading)) return <PageLoader />;
   if (error) return <ErrorState error={error} onRetry={refresh} minH={360} />;
   if (!permissions || Object.keys(permissions).length === 0) {
     return <ErrorState error={new Error('No page permissions are available for your account.')} onRetry={refresh} minH={360} />;
@@ -56,7 +56,7 @@ export default function RequirePermission({ permissionKey, permissionSubKey, mod
   if (isItemVisible(item, permissions) && (!modulePageKey || isModuleAllowed({ moduleKey, modulePageKey }, modules))
     && (!gatesLogs || isItemLogEnabled(routeItem, logs))) return children;
 
-  const fallback = firstVisiblePath(permissions, modules, onpremAccess ? logs : null);
+  const fallback = firstVisiblePath(permissions, modules, onpremAccess ? logs : { movementLogs: logs?.movementLogs });
   return fallback
     ? <Navigate to={`/${fallback}`} replace />
     : <ErrorState error={new Error("You don't have permission to access this page.")} minH={360} />;

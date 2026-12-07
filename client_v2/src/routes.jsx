@@ -161,7 +161,7 @@ export const v2Routes = (
     <Route path="logs/attendance" element={guard('logs', 'attendanceLogs', <AttendanceLogs />)} />
     <Route path="logs/access" element={guard('logs', 'accessLogs', <AccessLogs />)} />
     <Route path="logs/movement-history" element={(
-      <RequirePermission permissionKey="logs" permissionSubKey="movementLogs" moduleKey="movementTracking" modulePageKey="movementHistory">
+      <RequirePermission permissionKey="logs" permissionSubKey="movementLogs">
         <MovementHistory />
       </RequirePermission>
     )} />

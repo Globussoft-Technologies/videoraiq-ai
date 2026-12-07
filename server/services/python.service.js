@@ -610,10 +610,10 @@ class PythonService {
         // const rtspUrl = buildRTSPUrl(nvr, channel, "main");
         // const streamingPath = await getStreamingUrl(uid, rtspUrl);
         const streamingPath = await buildStreamingUrl(nvr, channel);
-        const streamingUrl =
-          APP_ENV === "cloud"
-            ? `${await resolveHost(nvr?.userId)}/${streamingPath}`
-            : streamingPath;
+        const needsStreamHost = APP_ENV === "cloud" && streamingPath && !/^https?:\/\//i.test(streamingPath);
+        const streamingUrl = needsStreamHost
+          ? `${await resolveHost(nvr?.userId)}/${streamingPath}`
+          : streamingPath;
 
         // ! new
         // const streamingUrl = `${nvr?.domain}${channel?.streamingPath}`;

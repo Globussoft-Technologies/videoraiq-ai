@@ -6,9 +6,6 @@ import { hasLiveDemoPlan } from '@/utils/jwt';
 export const LOGS_TOUR_KEY = 'logs-records';
 
 export function isModuleAllowed(item, modules) {
-  if (item?.moduleKey === 'movementTracking') {
-    return modules?.movementTracking?.movementHistory !== false;
-  }
   if (!IS_LICENSING_ENABLED) return true;
   if (!item?.moduleKey) return true;
   if (!modules) return false;
@@ -56,6 +53,9 @@ export function isItemVisible(item, permissions) {
   if (!permissions || Object.keys(permissions).length === 0) return true;
   if (item.permissionSubKey) {
     const module = permissions?.[item.permissionKey];
+    if (item.permissionSubKey === 'movementLogs') {
+      return (module?.movementLogs?.view ?? module?.global?.view ?? module?.view) === true;
+    }
     if (module?.[item.permissionSubKey]?.view === true) return true;
     if (module?.global?.view === true) return true;
     if (module?.view === true) return true;
@@ -75,6 +75,7 @@ export function isItemVisible(item, permissions) {
  */
 export function isItemLogEnabled(item, logsConfig) {
   if (!item.logsConfigKey) return true;
+  if (item.logsConfigKey === 'movementLogs') return logsConfig?.movementLogs === true;
   if (!logsConfig) return true;
   return logsConfig[item.logsConfigKey] !== false;
 }

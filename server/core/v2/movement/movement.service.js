@@ -5,6 +5,7 @@ import MovementVisit from "./movement.model.js";
 import AuthorizedUsers from "../authorizedUsers/authorizedUsers.model.js";
 import Channel from "../channels/channels.model.js";
 import Admin from "../admin/admin.model.js";
+import { hasMovementTrackingAllocation } from "../clientConfig/detectionLicense.service.js";
 import Response from "../../../utils/response.js";
 import logger from "../../../utils/logger.js";
 
@@ -126,9 +127,9 @@ export function summarizeDay({ visits, names = {}, date, tz, now = new Date() })
 export async function getMovementHistoryAccess(req) {
   const user = req.verified?.userData;
   if (!mongoose.isValidObjectId(user?.adminId)) return { error: "A user login is required" };
-  const admin = await Admin.findById(user.adminId).select("user_id moduleConfig.movementTracking").lean();
-  if (admin?.moduleConfig?.movementTracking?.movementHistory === false) {
-    return { error: "Movement History is disabled for this account" };
+  const admin = await Admin.findById(user.adminId).select("user_id").lean();
+  if (!admin || !await hasMovementTrackingAllocation(user.adminId)) {
+    return { error: "Person Movement Detection is disabled for this account" };
   }
   const logs = req.verified.permissionConfig?.[0]?.permissionConfig?.logs;
   if (user.memberId && !(logs?.movementLogs?.view ?? logs?.global?.view ?? logs?.view ?? false)) {
@@ -136,7 +137,7 @@ export async function getMovementHistoryAccess(req) {
   }
   return {
     adminId: user.adminId,
-    userId: admin?.user_id ?? user.user_id,
+    userId: admin.user_id,
     cameraIds: user.memberId
       ? (req.verified.authorizedChannel?.channels || []).map(String).filter(mongoose.isValidObjectId)
       : null,

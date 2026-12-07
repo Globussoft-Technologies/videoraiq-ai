@@ -13,7 +13,7 @@ import {
   getLicenseState,
   isLicensingEnforced,
 } from "./core/v2/clientConfig/detectionLicense.service.js";
-import { DETECTION_TYPES } from "./constants/detectionTypes.js";
+import { DETECTION_TYPES, isMovementTrackingSetting } from "./constants/detectionTypes.js";
 import { validateStationToken } from "./core/v2/measurements/stationToken.middleware.js";
 // X-Ray mode: the flag only. xray.config.js reads env/config and has no side
 // effects, so importing it here changes nothing when the feature is off; the
@@ -240,10 +240,6 @@ export const initSocket = (server) => {
           const admin = await adminModel.findById(adminId).select("moduleConfig").lean();
           if (admin) {
             io.emit(`moduleConfig_${adminId}`, { modules: admin.moduleConfig || {} });
-            if (update.moduleKey === "movementTracking") {
-              const { default: logsConfigService } = await import("./core/v2/logsConfiguration/logsConfiguration.service.js");
-              await logsConfigService.refreshAndBroadcastLogsConfig(adminId);
-            }
           }
           return;
         }
@@ -320,6 +316,12 @@ export const initSocket = (server) => {
             await emitDetectionLicense({ adminId, userId });
             await emitCameraLimit({ adminId, userId });
             return;
+          }
+
+          // Movement History reads the saved allocation, so connected clients
+          // can hide it before the camera engines finish stopping.
+          if (enabled === false && isMovementTrackingSetting(settingType)) {
+            await emitDetectionLicense({ adminId, userId });
           }
 
           // A revoke has to actually stop the engine. The allocation alone only

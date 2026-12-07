@@ -110,9 +110,6 @@ const adminSchema = new mongoose.Schema({
   planCamerasGranted: { type: Boolean, default: false },
   detectionDisplayNames: { type: Map, of: String },
   moduleConfig: {
-    movementTracking: {
-      movementHistory: { type: Boolean, default: undefined },
-    },
     mattressMeasurement: {
       measurementLogs: { type: Boolean, default: false },
       raspberryPiDevices: { type: Boolean, default: false },

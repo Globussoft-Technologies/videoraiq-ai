@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, UserRound } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
+import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Image, Server, UserRound, Video } from 'lucide-react';
 import moment from 'moment-timezone';
 import api, { unwrap } from '@/helpers/client';
 import { useApi } from '@/hooks/useApi';
@@ -8,10 +8,10 @@ const PAGE_SIZE = 25;
 
 function PersonSnapshot({ url }) {
   return (
-    <a href={url} target="_blank" rel="noreferrer" className="movement-person-snapshot" aria-label="View snapshot">
-      <UserRound size={17} aria-hidden="true" />
-      <img key={url} src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={event => { event.currentTarget.hidden = true; }} />
-    </a>
+    <span className="movement-person-snapshot" aria-hidden="true">
+      <UserRound size={20} />
+      {url && <img key={url} src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={event => { event.currentTarget.hidden = true; }} />}
+    </span>
   );
 }
 
@@ -21,11 +21,11 @@ function VisitTime({ value }) {
   return time.isValid() ? <time dateTime={value} title={time.format('DD MMM YYYY, HH:mm:ss Z')}>{time.format('HH:mm:ss')}</time> : '—';
 }
 
-function PersonVisits({ person, date, cameraId, live, isToday }) {
+function PersonVisits({ person, date, cameraId, live, isToday, open }) {
   const { data, loading, error, refetch } = useApi(async () => unwrap(await api.get(
     `/movement/people/${encodeURIComponent(person.personId)}`,
     { params: { date, cameraId: cameraId || undefined, live } },
-  )), [date, person.personId, cameraId, live], { pollMs: isToday ? 60_000 : 0, pollSilent: true });
+  )), [date, person.personId, cameraId, live], { enabled: open, pollMs: open && isToday ? 60_000 : 0, pollSilent: true });
 
   if (loading) return <p className="movement-person-message" role="status">Loading visits…</p>;
   if (error?.response?.status === 404 || (!error && !data?.visits?.length)) {
@@ -39,48 +39,69 @@ function PersonVisits({ person, date, cameraId, live, isToday }) {
   );
 
   return (
-    <div className="overflow-x-auto">
-      <table className="movement-people-table" aria-label={`Visits for ${person.personLabel} (${person.personId})`}>
-        <thead>
-          <tr>
-            <th scope="col">Person Label</th>
-            <th scope="col">NVR Name</th>
-            <th scope="col">Camera Name</th>
-            <th scope="col">Start</th>
-            <th scope="col">End</th>
-            <th scope="col">Came From Camera</th>
-            <th scope="col">Snapshot</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.visits.map(visit => (
-            <tr key={visit.visitId}>
-              <td>{visit.personLabel || person.personLabel}</td>
-              <td>{visit.nvrName || '—'}</td>
-              <td>{visit.cameraName || '—'}</td>
-              <td><VisitTime value={visit.start} /></td>
-              <td><VisitTime value={visit.end} /></td>
-              <td>{visit.cameFromCameraName || '—'}</td>
-              <td>{data.snapshotUrl ? <PersonSnapshot url={data.snapshotUrl} /> : '—'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="movement-person-journey">
+      <div className="movement-journey-header">
+        <h3>Camera journey</h3>
+        {data.snapshotUrl && (
+          <a href={data.snapshotUrl} target="_blank" rel="noreferrer" className="movement-snapshot-link">
+            <Image size={15} aria-hidden="true" /> View snapshot
+          </a>
+        )}
+      </div>
+      <ol className="movement-journey-list" aria-label={`Visits for ${person.personLabel} (${person.personId})`}>
+        {data.visits.map((visit, index) => {
+          const isLive = isToday && visit.status === 'open';
+          return (
+            <li key={visit.visitId} className="movement-journey-stop" data-live={isLive}
+              style={{ '--movement-delay': `${Math.min(index, 8) * 55}ms` }}>
+              <div className="movement-journey-place">
+                <span className="movement-journey-camera"><Video size={16} aria-hidden="true" /> {visit.cameraName || '—'}</span>
+                <span className="movement-nvr-chip"><Server size={13} aria-hidden="true" /> {visit.nvrName || 'NVR unavailable'}</span>
+                {isLive && <span className="movement-journey-live">Live</span>}
+              </div>
+              <div className="movement-journey-meta">
+                <span>Start <VisitTime value={visit.start} /></span>
+                <ArrowRight size={14} className="movement-journey-arrow" aria-hidden="true" />
+                <span>End <VisitTime value={visit.end} /></span>
+                {visit.cameFromCameraName && (
+                  <span className="movement-journey-from">From <strong>{visit.cameFromCameraName}</strong></span>
+                )}
+                {visit.personLabel && visit.personLabel !== person.personLabel && <span>{visit.personLabel}</span>}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }
 
 function PersonGroup({ person, date, cameraId, live, isToday }) {
-  const [open, setOpen] = useState(false);
+  // A previously opened journey stays mounted for the closing animation.
+  const [expanded, setExpanded] = useState(null);
+  const open = expanded === true;
+  const visitsId = useId();
   return (
-    <details className="movement-person-group" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary>
-        <span className="movement-person-name">{person.personLabel}</span>
-        <span className="movement-person-id">{person.personId}</span>
+    <div className="movement-person-group" data-open={open}>
+      <button type="button" className="movement-person-toggle" aria-expanded={open} aria-controls={visitsId}
+        onClick={() => setExpanded(!open)}>
+        <PersonSnapshot url={person.snapshotUrl} />
+        <span className="movement-person-identity">
+          <span className="movement-person-name">{person.personLabel}</span>
+          <span className="movement-person-id">{person.personId}</span>
+        </span>
+        <span className="movement-person-activity">
+          {person.lastSeen && <span>Last seen <VisitTime value={person.lastSeen} /></span>}
+          {person.cameraCount > 0 && <span>{person.cameraCount} {person.cameraCount === 1 ? 'camera' : 'cameras'}</span>}
+        </span>
         <ChevronDown size={16} className="movement-person-chevron" aria-hidden="true" />
-      </summary>
-      {open && <PersonVisits person={person} date={date} cameraId={cameraId} live={live} isToday={isToday} />}
-    </details>
+      </button>
+      <div id={visitsId} className="movement-person-collapse" inert={!open} aria-hidden={!open}>
+        <div className="movement-person-clip">
+          {expanded !== null && <PersonVisits person={person} date={date} cameraId={cameraId} live={live} isToday={isToday} open={open} />}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -101,9 +122,12 @@ export default function AnonymousPeople({ date, isToday }) {
   }, [loading, error, page, lastPage]);
 
   return (
-    <section className="movement-section mt-3">
-      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-        <h2 className="movement-section-heading !mb-2"><UserRound size={17} aria-hidden="true" />Tracked people</h2>
+    <section className="movement-section movement-anonymous-people mt-3">
+      <div className="movement-people-header">
+        <h2 className="movement-section-heading">
+          <UserRound size={17} aria-hidden="true" />Tracked people
+          {!loading && !error && <span className="movement-people-count">{total}</span>}
+        </h2>
         <div className="flex flex-wrap items-end gap-3">
           <label className="grid gap-1 text-xs text-[var(--tx2)]">
             Camera
@@ -132,8 +156,8 @@ export default function AnonymousPeople({ date, isToday }) {
       )}
       {!loading && !error && people.length > 0 && (
         <ul className="movement-person-groups">
-          {people.map(person => (
-            <li key={person.personId}>
+          {people.map((person, index) => (
+            <li key={person.personId} style={{ '--movement-delay': `${Math.min(index, 8) * 55}ms` }}>
               <PersonGroup person={person} date={date} cameraId={cameraId} live={live} isToday={isToday} />
             </li>
           ))}

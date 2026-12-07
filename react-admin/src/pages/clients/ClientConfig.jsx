@@ -65,7 +65,6 @@ const ClientConfig = () => {
     mattressMeasurement: { measurementLogs: false, raspberryPiDevices: false, measurementCalibration: false },
     solarLineQc: { solderLine: false, solderAlertLogs: false, operatorReports: false },
     boxPackingQc: { boxPacking: true, packingAlertLogs: true, boxPackingReports: true },
-    movementTracking: { movementHistory: true },
   })
   const [savingModule, setSavingModule] = useState(false)
 
@@ -113,7 +112,6 @@ const ClientConfig = () => {
       mattressMeasurement: data.modules?.mattressMeasurement || { measurementLogs: false, raspberryPiDevices: false, measurementCalibration: false },
       solarLineQc: data.modules?.solarLineQc || { solderLine: false, solderAlertLogs: false, operatorReports: false },
       boxPackingQc: data.modules?.boxPackingQc || { boxPacking: true, packingAlertLogs: true, boxPackingReports: true },
-      movementTracking: data.modules?.movementTracking || { movementHistory: true },
     })
     setDetections(dets)
     setTotalCameras(data.stats?.totalCameras ?? 0)

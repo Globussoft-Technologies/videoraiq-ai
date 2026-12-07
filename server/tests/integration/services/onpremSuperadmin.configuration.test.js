@@ -82,7 +82,7 @@ describe('embedded super admin uses core data and update events', () => {
     expect(redis.publish).toHaveBeenCalledWith('moduleConfig:update', expect.any(String));
   });
 
-  it('can turn off Movement History independently of the detection allocation', async () => {
+  it('manages both movement modes through the detection allocation without a module switch', async () => {
     const type = 'personMovementSettings';
     const anonymousType = 'personTrackingNoFaceAuthSettings';
     await Allocation.create({ adminId: admin._id, settingType: anonymousType, cameraAllocation: 3, enabled: true });
@@ -91,14 +91,14 @@ describe('embedded super admin uses core data and update events', () => {
     expect(payload(allocation.res).status).toBe('success');
     const config = serviceCtx({ params: { adminId: String(admin._id) } });
     await configService.getConfig(config.req, config.res);
+    expect(payload(config.res).data.modules).not.toHaveProperty('movementTracking');
     expect(payload(config.res).data.detections.find(row => row.settingType === anonymousType))
       .toMatchObject({ allocationManagedBy: type, cameraAllocation: 2, enabled: true });
     const update = serviceCtx({ params: { adminId: String(admin._id), moduleKey: 'movementTracking' }, body: {
       permissions: { movementHistory: false },
     } });
     await configService.updateModuleConfig(update.req, update.res);
-    expect(payload(update.res).status).toBe('success');
-    expect((await Admin.findById(admin._id).lean()).moduleConfig.movementTracking.movementHistory).toBe(false);
+    expect(update.res.statusCode).toBe(400);
     expect(await Allocation.findOne({ adminId: admin._id, settingType: type }).lean()).toMatchObject({ enabled: true });
   });
 });

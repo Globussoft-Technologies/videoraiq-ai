@@ -174,7 +174,6 @@ class ClientConfigService {
           stats,
           detections,
           modules: {
-            movementTracking: { movementHistory: admin.moduleConfig?.movementTracking?.movementHistory !== false },
             mattressMeasurement: {
               measurementLogs: admin.moduleConfig?.mattressMeasurement?.measurementLogs === true,
               raspberryPiDevices: admin.moduleConfig?.mattressMeasurement?.raspberryPiDevices === true,

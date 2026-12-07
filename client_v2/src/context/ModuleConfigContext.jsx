@@ -16,7 +16,6 @@ function normalizeModules(modules) {
   const current = modules.boxPackingQc || {};
   return {
     ...modules,
-    movementTracking: { movementHistory: modules.movementTracking?.movementHistory !== false },
     boxPackingQc: {
       boxPacking: current.boxPacking !== false,
       packingAlertLogs: current.packingAlertLogs !== false,

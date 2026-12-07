@@ -22,9 +22,14 @@ import { useSocket } from './SocketContext';
  */
 const LogsConfigContext = createContext({ logs: null, loading: true, refresh: () => {} });
 
+function effectiveLogs(data) {
+  if (!data || typeof data !== 'object') return null;
+  return IS_LICENSING_ENABLED ? data : { movementLogs: data.movementLogs };
+}
+
 export const LogsConfigProvider = ({ children }) => {
   const { user } = useAuth();
-  const { socket } = useSocket() || {};
+  const { socket, connected } = useSocket() || {};
   const [logs, setLogs] = useState(null);
   const [loading, setLoading] = useState(true);
   // Out-of-order guard, same as the permission and licence providers.
@@ -32,13 +37,6 @@ export const LogsConfigProvider = ({ children }) => {
 
   const refresh = useCallback(async () => {
     const requestId = ++requestIdRef.current;
-    // Licensing off: no licence gates the log pages, and `logs: null` is the
-    // fail-open value the sidebar filter already understands as "show all".
-    if (!IS_LICENSING_ENABLED) {
-      setLogs(null);
-      setLoading(false);
-      return;
-    }
     if (!user) {
       if (requestId === requestIdRef.current) {
         setLogs(null);
@@ -50,7 +48,7 @@ export const LogsConfigProvider = ({ children }) => {
     setLoading(true);
     try {
       const data = await getLogsConfiguration();
-      if (requestId === requestIdRef.current) setLogs(data && typeof data === 'object' ? data : null);
+      if (requestId === requestIdRef.current) setLogs(effectiveLogs(data));
     } catch (error) {
       // Fail open: a failed fetch must not blank the sidebar. `logs` stays null
       // and the filter shows everything the role permits.
@@ -64,16 +62,20 @@ export const LogsConfigProvider = ({ children }) => {
 
   useEffect(() => {
     refresh();
-  }, [refresh]);
+  }, [refresh, connected]);
 
   // Live updates: the backend re-broadcasts the whole map whenever it changes.
   useEffect(() => {
     const adminId = user?.adminId;
-    if (!IS_LICENSING_ENABLED || !socket || !adminId) return;
+    if (!socket || !adminId) return;
 
     const handler = (payload) => {
-      const next = payload?.logs;
-      if (next && typeof next === 'object') setLogs(next);
+      const next = effectiveLogs(payload?.logs);
+      if (next) {
+        requestIdRef.current += 1;
+        setLogs(next);
+        setLoading(false);
+      }
     };
 
     socket.on(`logsConfiguration_${adminId}`, handler);
@@ -84,7 +86,7 @@ export const LogsConfigProvider = ({ children }) => {
   // effective logs map so an unlicensed detection's log disappears immediately.
   useEffect(() => {
     const adminId = user?.adminId;
-    if (!IS_LICENSING_ENABLED || !socket || !adminId) return;
+    if (!socket || !adminId) return;
 
     socket.on(`detectionLicense_${adminId}`, refresh);
     return () => socket.off(`detectionLicense_${adminId}`, refresh);

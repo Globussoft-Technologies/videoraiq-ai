@@ -52,6 +52,28 @@ it('broadcasts revoked access after a super admin allocation change', async () =
     expect.objectContaining({ logs: expect.objectContaining({ deskAbsenceLogs: false }) }));
 });
 
+it('opens and closes Movement History from the Person Movement detection toggle', async () => {
+  const admin = await Admin.create({
+    user_id: 'movement-toggle', login: 'movement-toggle', email: 'movement-toggle@example.test', purchasedCameras: 4,
+  });
+  const adminId = String(admin._id);
+  await Logs.create({ adminId, logs: { movementLogs: true } });
+  expect((await service.resolveLogsForAdmin({ adminId })).movementLogs).toBe(false);
+
+  for (const enabled of [true, false]) {
+    const change = serviceCtx({
+      params: { adminId, settingType: 'personMovementSettings' },
+      body: { enabled, cameraAllocation: enabled ? 3 : 0 },
+    });
+    await configService.updateDetectionAllocation(change.req, change.res);
+    expect(payload(change.res).data.enabled).toBe(enabled);
+    expect((await service.resolveLogsForAdmin({ adminId })).movementLogs).toBe(enabled);
+    await service.refreshAndBroadcastLogsConfig(adminId);
+    expect(sendPayloadToUser).toHaveBeenLastCalledWith(adminId, `logsConfiguration_${adminId}`,
+      expect.objectContaining({ logs: expect.objectContaining({ movementLogs: enabled }) }));
+  }
+});
+
 it('propagates an embedded detection revoke to the client license and logs without changing module grants', async () => {
   const moduleGrants = { solderLine: true, solderAlertLogs: false, operatorReports: true };
   const admin = await Admin.create({ user_id: 'toggle-client', login: 'toggle-client', email: 'toggle@example.test',

@@ -1,13 +1,7 @@
 import { useState } from 'react'
-import { ChevronDown, Loader2, Footprints, Move3d, Grid3x3, Package } from 'lucide-react'
+import { ChevronDown, Loader2, Move3d, Grid3x3, Package } from 'lucide-react'
 
 const MODULES = [
-  {
-    key: "movementTracking",
-    label: "Person Movement Tracking",
-    icon: Footprints,
-    pages: [["movementHistory", "Movement History"]],
-  },
   {
     key: 'mattressMeasurement',
     label: 'Mattress Measurement',

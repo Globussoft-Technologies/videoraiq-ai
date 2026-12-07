@@ -482,6 +482,11 @@ const getAllocationGrants = async adminId => {
 
 export const getAllowedAllocations = async adminId => (await getAllocationGrants(adminId)).allocations;
 
+export async function hasMovementTrackingAllocation(adminId) {
+  const allocations = await getAllowedAllocations(adminId);
+  return MOVEMENT_SETTINGS.some(type => allocations.get(type) > 0);
+}
+
 /**
  * Exact camera assignments for detections configured from the Super Admin
  * Cameras tab. A detection absent from this map keeps the original numeric

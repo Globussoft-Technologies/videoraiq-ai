@@ -70,9 +70,6 @@ const adminSchema = new mongoose.Schema({
   // the client UI; the parent module is visible when at least one leaf is true.
   detectionDisplayNames: { type: Map, of: String },
   moduleConfig: {
-    movementTracking: {
-      movementHistory: { type: Boolean, default: undefined },
-    },
     mattressMeasurement: {
       measurementLogs: { type: Boolean, default: false },
       raspberryPiDevices: { type: Boolean, default: false },

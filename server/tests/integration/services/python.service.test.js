@@ -38,6 +38,8 @@ vi.mock("../../../utils/adminEndpoints.js", () => ({
   })),
 }));
 
+process.env.NODE_CONFIG = JSON.stringify({ ...globalThis.__TEST_CONFIG__, APP_ENV: "cloud" });
+
 const axios = (await import("axios")).default;
 const { default: Admin } = await import("../../../core/v1/admin/admin.model.js");
 const { default: NVR } = await import("../../../core/v1/NVR/nvr.model.js");
@@ -1202,6 +1204,27 @@ describe("PythonService.registerChannel", () => {
     expect(body.zone_configs).toEqual([{ name: "Entrance Zone" }]);
     expect(body.camera_name).toBe("Front Lobby");
     expect(body.detection_modes).toEqual(["face"]);
+  });
+
+  it.each([
+    ["https://site.test/api-stream/stream/playlist.m3u8", "https://site.test/api-stream/stream/playlist.m3u8"],
+    ["stream/playlist.m3u8", "http://stream.test/stream/playlist.m3u8"],
+  ])("posts the check-in stream URL for %s", async (streamPath, expectedUrl) => {
+    NVR.findById.mockResolvedValueOnce({ _id: "nvr-1", userId: "owner-1" });
+    buildStreamingUrl.mockResolvedValueOnce(streamPath);
+    axios.post.mockResolvedValueOnce({ data: { ok: true } });
+
+    await PythonService.registerChannel(
+      { _id: "cam-1", nvrId: { _id: "nvr-1" }, name: "Front Lobby" },
+      "checkin",
+      "admin-1",
+    );
+
+    expect(axios.post).toHaveBeenCalledWith(
+      "http://attendance.test/api/v1/cameras/start",
+      expect.objectContaining({ camera_type: "checkin", stream_url: expectedUrl }),
+      expect.any(Object),
+    );
   });
 
   it("starts with empty zones when no faceAuthenticationSettings is linked (optional)", async () => {

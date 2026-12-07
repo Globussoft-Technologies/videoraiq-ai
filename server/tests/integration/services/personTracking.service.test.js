@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { connectMongo, disconnectMongo, clearCollections } from "../dbSetup.js";
 import { payload, serviceCtx } from "../../helpers/service.js";
 import Admin from "../../../core/v2/admin/admin.model.js";
+import Allocation from "../../../core/v2/clientConfig/clientDetectionAllocation.model.js";
 import Channel from "../../../core/v2/channels/channels.model.js";
 import NVR from "../../../core/v2/NVR/nvr.model.js";
 import Visit from "../../../core/v2/movement/personTracking.model.js";
@@ -14,12 +15,14 @@ const id = () => String(new mongoose.Types.ObjectId());
 const adminId = id(), otherAdmin = id(), nvrId = id(), cameraId = id(), secondCamera = id();
 const date = "2026-12-07", personId = date + "-0017";
 const snapshotUrl = "https://nas.example.test/person-17.jpg";
+const movementType = "personMovementSettings";
 
 beforeAll(async () => { await connectMongo(); await Visit.init(); });
 afterAll(disconnectMongo);
 beforeEach(async () => {
   await clearCollections();
   await Admin.create({ _id: adminId, user_id: "tracking-admin", login: "tracking-admin", email: "tracking@example.test" });
+  await Allocation.create({ adminId, settingType: movementType, enabled: true, cameraAllocation: 2 });
   await NVR.create({ _id: nvrId, userId: "tracking-admin", nvrName: "Main Recorder", brand: "hikvision", location: "Office" });
   await Channel.create([cameraId, secondCamera].map((_id, index) => ({
     _id, nvrId, userId: "tracking-admin", isAdded: true, name: index ? "Office" : "Entrance",
@@ -86,11 +89,11 @@ describe("anonymous Person Movement visits", () => {
     expect(await ingest(event({ adminId: otherAdmin }))).toBe(400);
   });
 
-  it("keeps dates and tenants isolated and respects camera and module access", async () => {
+  it("keeps dates and tenants isolated and respects camera and detection access", async () => {
     await ingest(event({ status: "closed", snapshotUrl }));
     await ingest(event({ cameraId: secondCamera, status: "closed", matchType: "other_camera", cameFromCameraId: cameraId, cameFromCameraName: "Entrance" }));
     await ingest(event({ personId: "2026-12-08-0017", start: "2026-12-08T04:32:10Z", end: "2026-12-08T04:35:42Z" }));
-    expect((await read(getTrackedPeople, { adminId: otherAdmin })).data.people).toEqual([]);
+    expect((await read(getTrackedPeople, { adminId: otherAdmin })).status).toBe(403);
     expect((await read(getTrackedPeople, { query: { date, cameraId, live: true } })).data.people).toEqual([]);
     const member = {
       memberId: id(), authorizedChannel: { channels: [secondCamera] },
@@ -103,7 +106,7 @@ describe("anonymous Person Movement visits", () => {
     expect(data.visits[0].nvrName).toBe("Main Recorder");
     expect(data.visits[0].cameFromCameraName).toBe("");
     expect((await read(getTrackedPerson, { ...member, query: { date, cameraId } })).status).toBe(404);
-    await Admin.findByIdAndUpdate(adminId, { $set: { "moduleConfig.movementTracking.movementHistory": false } });
+    await Allocation.updateOne({ adminId, settingType: movementType }, { $set: { cameraAllocation: 0 } });
     expect((await read(getTrackedPeople)).status).toBe(403);
     expect((await read(getTrackedPerson)).status).toBe(403);
   });

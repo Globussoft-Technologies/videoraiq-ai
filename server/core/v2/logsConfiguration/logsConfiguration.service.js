@@ -1,12 +1,10 @@
 import logsConfigModel from "./logsConfiguration.model.js";
 import adminModel from "../admin/admin.model.js";
 import channelsModel from "../channels/channels.model.js";
-import MovementVisit from "../movement/movement.model.js";
-import PersonTrackingVisit from "../movement/personTracking.model.js";
 import Response from "../../../utils/response.js";
 import logger from "../../../utils/logger.js";
 import { sendPayloadToUser } from "../../../socket.js";
-import { getAllowedDetectionTypes } from "../clientConfig/detectionLicense.service.js";
+import { getAllowedDetectionTypes, hasMovementTrackingAllocation } from "../clientConfig/detectionLicense.service.js";
 import { DETECTION_LOG_METADATA } from "../../../constants/detectionTypes.js";
 
 // Map detection field names to log types
@@ -73,11 +71,6 @@ const applyLicenseToLogs = (logs, allowedTypes) => {
   return logs;
 };
 
-async function resolveMovementLogs(adminId, modulePermission, savedPreference) {
-  if (typeof modulePermission === "boolean") return modulePermission;
-  return Boolean(savedPreference || await MovementVisit.exists({ adminId }) || await PersonTrackingVisit.exists({ adminId }));
-}
-
 class LogsConfigurationService {
   // Check if any camera has a specific detection enabled
   async isDetectionEnabled(adminId, detectionField) {
@@ -110,11 +103,6 @@ class LogsConfigurationService {
         logs.attendanceLogs = true;
         logs.accessLogs = true;
       }
-      const admin = await adminModel.findById(adminId).select("moduleConfig.movementTracking").lean();
-      logs.movementLogs = await resolveMovementLogs(
-        adminId, admin?.moduleConfig?.movementTracking?.movementHistory, logs.movementLogs,
-      );
-
       // Auto-enable logs based on enabled detections
       for (const [detectionField, logType] of Object.entries(DETECTION_TO_LOGS_MAP)) {
         const isEnabled = await this.isDetectionEnabled(adminId, detectionField);
@@ -125,6 +113,7 @@ class LogsConfigurationService {
 
       // Licensing wins over both the stored preference and the auto-enable above.
       applyLicenseToLogs(logs, await getAllowedDetectionTypes({ adminId }));
+      logs.movementLogs = await hasMovementTrackingAllocation(adminId);
 
       // Broadcast to frontend via socket
       await sendPayloadToUser(adminIdStr, `logsConfiguration_${adminId}`, {
@@ -172,10 +161,6 @@ class LogsConfigurationService {
       logs.attendanceLogs = true;
       logs.accessLogs = true;
     }
-    logs.movementLogs = await resolveMovementLogs(
-      adminId, admin.moduleConfig?.movementTracking?.movementHistory, logs.movementLogs,
-    );
-
     // Auto-enable logs based on enabled detections for each camera
     const detectionEntries = Object.entries(DETECTION_TO_LOGS_MAP);
     const enabledDetections = await Promise.all(detectionEntries.map(([detectionField]) => this.isDetectionEnabled(adminId, detectionField)));
@@ -188,6 +173,7 @@ class LogsConfigurationService {
 
     // Licensing wins over both the stored preference and the auto-enable above.
     applyLicenseToLogs(logs, await getAllowedDetectionTypes({ adminId, userId }));
+    logs.movementLogs = await hasMovementTrackingAllocation(adminId);
 
     return logs;
   }
@@ -246,11 +232,11 @@ class LogsConfigurationService {
       config.logs = { ...config.logs, ...logs };
       await config.save();
 
-      // Embedded on-prem Super Admin only: preferences cannot restore a revoked
-      // page. Preserve the existing cloud response/event contract unchanged.
+      // Movement History is allocation-backed in every deployment. On-prem
+      // applies the effective licence to the other log preferences as well.
       const effectiveLogs = process.env.NODE_ENV === 'onprem'
         ? await this.resolveLogsForAdmin({ adminId: data.adminId, userId: data.user_id })
-        : config.logs;
+        : { ...config.logs, movementLogs: await hasMovementTrackingAllocation(data.adminId) };
 
       // Emit socket event for real-time update
       await sendPayloadToUser(

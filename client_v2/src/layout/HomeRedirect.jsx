@@ -1,8 +1,9 @@
 import { Navigate } from 'react-router-dom';
 import { NAV_GROUPS } from './nav.config';
+import { useLogsConfig } from '@/context/LogsConfigContext';
 import { usePermissions } from '@/context/PermissionContext';
 import PageLoader from '@/components/PageLoader';
-import { isClientNavGroupVisible, isClientNavItemVisible, isItemVisible, isModuleAllowed } from '@/lib/navVisibility';
+import { isClientNavGroupVisible, isClientNavItemVisible, isItemLogEnabled, isItemVisible, isModuleAllowed } from '@/lib/navVisibility';
 import { useModuleConfig } from '@/context/ModuleConfigContext';
 
 // Replaces the old static `<Navigate to="dashboard" />` on the index route.
@@ -14,9 +15,11 @@ import { useModuleConfig } from '@/context/ModuleConfigContext';
 export default function HomeRedirect() {
   const { permissions, loading } = usePermissions();
   const { modules, loading: modulesLoading } = useModuleConfig();
+  const { logs, loading: logsLoading } = useLogsConfig();
 
   if (loading || modulesLoading) return <PageLoader />;
 
+  const movementLogs = { movementLogs: logs?.movementLogs };
   for (const group of NAV_GROUPS) {
     if (group.hidden || !isClientNavGroupVisible(group)) continue;
     for (const item of group.items) {
@@ -24,9 +27,12 @@ export default function HomeRedirect() {
       if (isItemVisible(item, permissions)) {
         const child = item.children?.find((entry) => (
           isClientNavItemVisible(entry) && isModuleAllowed(entry, modules) && isItemVisible(entry, permissions)
+          && isItemLogEnabled(entry, movementLogs)
         ));
-        const path = item.children?.length ? child?.path : item.path;
-        if (path) return <Navigate to={path} replace />;
+        const target = item.children?.length ? child : item;
+        if (!target?.path) continue;
+        if (target.logsConfigKey === 'movementLogs' && logsLoading) return <PageLoader />;
+        if (isItemLogEnabled(target, movementLogs)) return <Navigate to={target.path} replace />;
       }
     }
   }
