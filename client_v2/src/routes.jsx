@@ -160,7 +160,11 @@ export const v2Routes = (
     {/* Logs & Records (nested under /logs/*) */}
     <Route path="logs/attendance" element={guard('logs', 'attendanceLogs', <AttendanceLogs />)} />
     <Route path="logs/access" element={guard('logs', 'accessLogs', <AccessLogs />)} />
-    <Route path="logs/movement-history" element={guard('logs', 'movementLogs', <MovementHistory />)} />
+    <Route path="logs/movement-history" element={(
+      <RequirePermission permissionKey="logs" permissionSubKey="movementLogs" moduleKey="movementTracking" modulePageKey="movementHistory">
+        <MovementHistory />
+      </RequirePermission>
+    )} />
     <Route path="logs/tagged-users" element={guard('logs', 'taggedUsersLogs', <TaggedUsers />)} />
     <Route path="logs/detected-users" element={guard('logs', 'detectedUsersLogs', <DetectedUsers />)} />
     <Route path="logs/anpr" element={guard('logs', 'ANPRLogs', <ANPRLogs />)} />

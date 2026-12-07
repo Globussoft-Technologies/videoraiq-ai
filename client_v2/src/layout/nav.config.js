@@ -218,7 +218,7 @@ export const NAV_GROUPS = [
       { key: 'attendance', label: 'Attendance Logs', path: 'logs/attendance', icon: CalendarCheck, permissionKey: 'logs', permissionSubKey: 'attendanceLogs', logsConfigKey: 'attendanceLogs' },
       { key: 'access', label: 'Access Logs', path: 'logs/access', icon: DoorOpen, permissionKey: 'logs', permissionSubKey: 'accessLogs', logsConfigKey: 'accessLogs' },
       // Shown once the AI has sent movement data for this admin (see logsConfiguration.service).
-      { key: 'movement-history', label: 'Movement History', path: 'logs/movement-history', icon: Footprints, permissionKey: 'logs', permissionSubKey: 'movementLogs', logsConfigKey: 'movementLogs' },
+      { key: 'movement-history', label: 'Movement History', path: 'logs/movement-history', icon: Footprints, permissionKey: 'logs', permissionSubKey: 'movementLogs', logsConfigKey: 'movementLogs', moduleKey: 'movementTracking', modulePageKey: 'movementHistory' },
       { key: 'door-detection', label: 'Door Logs', path: 'logs/door', icon: DoorOpen, permissionKey: 'logs', permissionSubKey: 'doorDetectionLogs', logsConfigKey: 'doorDetectionLogs' },
       { key: 'tagged-users', label: 'Tagged Users', path: 'logs/tagged-users', icon: Tags, permissionKey: 'logs', permissionSubKey: 'taggedUsersLogs', logsConfigKey: 'taggedUsers' },
       { key: 'detected-users', label: 'Detected Users', path: 'logs/detected-users', icon: ScanFace, permissionKey: 'logs', permissionSubKey: 'detectedUsersLogs', logsConfigKey: 'detectedUsers' },

@@ -15,6 +15,7 @@ export default function ZoneToolbar({
   zones,
   minPointsToSave,
   saving,
+  canSaveChanges = true,
   canUndo,
   canClearAll,
   onMaxArea,
@@ -24,7 +25,8 @@ export default function ZoneToolbar({
   onSave,
 }) {
   const hasVideo = !!videoSize.w;
-  const canSave = !!activeType && !saving && (zones.length > 0 || draftZones.length > 0 || points.length >= minPointsToSave);
+  const canSave = canSaveChanges && !!activeType && !saving &&
+    (zones.length > 0 || draftZones.length > 0 || points.length >= minPointsToSave);
 
   const drawLineButton = (
     <button

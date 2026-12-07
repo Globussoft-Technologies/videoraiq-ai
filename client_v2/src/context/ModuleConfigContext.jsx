@@ -3,7 +3,6 @@ import axios from 'axios';
 import { useAuth } from './AuthContext';
 import { useSocket } from './SocketContext';
 import getAccessToken from '@/utils/getAccessToken';
-import { IS_LICENSING_ENABLED } from '@/helpers/license';
 
 const ModuleConfigContext = createContext({ modules: null, loading: true });
 
@@ -17,6 +16,7 @@ function normalizeModules(modules) {
   const current = modules.boxPackingQc || {};
   return {
     ...modules,
+    movementTracking: { movementHistory: modules.movementTracking?.movementHistory !== false },
     boxPackingQc: {
       boxPacking: current.boxPacking !== false,
       packingAlertLogs: current.packingAlertLogs !== false,
@@ -30,14 +30,9 @@ export function ModuleConfigProvider({ children }) {
   const { socket, connected } = useSocket() || {};
   const adminId = user?.adminId;
   const [modules, setModules] = useState(null);
-  const [loading, setLoading] = useState(IS_LICENSING_ENABLED);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!IS_LICENSING_ENABLED) {
-      setModules(null);
-      setLoading(false);
-      return undefined;
-    }
     let cancelled = false;
     let receivedLiveUpdate = false;
     if (!user) {

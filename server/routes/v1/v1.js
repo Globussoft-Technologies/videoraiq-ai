@@ -4,6 +4,7 @@ import channelRoutes from "../../core/v1/channels/channels.routes.js";
 import authRoutes from "../../core/v1/Auth/auth.routes.js";
 import incidentsRoutes from "../../core/v1/incidents/incidents.routes.js";
 import verifyToken from "../../middlewares/verifyToken.js";
+import { saveTrackedVisit } from "../../core/v2/movement/personTracking.service.js";
 import { rejectAgentGatewayBypass } from "../../core/v2/agentActions/agentGateway.js";
 
 const rejectLegacyAgentMutation = (req, res, next) => {
@@ -56,6 +57,7 @@ router.use("/channel", verifyToken, rejectLegacyAgentMutation, channelRoutes);
 router.use("/auth", authRoutes);
 router.use("/uploads", uploadRoutes);
 router.use("/incidents", verifyToken, incidentsRoutes);
+router.post("/person-tracking/visits", verifyToken, saveTrackedVisit);
 router.use("/alert", verifyToken, alertRoutes);
 router.use("/recipients", recipientsRoutes);
 router.use("/dashboard", verifyToken, dashboardRoutes);

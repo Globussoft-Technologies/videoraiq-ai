@@ -98,19 +98,20 @@ export function zonesFor(setting, cameraId, settingType) {
   return settingType === MACHINE_OPS_SETTING_TYPE ? machineOpsSharedZones(zones) : zones;
 }
 
-export function allTypesFor(camera, typeLabels) {
+export function allTypesFor(camera, typeLabels, fallbackType) {
   const detections = camera?.detections || {};
   const apiTypeKeys = Array.isArray(typeLabels)
     ? typeLabels.map((type, index) => type?.settingType || type?.detectionType || type?.key || type?.id || `type-${index}`)
     : Object.keys(typeLabels || {});
-  const fieldKeys = [...new Set([...DETECTION_FIELD_KEYS, ...apiTypeKeys].filter(Boolean))];
+  const fieldKeys = [...new Set([...DETECTION_FIELD_KEYS, ...apiTypeKeys, fallbackType?.settingType].filter(Boolean))];
   const labelFor = (key) => {
     if (isAttendanceDetectionType(key)) return ATTENDANCE_DETECTION_NAME;
     if (Array.isArray(typeLabels)) {
       const match = typeLabels.find((type) => (type?.settingType || type?.detectionType || type?.key || type?.id) === key);
-      return match?.displayName || match?.label || match?.name || match?.detectionName || key;
+      return match?.displayName || match?.label || match?.name || match?.detectionName ||
+        (fallbackType?.settingType === key ? fallbackType.label : key);
     }
-    return typeLabels?.[key];
+    return typeLabels?.[key] || (fallbackType?.settingType === key ? fallbackType.label : undefined);
   };
 
   return fieldKeys

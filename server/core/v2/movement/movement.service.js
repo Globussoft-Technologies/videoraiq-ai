@@ -4,6 +4,7 @@ import moment from "moment-timezone";
 import MovementVisit from "./movement.model.js";
 import AuthorizedUsers from "../authorizedUsers/authorizedUsers.model.js";
 import Channel from "../channels/channels.model.js";
+import Admin from "../admin/admin.model.js";
 import Response from "../../../utils/response.js";
 import logger from "../../../utils/logger.js";
 
@@ -122,6 +123,35 @@ export function summarizeDay({ visits, names = {}, date, tz, now = new Date() })
   };
 }
 
+export async function getMovementHistoryAccess(req) {
+  const user = req.verified?.userData;
+  if (!mongoose.isValidObjectId(user?.adminId)) return { error: "A user login is required" };
+  const admin = await Admin.findById(user.adminId).select("user_id moduleConfig.movementTracking").lean();
+  if (admin?.moduleConfig?.movementTracking?.movementHistory === false) {
+    return { error: "Movement History is disabled for this account" };
+  }
+  const logs = req.verified.permissionConfig?.[0]?.permissionConfig?.logs;
+  if (user.memberId && !(logs?.movementLogs?.view ?? logs?.global?.view ?? logs?.view ?? false)) {
+    return { error: "You do not have permission to view Movement History" };
+  }
+  return {
+    adminId: user.adminId,
+    userId: admin?.user_id ?? user.user_id,
+    cameraIds: user.memberId
+      ? (req.verified.authorizedChannel?.channels || []).map(String).filter(mongoose.isValidObjectId)
+      : null,
+  };
+}
+
+export async function movementCameraNames(ids, userId) {
+  const cameraIds = [...new Set(ids.map(String).filter(mongoose.isValidObjectId))];
+  const cameras = cameraIds.length
+    ? await Channel.find({ _id: { $in: cameraIds }, ...(userId && { userId: String(userId) }) })
+      .setOptions({ includeInactive: true }).select("name customName").lean()
+    : [];
+  return Object.fromEntries(cameras.map(camera => [String(camera._id), camera.customName || camera.name]));
+}
+
 /** API 2: GET /api/v2/movement?userId=&date=YYYY-MM-DD&tz=Area/City — for the dashboard. */
 export async function getMovement(req, res, next) {
   try {
@@ -131,36 +161,25 @@ export async function getMovement(req, res, next) {
     if (!moment.tz.zone(tz)) return res.status(400).json(Response.userFailResp("tz must be an IANA time zone, e.g. Asia/Kolkata"));
     if (!moment(date, "YYYY-MM-DD", true).isValid()) return res.status(400).json(Response.userFailResp("date must be a valid YYYY-MM-DD day"));
 
-    const user = req.verified?.userData;
-    if (!user?.adminId) return res.status(403).json(Response.accessDeniedResp("A user login is required"));
-    const logs = req.verified.permissionConfig?.[0]?.permissionConfig?.logs;
-    if (user.memberId && !(logs?.movementLogs?.view ?? logs?.global?.view ?? logs?.view ?? false)) {
-      return res.status(403).json(Response.accessDeniedResp("You do not have permission to view Movement History"));
-    }
+    const access = await getMovementHistoryAccess(req);
+    if (access.error) return res.status(403).json(Response.accessDeniedResp(access.error));
 
-    const employee = await AuthorizedUsers.findOne({ _id: userId, adminId: user.adminId }).select("firstName lastName").lean();
+    const employee = await AuthorizedUsers.findOne({ _id: userId, adminId: access.adminId }).select("firstName lastName").lean();
     if (!employee) return res.status(404).json(Response.userFailResp("Employee not found"));
 
     const match = {
-      adminId: user.adminId,
+      adminId: access.adminId,
       userId,
       status: { $ne: "cancelled" },
       start: { $lte: moment.tz(date, "YYYY-MM-DD", tz).endOf("day").toDate() },
       end: { $gt: moment.tz(date, "YYYY-MM-DD", tz).startOf("day").toDate() },
     };
     // Members only see visits on the cameras assigned to them.
-    if (user.memberId) {
-      const allowed = (req.verified.authorizedChannel?.channels || []).map(String).filter(mongoose.isValidObjectId);
-      match.cameraId = { $in: allowed };
-    }
+    if (access.cameraIds) match.cameraId = { $in: access.cameraIds };
     const visits = await MovementVisit.find(match).sort({ start: 1 }).lean();
 
     // Show the camera's current name, falling back to the name the AI sent.
-    const cameraIds = [...new Set(visits.map((v) => String(v.cameraId)))];
-    const cameras = cameraIds.length
-      ? await Channel.find({ _id: { $in: cameraIds } }).setOptions({ includeInactive: true }).select("name customName").lean()
-      : [];
-    const names = Object.fromEntries(cameras.map((c) => [String(c._id), c.customName || c.name]));
+    const names = await movementCameraNames(visits.map(visit => visit.cameraId), access.userId);
 
     const personName = [employee.firstName, employee.lastName].filter(Boolean).join(" ") || visits.at(-1)?.personName || "";
     return res.status(200).json(Response.userSuccessResp("Movement history fetched", {

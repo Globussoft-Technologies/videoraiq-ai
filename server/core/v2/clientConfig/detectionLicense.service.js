@@ -2,7 +2,7 @@ import adminModel from "../admin/admin.model.js";
 import Channel from "../channels/channels.model.js";
 import allocationModel from "./clientDetectionAllocation.model.js";
 import cameraDetectionModel from "./clientCameraDetection.model.js";
-import { DETECTION_TYPES, TYPE_MAP } from "../../../constants/detectionTypes.js";
+import { DETECTION_TYPES, TYPE_MAP, isMovementTrackingSetting } from "../../../constants/detectionTypes.js";
 import logger from "../../../utils/logger.js";
 import pythonService from "../../../services/python.service.js";
 import { redis } from "../../../utils/database.js";
@@ -89,6 +89,8 @@ const detectionName = (settingType) => DETECTION_TYPES[settingType] || settingTy
 // explicit Super Admin action; plan/camera reconciliation must never make them
 // visible merely because the client received a general camera licence.
 const SUPERADMIN_ONLY_DETECTION_TYPES = new Set([
+  "personMovementSettings",
+  "personTrackingNoFaceAuthSettings",
   "personPostureDetectionSettings",
   "cansStackDetectionSettings",
   "personSittingOnCanDetectionSettings",
@@ -457,18 +459,28 @@ export const resolveTenant = async ({ adminId, userId, channelUserId } = {}) => 
  * settingType -> cameraAllocation for every detection this client may use.
  * A detection absent from this map is invisible to the client.
  */
-export const getAllowedAllocations = async (adminId) => {
-  if (!adminId) return new Map();
-  const rows = await allocationModel
-    .find({ adminId, enabled: true })
-    .select("settingType cameraAllocation")
-    .lean();
-  return new Map(
+const FACE_MOVEMENT = "personMovementSettings";
+const ANONYMOUS_MOVEMENT = "personTrackingNoFaceAuthSettings";
+const MOVEMENT_SETTINGS = [FACE_MOVEMENT, ANONYMOUS_MOVEMENT];
+
+const getAllocationGrants = async adminId => {
+  const rows = adminId
+    ? await allocationModel.find({ adminId }).select("settingType cameraAllocation enabled").lean()
+    : [];
+  // A saved anonymous grant, including an explicit denial, takes precedence.
+  const sharedMovementAllocation = !rows.some(row => row.settingType === ANONYMOUS_MOVEMENT);
+  const allocations = new Map(
     rows
-      .filter((row) => DETECTION_TYPES[row.settingType])
+      .filter((row) => row.enabled && DETECTION_TYPES[row.settingType])
       .map((row) => [row.settingType, Number(row.cameraAllocation) || 0]),
   );
+  if (sharedMovementAllocation && allocations.has(FACE_MOVEMENT)) {
+    allocations.set(ANONYMOUS_MOVEMENT, allocations.get(FACE_MOVEMENT));
+  }
+  return { allocations, sharedMovementAllocation };
 };
+
+export const getAllowedAllocations = async adminId => (await getAllocationGrants(adminId)).allocations;
 
 /**
  * Exact camera assignments for detections configured from the Super Admin
@@ -577,11 +589,14 @@ export const getLicenseState = async ({ adminId, userId, channelUserId } = {}) =
     };
   }
 
-  const [allocations, cameraAssignments, usage] = await Promise.all([
-    getAllowedAllocations(admin._id),
+  const [{ allocations, sharedMovementAllocation }, cameraAssignments, usage] = await Promise.all([
+    getAllocationGrants(admin._id),
     getCameraAssignments(admin._id),
     getUsage(admin.user_id),
   ]);
+  if (sharedMovementAllocation && cameraAssignments.has(FACE_MOVEMENT)) {
+    cameraAssignments.set(ANONYMOUS_MOVEMENT, cameraAssignments.get(FACE_MOVEMENT));
+  }
 
   return {
     resolved: true,
@@ -589,11 +604,29 @@ export const getLicenseState = async ({ adminId, userId, channelUserId } = {}) =
     userId: admin.user_id,
     purchasedCameras: Number(admin.purchasedCameras) || 0,
     allocations,
+    sharedMovementAllocation,
     cameraAssignments,
     licenseCameras: usage.licenseCameras,
     byType: usage.byType,
   };
 };
+
+const getPoolTypes = (state, settingType) =>
+  state.sharedMovementAllocation && isMovementTrackingSetting(settingType) ? MOVEMENT_SETTINGS : [settingType];
+
+export function getDetectionAllocationCameras(state, settingType) {
+  const poolTypes = getPoolTypes(state, settingType);
+  if (poolTypes.length === 1) return state.byType.get(settingType) || [];
+  const cameras = new Map();
+  for (const type of poolTypes) {
+    for (const camera of state.byType.get(type) || []) {
+      const usage = cameras.get(camera.cameraId) || { ...camera, detections: [] };
+      usage.detections.push(type);
+      cameras.set(camera.cameraId, usage);
+    }
+  }
+  return [...cameras.values()];
+}
 
 /**
  * The gate every "turn this detection on for this camera" path calls.
@@ -668,7 +701,7 @@ export const assertCanEnableDetection = async ({
   // allocation is flexible. Each selected camera reserves one slot, while the
   // remaining slots stay available for any other cameras.
   const allocation = license.allocations.get(settingType) || 0;
-  const camerasForType = license.byType.get(settingType) || [];
+  const camerasForType = getDetectionAllocationCameras(license, settingType);
   const alreadyRunning = camerasForType.some((camera) => camera.cameraId === targetId);
   const assignedCameras = license.cameraAssignments?.get(settingType);
 
@@ -863,7 +896,7 @@ export const reconcileDetectionCameraAllocation = async ({
   const allocation = state.allocations.get(settingType) || 0;
   const assignedCameras = state.cameraAssignments.get(settingType) || new Set();
   const flexibleSlots = Math.max(allocation - assignedCameras.size, 0);
-  const flexibleRunning = (state.byType.get(settingType) || []).filter(
+  const flexibleRunning = getDetectionAllocationCameras(state, settingType).filter(
     (camera) => !assignedCameras.has(String(camera.cameraId)),
   );
   const excess = Math.max(flexibleRunning.length - flexibleSlots, 0);
@@ -873,7 +906,7 @@ export const reconcileDetectionCameraAllocation = async ({
   const newestFirst = await Channel.find({
     _id: { $in: flexibleIds },
     userId: state.userId,
-    [`detections.${settingType}.enabled`]: true,
+    $or: getPoolTypes(state, settingType).map(type => ({ [`detections.${type}.enabled`]: true })),
   })
     .sort({ updatedAt: -1, _id: -1 })
     .select("_id")
@@ -883,15 +916,17 @@ export const reconcileDetectionCameraAllocation = async ({
   let failed = 0;
   const closedCameras = [];
   for (const camera of newestFirst.slice(0, excess)) {
-    const result = await revokeDetectionOnCamera({
-      adminId: state.adminId,
-      userId: state.userId,
-      cameraId: camera._id,
-      settingType,
-    });
-    stopped += result.stopped;
-    failed += result.failed;
-    closedCameras.push(...result.closedCameras);
+    for (const type of getPoolTypes(state, settingType)) {
+      const result = await revokeDetectionOnCamera({
+        adminId: state.adminId,
+        userId: state.userId,
+        cameraId: camera._id,
+        settingType: type,
+      });
+      stopped += result.stopped;
+      failed += result.failed;
+      closedCameras.push(...result.closedCameras);
+    }
   }
 
   return { stopped, failed, closedCameras };
@@ -923,6 +958,7 @@ export const revokeDetectionEverywhere = async ({ adminId, userId, settingType }
     return { stopped: 0, failed: 0, cameras: 0, closedCameras: [] };
   }
 
+  const inherited = await inheritedMovementRevoke(adminId, settingType);
   const channels = await Channel.find({
     userId,
     [`detections.${settingType}.enabled`]: true,
@@ -984,8 +1020,30 @@ export const revokeDetectionEverywhere = async ({ adminId, userId, settingType }
     );
   }
 
-  return { stopped, failed, cameras: channels.length, closedCameras };
+  if (!inherited) return { stopped, failed, cameras: channels.length, closedCameras };
+  const anonymous = await revokeDetectionEverywhere({ adminId, userId, settingType: ANONYMOUS_MOVEMENT });
+  return {
+    stopped: stopped + anonymous.stopped,
+    failed: failed + anonymous.failed,
+    cameras: new Set([...channels.map(camera => String(camera._id)), ...anonymous.closedCameras.map(camera => camera.cameraId)]).size,
+    closedCameras: [...closedCameras, ...anonymous.closedCameras],
+  };
 };
+
+const inheritedMovementRevoke = async (adminId, settingType) => Boolean(
+  adminId && settingType === FACE_MOVEMENT && !await allocationModel.exists({ adminId, settingType: ANONYMOUS_MOVEMENT }),
+);
+
+export async function revokeAllocatedDetectionOnCamera(args) {
+  const result = await revokeDetectionOnCamera(args);
+  if (!await inheritedMovementRevoke(args.adminId, args.settingType)) return result;
+  const anonymous = await revokeDetectionOnCamera({ ...args, settingType: ANONYMOUS_MOVEMENT });
+  return {
+    stopped: result.stopped + anonymous.stopped,
+    failed: result.failed + anonymous.failed,
+    closedCameras: [...result.closedCameras, ...anonymous.closedCameras],
+  };
+}
 
 /** DETECTION_TYPES narrowed to what this client may see. */
 export const filterDetectionTypes = (allowedTypes) =>

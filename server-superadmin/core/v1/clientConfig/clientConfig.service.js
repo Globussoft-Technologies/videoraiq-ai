@@ -10,6 +10,10 @@ import { DETECTION_TYPES } from "../../../constants/detectionTypes.js";
 import { resolveDetectionTypes } from "../detectionCatalog/detectionTypes.resolver.js";
 import { redis } from "../../../utils/database.js";
 
+const PERSON_MOVEMENT = "personMovementSettings";
+const ANONYMOUS_MOVEMENT = "personTrackingNoFaceAuthSettings";
+const MOVEMENT_MODES = [PERSON_MOVEMENT, ANONYMOUS_MOVEMENT];
+
 const MODULE_KEYS = {
   mattressMeasurement: [
     "measurementLogs",
@@ -17,6 +21,7 @@ const MODULE_KEYS = {
     "measurementCalibration",
   ],
   solarLineQc: ["solderLine", "solderAlertLogs", "operatorReports"],
+  movementTracking: ["movementHistory"],
   boxPackingQc: ["boxPacking", "packingAlertLogs", "boxPackingReports"],
 };
 
@@ -25,7 +30,7 @@ const normalizeModuleConfig = (moduleConfig = {}) => Object.fromEntries(
     moduleKey,
     Object.fromEntries(pageKeys.map((pageKey) => [
       pageKey,
-      moduleKey === "boxPackingQc"
+      ["boxPackingQc", "movementTracking"].includes(moduleKey)
         ? moduleConfig?.[moduleKey]?.[pageKey] !== false
         : moduleConfig?.[moduleKey]?.[pageKey] === true,
     ])),
@@ -61,6 +66,10 @@ class ClientConfigService {
       ]);
 
       const byType = Object.fromEntries(existing.map((a) => [a.settingType, a]));
+      const sharesMovementAllocation = !byType[ANONYMOUS_MOVEMENT] && byType[PERSON_MOVEMENT]?.enabled === true;
+      const enabledMovement = MOVEMENT_MODES.map(type => byType[type]).filter(row => row?.enabled);
+      const movementUsage = liveChannels.filter(channel =>
+        MOVEMENT_MODES.some(type => channel.detections?.[type]?.enabled === true)).length;
 
       // settingType -> number of cameras currently running it.
       const usageByType = {};
@@ -83,14 +92,21 @@ class ClientConfigService {
 
       // One row per known detection type; default 0 / disabled if never saved.
       const detections = catalog.detections.map(({ settingType, name, dsSupported }) => {
-        const a = byType[settingType];
+        const isMovement = settingType === PERSON_MOVEMENT;
+        const isAnonymousMovement = settingType === ANONYMOUS_MOVEMENT;
+        const inheritsAllocation = sharesMovementAllocation && isAnonymousMovement;
+        const a = inheritsAllocation ? byType[PERSON_MOVEMENT] : byType[settingType];
         return {
           settingType,
           name: admin.detectionDisplayNames?.[settingType] || name,
           displayName: admin.detectionDisplayNames?.[settingType] || null,
-          cameraAllocation: a?.cameraAllocation || 0,
-          enabled: a?.enabled || false,
-          camerasInUse: usageByType[settingType] || 0,
+          cameraAllocation: isMovement
+            ? Math.max(0, ...enabledMovement.map(row => row.cameraAllocation || 0))
+            : a?.cameraAllocation || 0,
+          enabled: isMovement ? enabledMovement.length > 0 : a?.enabled || false,
+          camerasInUse: isMovement ? movementUsage : usageByType[settingType] || 0,
+          ...(isMovement && byType[ANONYMOUS_MOVEMENT] ? { cameraModeAllocation: a?.cameraAllocation || 0 } : {}),
+          ...(isAnonymousMovement ? { allocationManagedBy: PERSON_MOVEMENT } : {}),
           // false = the detection engine does not exist in DS, so licensing it
           // here would never result in anything running.
           dsSupported: dsSupported ?? null,
@@ -101,7 +117,7 @@ class ClientConfigService {
         totalCameras: admin.purchasedCameras || 0,
         configured: configuredCount,
         nonConfigured: Math.max(totalChannels - configuredCount, 0),
-        detectionsEnabled: detections.filter((d) => d.enabled).length,
+        detectionsEnabled: detections.filter((d) => d.enabled && !d.allocationManagedBy).length,
         // Cameras holding a camera-license slot right now (any detection on).
         licenseInUse,
         // True when some or all entries came from local defaults because the
@@ -247,82 +263,24 @@ class ClientConfigService {
         { new: true, upsert: true, setDefaultsOnInsert: true }
       ).lean();
 
-      // If an exact camera selection already exists and its allowance is
-      // reduced, remove the most recently assigned camera(s) first. updatedAt
-      // represents assignment order because enabling a row updates it. Each
-      // removal is published as a camera-scoped revoke below so DS stops only
-      // that detector on that camera.
-      let removedCameraIds = [];
-      if (
-        update.cameraAllocation !== undefined &&
-        doc.enabled &&
-        doc.cameraSelectionConfigured
-      ) {
-        const activeCameraIds = await channelModel.distinct("_id", {
-          userId: admin.user_id,
-          isAdded: true,
-        });
-        const selected = await cameraDetectionModel
-          .find({
-            adminId,
-            settingType,
-            enabled: true,
-            cameraId: { $in: activeCameraIds },
-          })
-          .sort({ updatedAt: -1, _id: -1 })
-          .select("_id cameraId")
-          .lean();
-        const excess = Math.max(selected.length - doc.cameraAllocation, 0);
-        const removed = selected.slice(0, excess);
-
-        if (removed.length) {
-          await cameraDetectionModel.updateMany(
-            { _id: { $in: removed.map((row) => row._id) } },
-            { $set: { enabled: false } },
-          );
-          removedCameraIds = removed.map((row) => String(row.cameraId));
-
-          for (const cameraId of removedCameraIds) {
-            redis
-              .publish(
-                "detectionAllocation:update",
-                JSON.stringify({
-                  scope: "camera",
-                  adminId,
-                  userId: admin.user_id,
-                  cameraId,
-                  settingType,
-                  enabled: false,
-                  // Unlike manually removing a camera reservation, reducing
-                  // the allocation removes an actual usable slot. The newest
-                  // assignment therefore has to stop if it is running.
-                  revokeRunningDetection: true,
-                }),
-              )
-              .catch((error) =>
-                logger.error(`automatic camera detection revoke publish failed: ${error.message}`),
-              );
-          }
-        }
+      const allocations = [doc];
+      // New clients inherit the primary grant. Sync an existing separate grant
+      // so upgrades continue to honour each mode's saved camera selections.
+      if (settingType === PERSON_MOVEMENT) {
+        const legacy = await allocationModel.findOneAndUpdate(
+          { adminId, settingType: ANONYMOUS_MOVEMENT },
+          { $set: { cameraAllocation: doc.cameraAllocation, enabled: doc.enabled } },
+          { new: true },
+        ).lean();
+        if (legacy) allocations.push(legacy);
       }
 
-      // Notify the client app (separate process) so connected users see the new
-      // allocation live, exactly as purchased-cameras changes already do.
-      // Without this a detection granted or revoked here stays invisible until
-      // the user reloads. Fire-and-forget over Redis pub/sub — never blocks or
-      // fails the response if Redis is unavailable.
-      redis
-        .publish(
-          "detectionAllocation:update",
-          JSON.stringify({
-            adminId,
-            userId: admin.user_id,
-            settingType,
-            cameraAllocation: doc.cameraAllocation,
-            enabled: doc.enabled,
-          }),
-        )
-        .catch((e) => logger.error(`detectionAllocation publish failed: ${e.message}`));
+      const removedCameraIds = [];
+      for (const allocation of allocations) {
+        removedCameraIds.push(...await this.applyAllocationToCameras({
+          admin, allocation, allocationChanged: update.cameraAllocation !== undefined,
+        }));
+      }
 
       return res.send(
         Response.SuccessResp("Detection allocation updated", {
@@ -330,13 +288,96 @@ class ClientConfigService {
           name: admin.detectionDisplayNames?.[settingType] || catalogEntry?.name || DETECTION_TYPES[settingType],
           cameraAllocation: doc.cameraAllocation,
           enabled: doc.enabled,
-          removedCameraIds,
+          removedCameraIds: [...new Set(removedCameraIds)],
         })
       );
     } catch (err) {
       logger.error(`clientConfig updateDetectionAllocation: ${err.message}`);
       return res.send(Response.userFailResp("Failed to update detection allocation", err.message));
     }
+  }
+
+  async applyAllocationToCameras({ admin, allocation, allocationChanged }) {
+    const { adminId, settingType, enabled, cameraAllocation, cameraSelectionConfigured } = allocation;
+
+    // If an exact camera selection already exists and its allowance is
+    // reduced, remove the most recently assigned camera(s) first. updatedAt
+    // represents assignment order because enabling a row updates it. Each
+    // removal is published as a camera-scoped revoke below so DS stops only
+    // that detector on that camera.
+    let removedCameraIds = [];
+    if (
+      allocationChanged &&
+      enabled &&
+      cameraSelectionConfigured
+    ) {
+      const activeCameraIds = await channelModel.distinct("_id", {
+        userId: admin.user_id,
+        isAdded: true,
+      });
+      const selected = await cameraDetectionModel
+        .find({
+          adminId,
+          settingType,
+          enabled: true,
+          cameraId: { $in: activeCameraIds },
+        })
+        .sort({ updatedAt: -1, _id: -1 })
+        .select("_id cameraId")
+        .lean();
+      const excess = Math.max(selected.length - cameraAllocation, 0);
+      const removed = selected.slice(0, excess);
+
+      if (removed.length) {
+        await cameraDetectionModel.updateMany(
+          { _id: { $in: removed.map((row) => row._id) } },
+          { $set: { enabled: false } },
+        );
+        removedCameraIds = removed.map((row) => String(row.cameraId));
+
+        for (const cameraId of removedCameraIds) {
+          redis
+            .publish(
+              "detectionAllocation:update",
+              JSON.stringify({
+                scope: "camera",
+                adminId,
+                userId: admin.user_id,
+                cameraId,
+                settingType,
+                enabled: false,
+                // Unlike manually removing a camera reservation, reducing
+                // the allocation removes an actual usable slot. The newest
+                // assignment therefore has to stop if it is running.
+                revokeRunningDetection: true,
+              }),
+            )
+            .catch((error) =>
+              logger.error(`automatic camera detection revoke publish failed: ${error.message}`),
+            );
+        }
+      }
+    }
+
+    // Notify the client app (separate process) so connected users see the new
+    // allocation live, exactly as purchased-cameras changes already do.
+    // Without this a detection granted or revoked here stays invisible until
+    // the user reloads. Fire-and-forget over Redis pub/sub — never blocks or
+    // fails the response if Redis is unavailable.
+    redis
+      .publish(
+        "detectionAllocation:update",
+        JSON.stringify({
+          adminId,
+          userId: admin.user_id,
+          settingType,
+          cameraAllocation,
+          enabled,
+        }),
+      )
+      .catch((e) => logger.error(`detectionAllocation publish failed: ${e.message}`));
+
+    return removedCameraIds;
   }
 
   // PUT /client/config/:adminId/modules/:moduleKey

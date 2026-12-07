@@ -396,14 +396,15 @@ export const resolveDesiredDetectionState = async (
   settingType,
   { index, scheduleTime, strict = false } = {},
 ) => {
+  const savedSchedule = channel?.detections?.[settingType]?.schedule;
   if (channel?.subscriptionPaused && channel?.detections?.[settingType]?.subscriptionPaused !== false) {
-    return { active: false, source: 'subscription-expired', schedule: channel?.detections?.[settingType]?.schedule };
+    return { active: false, source: 'subscription-expired', schedule: savedSchedule };
   }
   if (channel?.detectionBulkPaused && settingType !== 'faceAuthenticationSettings' &&
       !channel.detectionBulkPauseExceptions?.includes(settingType)) {
-    return { active: false, source: 'bulk-pause', schedule: channel?.detections?.[settingType]?.schedule };
+    return { active: false, source: 'bulk-pause', schedule: savedSchedule };
   }
-  const cameraSchedule = channel?.detections?.[settingType]?.schedule;
+  const cameraSchedule = savedSchedule;
 
   const globalIndex =
     index ||

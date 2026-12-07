@@ -4,6 +4,8 @@ export const STEEL_STACK_STOCK_SETTING_MODE = "steelStackOverloadSettings";
 export const STOCK_SETTING_MODES = [ROLLER_STOCK_SETTING_MODE, STEEL_STACK_STOCK_SETTING_MODE];
 export const normalizeStockSettingMode = (mode) => mode === "steelStackSettings" ? STEEL_STACK_STOCK_SETTING_MODE : mode;
 export const PPE_REQUIRED_ITEMS = ["head_cap", "mask", "dangri", "helmet", "vest"];
+export const isMovementTrackingSetting = type =>
+  type === "personMovementSettings" || type === "personTrackingNoFaceAuthSettings";
 /* Update constants when new settings is added - DETECTION_TYPES, TYPE_MAP, Example payloads
  detection settings model
  detection settings service - createDetectionSettings, getDetectionExamples
@@ -13,6 +15,8 @@ export const PPE_REQUIRED_ITEMS = ["head_cap", "mask", "dangri", "helmet", "vest
 */
 
 export const DETECTION_TYPES = {
+  personMovementSettings: "Person Movement Detection",
+  personTrackingNoFaceAuthSettings: "Person Movement Without Face Auth",
   cashMovementSettings: "Cash Movement Detection",
   personSittingOnCanDetectionSettings: "Person Sitting On Can",
   personPostureDetectionSettings: "Person Posture Detection",
@@ -261,6 +265,8 @@ export const INCIDENT_TYPE_ALIASES = Object.freeze({
 });
 
 export const DETECTION_MODES_MAP = {
+  personMovementSettings: ["personMovementSettings"],
+  personTrackingNoFaceAuthSettings: ["personTrackingNoFaceAuthSettings"],
   cashMovementSettings: ["cashMovementSettings"],
   personSittingOnCanDetectionSettings: ["personSittingOnCanDetectionSettings"],
   personPostureDetectionSettings: ["personPostureDetectionSettings"],
@@ -335,6 +341,8 @@ export const DETECTION_MODES_MAP = {
  * syncDsDetectorNames() will stop reporting it as unmapped.
  */
 export const DS_DETECTOR_BY_MODE = {
+  personMovementSettings: "personMovementSettings",
+  personTrackingNoFaceAuthSettings: "personTrackingNoFaceAuthSettings",
   cashMovementSettings: "cashMovementSettings",
   personSittingOnCanDetectionSettings: "personSittingOnCanDetectionSettings",
   personPostureDetectionSettings: "personPostureDetectionSettings",
@@ -433,6 +441,8 @@ export const DETECTION_OBJECTS_TYPES_MAP = {
  * lives.
  */
 export const DS_LOGIC_BY_MODE = {
+  personMovementSettings: "person_movement",
+  personTrackingNoFaceAuthSettings: "personTrackingNoFaceAuthSettings",
   cashMovementSettings: "cashMovementSettings",
   personSittingOnCanDetectionSettings: "personSittingOnCanDetectionSettings",
   personPostureDetectionSettings: "personPostureDetectionSettings",
@@ -492,6 +502,8 @@ export const dsLogicNamesFor = (settingType) => {
 };
 
 export const toPopulateDetections = [
+  { path: "detections.personMovementSettings.id" },
+  { path: "detections.personTrackingNoFaceAuthSettings.id" },
   { path: "detections.cashMovementSettings.id" },
   { path: "detections.personSittingOnCanDetectionSettings.id" },
   { path: "detections.personPostureDetectionSettings.id" },

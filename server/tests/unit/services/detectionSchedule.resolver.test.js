@@ -49,6 +49,22 @@ const OTHER_CAMERA_ID = "6500000000000000000000c2";
 const ADMIN_ID = "admin-1";
 const DETECTOR = "personalProtectiveEquipmentSettings";
 
+it.each(["personMovementSettings", "personTrackingNoFaceAuthSettings"])(
+  "applies custom schedules to full-frame %s",
+  async settingType => {
+    const schedule = officeHours();
+    const camera = {
+      _id: CAMERA_ID, nvrId: NVR_ID,
+      detections: { [settingType]: { id: "movement-setting", enabled: false, schedule } },
+    };
+    const index = createGlobalScheduleIndex([]);
+    const inside = await resolveDesiredDetectionState(camera, settingType, { index, scheduleTime: new Date("2026-12-07T05:00:00Z") });
+    const outside = await resolveDesiredDetectionState(camera, settingType, { index, scheduleTime: new Date("2026-12-07T15:00:00Z") });
+    expect(inside).toMatchObject({ active: true, source: SCHEDULE_SOURCE.CAMERA });
+    expect(outside).toMatchObject({ active: false, source: SCHEDULE_SOURCE.CAMERA });
+  },
+);
+
 /** 09:00–18:00 Mon–Fri, matching the spec's worked example. */
 const officeHours = (timezone = "Asia/Kolkata") => ({
   mode: "custom",

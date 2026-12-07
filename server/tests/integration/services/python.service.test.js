@@ -8,7 +8,7 @@
  * asserts the request shape, the response shape, and (where applicable) the
  * detection_modes -> detectors translation.
  *
- * Mocks: 3 (axios, NVR model, rtspStream).
+ * Database and stream calls are mocked so the test only checks the DS payload.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -39,6 +39,7 @@ vi.mock("../../../utils/adminEndpoints.js", () => ({
 }));
 
 const axios = (await import("axios")).default;
+const { default: Admin } = await import("../../../core/v1/admin/admin.model.js");
 const { default: NVR } = await import("../../../core/v1/NVR/nvr.model.js");
 const { buildStreamingUrl } = await import("../../../utils/rtspStream.js");
 const { default: PythonService } = await import(
@@ -47,6 +48,7 @@ const { default: PythonService } = await import(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(Admin, "exists").mockResolvedValue(null);
 });
 
 describe("PythonService.startDetection", () => {
@@ -69,6 +71,65 @@ describe("PythonService.startDetection", () => {
       PythonService.startDetection({ camera_id: "cam-x" }),
     ).rejects.toThrow("attendance down");
   });
+});
+
+it("starts whole-frame Person Movement and stops only that detector", async () => {
+  axios.post
+    .mockResolvedValueOnce({ data: { status: "ok" } })
+    .mockResolvedValueOnce({ data: { status: "ok" } });
+  const type = "personMovementSettings";
+  await PythonService.startNewDetection({
+    camera_id: "camera-1",
+    nvr_id: "nvr-1",
+    admin_id: "admin-1",
+    stream_url: "https://stream.test/playlist.m3u8",
+    detection_modes: [type],
+    zones: [[1, 2]],
+    zone_configs: [{ name: "Ignore this zone" }],
+  });
+  expect(axios.post.mock.calls[0][0]).toBe("http://detection.test/stream");
+  expect(axios.post.mock.calls[0][1]).toEqual({
+    camera_id: "camera-1",
+    nvr_id: "nvr-1",
+    admin_id: "admin-1",
+    stream_url: "https://stream.test/playlist.m3u8",
+    detectors: [{ name: type }],
+  });
+  await PythonService.stopNewDetection("camera-1", "nvr-1", [type], "admin-1");
+  expect(axios.post.mock.calls[1].slice(0, 2)).toEqual([
+    "http://detection.test/stream/stop",
+    { camera_id: "camera-1", nvr_id: "nvr-1", detectors: [type] },
+  ]);
+});
+
+it("sends the anonymous tracking detector's full-frame, zone update, and partial stop payloads", async () => {
+  const type = "personTrackingNoFaceAuthSettings";
+  const base = { camera_id: "camera-1", nvr_id: "nvr-1", admin_id: "admin-1" };
+  const stream_url = "https://stream.test/playlist.m3u8";
+  const zones = [[[100, 50], [1800, 50], [1800, 1050]], [[4, 4], [7, 4], [7, 7]]];
+  axios.post
+    .mockResolvedValueOnce({ data: { status: "success" } })
+    .mockResolvedValueOnce({ data: { status: "success" } })
+    .mockResolvedValueOnce({ data: { status: "success" } })
+    .mockResolvedValueOnce({ data: { status: "success" } });
+
+  await PythonService.startNewDetection({ ...base, stream_url, detection_modes: [type], zones: [] });
+  await PythonService.startNewDetection({
+    ...base, stream_url, detection_modes: [type], zones, confidence_thresholds: { person_threshold: 0.6 },
+  });
+  await PythonService.updateNewDetection({
+    ...base, stream_url, detection_modes: [type], zones: [], confidence_thresholds: { person_threshold: 0.7 },
+  });
+  await PythonService.stopNewDetection(base.camera_id, base.nvr_id, [type], base.admin_id);
+
+  expect(axios.post.mock.calls.map(call => call.slice(0, 2))).toEqual([
+    ["http://detection.test/stream", { ...base, stream_url, detectors: [{ name: type }] }],
+    ["http://detection.test/stream", { ...base, stream_url, detectors: [{ name: type, zones, person_threshold: 0.6 }] }],
+    ["http://detection.test/detectors/update", {
+      camera_id: base.camera_id, nvr_id: base.nvr_id, detectors: [{ name: type, zones: [], person_threshold: 0.7 }],
+    }],
+    ["http://detection.test/stream/stop", { camera_id: base.camera_id, nvr_id: base.nvr_id, detectors: [type] }],
+  ]);
 });
 
 describe("PythonService.stopDetection", () => {

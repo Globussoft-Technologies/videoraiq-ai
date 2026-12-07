@@ -44,7 +44,8 @@ export default function RequirePermission({ permissionKey, permissionSubKey, mod
   const onpremAccess = IS_LICENSING_ENABLED && license?.onpremSuperadminEnabled === true;
   const gatesLogs = onpremAccess && Boolean(routeItem?.logsConfigKey);
 
-  if (loading || modulesLoading || (gatesLogs && logsLoading)) return <PageLoader />;
+  const gatesModules = IS_LICENSING_ENABLED || moduleKey === 'movementTracking';
+  if (loading || (gatesModules && modulesLoading) || (gatesLogs && logsLoading)) return <PageLoader />;
   if (error) return <ErrorState error={error} onRetry={refresh} minH={360} />;
   if (!permissions || Object.keys(permissions).length === 0) {
     return <ErrorState error={new Error('No page permissions are available for your account.')} onRetry={refresh} minH={360} />;

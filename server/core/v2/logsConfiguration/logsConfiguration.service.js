@@ -2,6 +2,7 @@ import logsConfigModel from "./logsConfiguration.model.js";
 import adminModel from "../admin/admin.model.js";
 import channelsModel from "../channels/channels.model.js";
 import MovementVisit from "../movement/movement.model.js";
+import PersonTrackingVisit from "../movement/personTracking.model.js";
 import Response from "../../../utils/response.js";
 import logger from "../../../utils/logger.js";
 import { sendPayloadToUser } from "../../../socket.js";
@@ -72,6 +73,11 @@ const applyLicenseToLogs = (logs, allowedTypes) => {
   return logs;
 };
 
+async function resolveMovementLogs(adminId, modulePermission, savedPreference) {
+  if (typeof modulePermission === "boolean") return modulePermission;
+  return Boolean(savedPreference || await MovementVisit.exists({ adminId }) || await PersonTrackingVisit.exists({ adminId }));
+}
+
 class LogsConfigurationService {
   // Check if any camera has a specific detection enabled
   async isDetectionEnabled(adminId, detectionField) {
@@ -104,7 +110,10 @@ class LogsConfigurationService {
         logs.attendanceLogs = true;
         logs.accessLogs = true;
       }
-      if (await MovementVisit.exists({ adminId })) logs.movementLogs = true;
+      const admin = await adminModel.findById(adminId).select("moduleConfig.movementTracking").lean();
+      logs.movementLogs = await resolveMovementLogs(
+        adminId, admin?.moduleConfig?.movementTracking?.movementHistory, logs.movementLogs,
+      );
 
       // Auto-enable logs based on enabled detections
       for (const [detectionField, logType] of Object.entries(DETECTION_TO_LOGS_MAP)) {
@@ -163,8 +172,9 @@ class LogsConfigurationService {
       logs.attendanceLogs = true;
       logs.accessLogs = true;
     }
-    // Movement History appears once the AI has sent a visit for this admin.
-    if (await MovementVisit.exists({ adminId })) logs.movementLogs = true;
+    logs.movementLogs = await resolveMovementLogs(
+      adminId, admin.moduleConfig?.movementTracking?.movementHistory, logs.movementLogs,
+    );
 
     // Auto-enable logs based on enabled detections for each camera
     const detectionEntries = Object.entries(DETECTION_TO_LOGS_MAP);

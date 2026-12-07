@@ -1,5 +1,7 @@
 // Presentation metadata ported from the standalone console.
 export const DETECTION_DESCRIPTIONS = {
+  personMovementSettings: "Track enrolled employees on interior cameras and show visits in Movement History",
+  personTrackingNoFaceAuthSettings: "Track anonymous daily person IDs across cameras and show visits in Movement History",
   personSittingOnCanDetectionSettings: "Detect people sitting on cans inside configured zones",
   personPostureDetectionSettings: "Detect sitting or standing in configured areas",
   cansStackDetectionSettings: "Alert when stacked cans exceed the configured layers",

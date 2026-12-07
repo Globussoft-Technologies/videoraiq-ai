@@ -35,6 +35,32 @@ beforeEach(async () => {
 });
 
 describe("detection allocation revocation", () => {
+  it("manages both movement modes through the primary client allocation", async () => {
+    const face = "personMovementSettings";
+    const anonymous = "personTrackingNoFaceAuthSettings";
+    const admin = await Admin.create({
+      user_id: "movement-client", login: "movement-client", email: "movement@test.com", purchasedCameras: 10,
+    });
+    const adminId = String(admin._id);
+    await Allocation.create([
+      { adminId, settingType: face, enabled: true, cameraAllocation: 6 },
+      { adminId, settingType: anonymous, enabled: true, cameraAllocation: 8 },
+    ]);
+    const config = serviceCtx({ params: { adminId } });
+    await ClientConfigService.getConfig(config.req, config.res);
+    const rows = payload(config.res).data.detections;
+    expect(rows.find(row => row.settingType === anonymous)).toMatchObject({ allocationManagedBy: face });
+    expect(rows.find(row => row.settingType === face)).toMatchObject({ enabled: true, cameraAllocation: 8 });
+
+    for (const [enabled, cameraAllocation] of [[false, 0], [true, 4]]) {
+      const change = serviceCtx({ params: { adminId, settingType: face }, body: { enabled, cameraAllocation } });
+      await ClientConfigService.updateDetectionAllocation(change.req, change.res);
+      expect(payload(change.res).data).toMatchObject({ enabled, cameraAllocation });
+      expect(await Allocation.countDocuments({ adminId, enabled, cameraAllocation })).toBe(2);
+      expect(redis.publish).toHaveBeenCalledWith("detectionAllocation:update", expect.stringContaining(anonymous));
+    }
+  });
+
   it("uses the selected client's display name for the allocation row and toggle response", async () => {
     const [custom, defaults] = await Admin.create([
       { user_id: "rename-client", login: "rename-client", email: "rename@test.com", purchasedCameras: 5,
@@ -83,6 +109,8 @@ describe("detection allocation revocation", () => {
   it.each([
     ["machine operations detection", "machineOpsDetectionSettings"],
     ["cash movement detection", "cashMovementSettings"],
+    ["person movement detection", "personMovementSettings"],
+    ["anonymous person movement", "personTrackingNoFaceAuthSettings"],
     ["gender and age detection", "genderAgeDetectionSettings"],
     ["emotion detection", "emotionDetectionSettings"],
     ["loading/unloading stock counting", STOCK_COUNTING],

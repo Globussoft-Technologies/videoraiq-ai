@@ -283,6 +283,8 @@ const appendIndustrialDetectors = (
 };
 
 const THRESHOLD_FIELDS_BY_DETECTOR = {
+  personMovementSettings: ["person_threshold"],
+  personTrackingNoFaceAuthSettings: ["person_threshold"],
   faceAuth: ["person_threshold"],
   uniformDetectionSettings: ["person_threshold", "uniform_confidence"],
   personalProtectiveEquipmentSettings: [
@@ -423,6 +425,13 @@ const pickDetectorThresholds = (detectorName, settings = {}) => {
     return thresholds;
   }, {});
 };
+
+const ANONYMOUS_TRACKING = "personTrackingNoFaceAuthSettings";
+
+function trackingZones(zones) {
+  if (!Array.isArray(zones) || !zones.length) return [];
+  return Array.isArray(zones[0]?.[0]) ? zones : [zones];
+}
 
 const pickLineCrossingSettings = (settings = {}) => {
   const payload = {};
@@ -764,6 +773,14 @@ class PythonService {
       if (detection_modes?.includes("personPostureDetectionSettings")) {
         detectors.push(postureDetectorPayload({ zones, zoneConfigs: zone_configs, settings: confidence_thresholds, severity }));
       }
+      if (detection_modes?.includes("personMovementSettings")) {
+        detectors.push({ name: "personMovementSettings" });
+      }
+      if (detection_modes?.includes(ANONYMOUS_TRACKING)) {
+        const polygons = trackingZones(zones);
+        detectors.push({ name: ANONYMOUS_TRACKING, ...(polygons.length && { zones: polygons }) });
+      }
+
       if (detection_modes?.includes("cansStackDetectionSettings")) {
         detectors.push(cansStackDetectorPayload({ zoneConfigs: zone_configs, settings: confidence_thresholds, severity }));
       }
@@ -1100,6 +1117,13 @@ class PythonService {
       // 🔹 Convert detection_modes → detectors
       const detectors = [];
 
+      if (detection_modes?.includes("personMovementSettings")) {
+        detectors.push({ name: "personMovementSettings" });
+      }
+      if (detection_modes?.includes(ANONYMOUS_TRACKING)) {
+        detectors.push({ name: ANONYMOUS_TRACKING, zones: trackingZones(zones) });
+      }
+
       if (["helmet", "vest"].some((mode) => detection_modes?.includes(mode))) {
         detectors.push(buildPpeDetector(zones, zone_configs, severity));
       }
@@ -1332,15 +1356,16 @@ class PythonService {
           : {}),
       }));
 
+      const trackingOnly = detectors.length === 1 && detectors[0].name === ANONYMOUS_TRACKING;
       const newPayload = {
         camera_id,
         nvr_id,
-        admin_id,
+        ...(!trackingOnly && { admin_id }),
         detectors: detectorsWithThresholds,
       };
 
       // include stream_url only if present
-      if (stream_url) {
+      if (stream_url && !trackingOnly) {
         newPayload.stream_url = stream_url;
       }
       console.log(JSON.stringify(newPayload));
@@ -1356,7 +1381,7 @@ class PythonService {
         },
       );
 
-      return response.data;
+      return trackingOnly ? assertDetectionServiceSuccess(response.data) : response.data;
     } catch (error) {
       logger.error(
         "Error updating detection:",
@@ -1413,6 +1438,16 @@ class PythonService {
     mobile_phone_confidence = {},
     vehicle_check_in_out_settings = {},
   ) {
+    if (type === ANONYMOUS_TRACKING) {
+      return this.updateNewDetection({
+        camera_id: channel?._id?.toString(),
+        nvr_id: channel?.nvrId?._id?.toString(),
+        admin_id,
+        detection_modes: [type],
+        zones,
+        confidence_thresholds,
+      });
+    }
     const nvr = await NVR.findById(channel?.nvrId?._id);
     if (!nvr) throw new Error("NVR not found");
 

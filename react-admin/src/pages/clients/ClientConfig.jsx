@@ -65,6 +65,7 @@ const ClientConfig = () => {
     mattressMeasurement: { measurementLogs: false, raspberryPiDevices: false, measurementCalibration: false },
     solarLineQc: { solderLine: false, solderAlertLogs: false, operatorReports: false },
     boxPackingQc: { boxPacking: true, packingAlertLogs: true, boxPackingReports: true },
+    movementTracking: { movementHistory: true },
   })
   const [savingModule, setSavingModule] = useState(false)
 
@@ -112,6 +113,7 @@ const ClientConfig = () => {
       mattressMeasurement: data.modules?.mattressMeasurement || { measurementLogs: false, raspberryPiDevices: false, measurementCalibration: false },
       solarLineQc: data.modules?.solarLineQc || { solderLine: false, solderAlertLogs: false, operatorReports: false },
       boxPackingQc: data.modules?.boxPackingQc || { boxPacking: true, packingAlertLogs: true, boxPackingReports: true },
+      movementTracking: data.modules?.movementTracking || { movementHistory: true },
     })
     setDetections(dets)
     setTotalCameras(data.stats?.totalCameras ?? 0)
@@ -200,7 +202,7 @@ const ClientConfig = () => {
   const toggleCameraDetection = (cameraId, settingType, enabled) => {
     if (enabled) {
       const allocation = detections.find((d) => d.settingType === settingType)
-      const limit = Number(allocation?.cameraAllocation) || 0
+      const limit = Number(allocation?.cameraModeAllocation ?? allocation?.cameraAllocation) || 0
       const selected = cameras.reduce(
         (count, camera) => count + (camera.detections?.[settingType] === true ? 1 : 0),
         0
@@ -319,17 +321,19 @@ const ClientConfig = () => {
     )
   }
 
+  const allocatableDetections = useMemo(() => detections.filter(d => !d.allocationManagedBy), [detections])
+
   // Total assignments across all detections — informational only. Because each
   // detection is capped independently at totalCameras (a camera can run several
   // detections at once), this sum can legitimately exceed totalCameras.
   const assigned = useMemo(
-    () => detections.reduce((sum, d) => sum + (d.enabled ? Number(d.cameraAllocation) || 0 : 0), 0),
-    [detections]
+    () => allocatableDetections.reduce((sum, d) => sum + (d.enabled ? Number(d.cameraAllocation) || 0 : 0), 0),
+    [allocatableDetections]
   )
 
   const enabledCount = useMemo(
-    () => detections.filter((d) => d.enabled).length,
-    [detections]
+    () => allocatableDetections.filter((d) => d.enabled).length,
+    [allocatableDetections]
   )
 
   // Rows matching the search box. `index` is carried from the full list so a
@@ -337,7 +341,7 @@ const ClientConfig = () => {
   // reshuffling as you type.
   const visibleDetections = useMemo(() => {
     const q = detectionSearch.trim().toLowerCase()
-    const withIndex = detections.map((d, index) => ({
+    const withIndex = allocatableDetections.map((d, index) => ({
       ...d, ...savedNames[adminId]?.[d.settingType], index,
     }))
     return q
@@ -347,7 +351,7 @@ const ClientConfig = () => {
             (d.settingType || '').toLowerCase().includes(q)
         )
       : withIndex
-  }, [detections, detectionSearch, savedNames, adminId])
+  }, [allocatableDetections, detectionSearch, savedNames, adminId])
 
   const saveDetectionName = async (settingType, displayName) => {
     const res = await updateDetectionDisplayName(adminId, settingType, displayName)
@@ -683,7 +687,7 @@ const ClientConfig = () => {
                   setTotalCameras(n)
                 }}
               />
-              <SubscriptionCard stats={stats} totalDetections={detections.length} />
+              <SubscriptionCard stats={stats} totalDetections={allocatableDetections.length} />
             </div>
 
             <WhatsAppAccessCard key={adminId} adminId={adminId} />
@@ -766,7 +770,7 @@ const ClientConfig = () => {
                   </button>
 
                   <p className="text-sm text-gray-400 dark:text-gray-500">
-                    {isFiltered && `${visibleDetections.length} of ${detections.length} shown · `}
+                    {isFiltered && `${visibleDetections.length} of ${allocatableDetections.length} shown · `}
                     {enabledCount} enabled · {assigned} cam-assignments
                   </p>
                 </div>
@@ -792,7 +796,7 @@ const ClientConfig = () => {
                 </p>
               )}
 
-              {detections.length === 0 ? (
+              {allocatableDetections.length === 0 ? (
                 <p className="px-6 py-10 text-center text-sm text-gray-400 dark:text-gray-500">
                   No detections available for this client.
                 </p>

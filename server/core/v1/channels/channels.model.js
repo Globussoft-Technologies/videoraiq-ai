@@ -134,6 +134,8 @@ const detectionFields = {
   genderAgeDetectionSettings: detectionSettingSchema,
   machineOpsDetectionSettings: detectionSettingSchema,
   cashMovementSettings: detectionSettingSchema,
+  personMovementSettings: detectionSettingSchema,
+  personTrackingNoFaceAuthSettings: detectionSettingSchema,
   hygieneSanitationFoodSafetyDetectionSettings: detectionSettingSchema,
   lightingVisibilitySiteConditionsDetectionSettings: detectionSettingSchema,
 };

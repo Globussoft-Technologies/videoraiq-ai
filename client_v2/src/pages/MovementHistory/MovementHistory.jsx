@@ -1,10 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import moment from 'moment-timezone';
-import { ChevronDown, Loader2, MapPin, RefreshCw, ScanFace, Shirt } from 'lucide-react';
+import { ArrowRight, ChartBar, ChevronDown, Clock3, Footprints, Loader2, MapPin, RefreshCw, ScanFace, Shirt, UserRound } from 'lucide-react';
 import api, { unwrap } from '@/helpers/client';
 import { getAuthorizedUsers } from '@/api/administer';
 import { useTimezone } from '@/context/TimezoneContext';
 import SingleDatePicker from '@/components/SingleDatePicker';
+import { ANONYMOUS_TRACKING, FACE_TRACKING, TRACKING_MODES } from '@/lib/personMovement';
+import { formatDuration, hhmm } from './movementHistoryFormat';
+import AnonymousPeople from './AnonymousPeople';
+import './movementHistory.css';
 
 /**
  * Movement History (Person Movement Tracking). Reads visits the AI already
@@ -15,13 +19,9 @@ import SingleDatePicker from '@/components/SingleDatePicker';
 const REFRESH_MS = 60_000; // today only
 const RETENTION_DAYS = 90; // server keeps visits this long (movement.model.js)
 
-export function formatDuration(totalSec) {
-  if (totalSec < 60) return `${totalSec}s`;
-  const minutes = Math.floor(totalSec / 60);
-  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-}
-const hhmm = (iso) => moment.parseZone(iso).format('HH:mm');
+export { formatDuration } from './movementHistoryFormat';
 const employeeName = (u) => [u?.firstName, u?.lastName].filter(Boolean).join(' ') || u?.userName || 'Unnamed';
+const cameraColors = ['var(--blue)', 'var(--violet)', '#0d9488', '#db2777', '#d97706'];
 
 function EmployeePicker({ value, onChange }) {
   const [open, setOpen] = useState(false);
@@ -54,14 +54,17 @@ function EmployeePicker({ value, onChange }) {
   }, [open, search]);
 
   return (
-    <div className="relative w-full md:w-72" ref={ref}>
-      <label className="text-xs text-[var(--tx3)] block mb-1">Employee</label>
+    <div className="relative min-w-0" ref={ref}>
+      <span id="movement-employee-label" className="movement-filter-label">Employee</span>
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="w-full h-10 px-3 rounded-md bg-[var(--bg1solid)] border border-[var(--bd)] text-xs flex justify-between items-center text-[var(--tx)] cursor-pointer"
+        aria-labelledby="movement-employee-label movement-employee-value"
+        aria-expanded={open}
+        className="movement-employee-button"
       >
-        <span className="truncate">
+        <UserRound size={15} aria-hidden="true" />
+        <span id="movement-employee-value" className="flex-1 truncate text-left">
           {value ? `${employeeName(value)}${value.emp_id ? ` (${value.emp_id})` : ''}` : 'Select an employee'}
         </span>
         <ChevronDown className={`w-4 h-4 text-[var(--tx3)] transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -103,16 +106,16 @@ function SourceIcon({ source }) {
   const label = face ? 'Identified by face' : 'Identified by appearance';
   return (
     <span title={label} aria-label={label} className="text-[var(--tx3)] inline-flex">
-      <Icon className="w-3.5 h-3.5" />
+      <Icon size={14} aria-hidden="true" />
     </span>
   );
 }
 
-const Section = ({ title, children }) => (
-  <div className="bg-[var(--bg2)] border border-[var(--bd)] rounded-lg p-4">
-    <h3 className="text-xs font-semibold tracking-wide text-[var(--tx3)] uppercase mb-3">{title}</h3>
+const Section = ({ title, icon: Icon, children }) => (
+  <section className="movement-section">
+    <h2 className="movement-section-heading"><Icon size={17} aria-hidden="true" />{title}</h2>
     {children}
-  </div>
+  </section>
 );
 
 const Message = ({ children }) => (
@@ -121,72 +124,90 @@ const Message = ({ children }) => (
 
 export default function MovementHistory() {
   const { timezone } = useTimezone();
+  const [mode, setMode] = useState(FACE_TRACKING);
   const [employee, setEmployee] = useState(null);
   const [pickedDate, setPickedDate] = useState(null); // null = today, which follows the site time zone
   const [result, setResult] = useState({ status: 'idle' });
   const requestId = useRef(0);
 
-  const today = moment.tz(timezone).format('YYYY-MM-DD');
-  const day = pickedDate || today;
+  const anonymous = mode === ANONYMOUS_TRACKING;
+  const displayTimezone = anonymous ? 'Asia/Kolkata' : timezone;
+  const today = moment.tz(displayTimezone).format('YYYY-MM-DD');
+  const day = pickedDate && pickedDate <= today ? pickedDate : today;
   const isToday = day === today;
+  const selectedId = anonymous ? null : employee?._id;
+  const resultKey = `${mode}:${selectedId || ''}:${day}:${displayTimezone}`;
 
   const load = useCallback(async ({ quiet = false } = {}) => {
-    if (!employee) return;
     const id = ++requestId.current;
-    if (!quiet) setResult({ status: 'loading' });
+    if (!selectedId) return;
+    if (!quiet) setResult({ status: 'loading', key: resultKey });
     try {
-      const res = await api.get('/movement', { params: { userId: employee._id, date: day, tz: timezone } });
-      if (id === requestId.current) setResult({ status: 'ready', data: unwrap(res) });
+      const res = await api.get('/movement', { params: { userId: selectedId, date: day, tz: displayTimezone } });
+      if (id === requestId.current) setResult({ status: 'ready', key: resultKey, data: unwrap(res) });
     } catch (error) {
       if (id !== requestId.current) return;
       const denied = error?.response?.status === 403;
       if (quiet && !denied) return; // a failed background refresh keeps the last data on screen
-      setResult({ status: denied ? 'denied' : 'error' });
+      setResult({ status: denied ? 'denied' : 'error', key: resultKey });
     }
-  }, [employee, day, timezone]);
+  }, [selectedId, day, displayTimezone, resultKey]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    if (!employee || !isToday) return undefined;
+    if (!selectedId || !isToday) return undefined;
     const timer = setInterval(() => load({ quiet: true }), REFRESH_MS);
     return () => clearInterval(timer);
-  }, [employee, isToday, load]);
+  }, [selectedId, isToday, load]);
 
-  const data = result.data;
-  const zoneLabel = moment.tz(timezone).zoneAbbr();
-  const maxCameraSec = Math.max(1, ...(data?.timePerCamera || []).map((c) => c.totalSec));
-  const path = (data?.visits || [])
-    .map((v) => v.cameraName)
-    .filter((name, i, names) => name !== names[i - 1]);
+  const status = result.key === resultKey ? result.status : 'loading';
+  const data = status === 'ready' ? result.data : null;
+  const zoneLabel = anonymous ? 'IST' : moment.tz(displayTimezone).zoneAbbr();
+  const cameras = data?.timePerCamera || [];
+  const maxCameraSec = Math.max(1, ...cameras.map((camera) => camera.totalSec));
+  const visits = data?.visits || [];
+  const cameraVisitOrder = new Set(visits.map((visit) => visit.cameraId));
+  const colorsByCamera = new Map(Array.from(cameraVisitOrder, (cameraId, index) => [
+    cameraId, cameraColors[index % cameraColors.length],
+  ]));
+  const path = visits.filter((visit, index) => visit.cameraId !== visits[index - 1]?.cameraId);
+  const currentLocation = data?.currentLocation;
 
   return (
-    <div className="p-3 sm:p-4 lg:p-[22px] flex flex-col gap-3 sm:gap-[18px] min-h-full">
-      <div className="w-full flex flex-1 flex-col bg-[var(--bg1)] border border-[var(--bd)] rounded-[16px] p-4 sm:p-5 space-y-4">
-        <div className="bg-[var(--bg2)] border border-[var(--bd)] p-3 rounded-lg flex flex-col md:flex-row md:items-end gap-3">
-          <EmployeePicker value={employee} onChange={setEmployee} />
-          <div className="w-full md:w-44">
-            <label className="text-xs text-[var(--tx3)] block mb-1">Date</label>
+    <div className="movement-history">
+      <div className="movement-history-content">
+        <div className="movement-filters movement-mode-filters" data-anonymous={anonymous}>
+          <label className="min-w-0">
+            <span className="movement-filter-label">Tracking mode</span>
+            <select className="movement-select w-full" value={mode} onChange={event => setMode(event.target.value)}>
+              {TRACKING_MODES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          {!anonymous && <EmployeePicker value={employee} onChange={setEmployee} />}
+          <div className="min-w-0" role="group" aria-labelledby="movement-date-label">
+            <span id="movement-date-label" className="movement-filter-label">Date</span>
             <SingleDatePicker
               value={day}
               maxDate={today}
-              minDate={moment.tz(timezone).subtract(RETENTION_DAYS, 'days').format('YYYY-MM-DD')}
+              minDate={moment.tz(displayTimezone).subtract(RETENTION_DAYS, 'days').format('YYYY-MM-DD')}
               onChange={(date) => setPickedDate(date === today ? null : date)}
             />
           </div>
-          <span className="text-[11px] text-[var(--tx3)] md:ml-auto md:mb-3">Times in {zoneLabel}</span>
+          <span className="movement-timezone"><Clock3 size={14} aria-hidden="true" /> Times in {zoneLabel}</span>
         </div>
 
-        {!employee && <Message>Select an employee to see their movement.</Message>}
+        {anonymous && <AnonymousPeople key={day} date={day} isToday={isToday} />}
+        {!anonymous && !employee && <Message>Select an employee to see their movement.</Message>}
 
-        {employee && result.status === 'loading' && (
-          <Message><Loader2 className="w-7 h-7 text-[var(--brand)] animate-spin" /></Message>
+        {selectedId && status === 'loading' && (
+          <Message><Loader2 className="w-7 h-7 text-[var(--brand)] motion-safe:animate-spin" /><span role="status">Loading movement history…</span></Message>
         )}
 
-        {employee && result.status === 'denied' && (
-          <Message>You don&apos;t have permission to view this employee&apos;s movement.</Message>
+        {selectedId && status === 'denied' && (
+          <Message>You don&apos;t have permission to view this movement history.</Message>
         )}
 
-        {employee && result.status === 'error' && (
+        {selectedId && status === 'error' && (
           <Message>
             Couldn&apos;t load movement data.
             <button
@@ -199,66 +220,89 @@ export default function MovementHistory() {
           </Message>
         )}
 
-        {employee && result.status === 'ready' && data.visits.length === 0 && (
+        {selectedId && status === 'ready' && visits.length === 0 && (
           <Message>
             <span>No movement recorded for {data.personName || employeeName(employee)} on {moment(day).format('DD MMM YYYY')}.</span>
             <span className="text-xs text-[var(--tx3)]">The person is tracked after being identified at an entrance camera.</span>
           </Message>
         )}
 
-        {employee && result.status === 'ready' && data.visits.length > 0 && (
-          <>
+        {selectedId && status === 'ready' && visits.length > 0 && (
+          <div className="movement-results" key={resultKey}>
             {isToday && (
-              <div className="flex items-center gap-2 px-4 py-3 rounded-lg border border-[var(--bd)] bg-[var(--bg2)] text-sm text-[var(--tx)]">
-                <MapPin className="w-4 h-4 text-[var(--brand)]" />
-                {data.currentLocation
-                  ? <span>Currently in: <b>{data.currentLocation.cameraName}</b> (since {hhmm(data.currentLocation.since)})</span>
-                  : <span className="text-[var(--tx3)]">Not currently seen on any camera</span>}
+              <div className={`movement-location${currentLocation ? ' movement-location-active' : ''}`}>
+                <span className="movement-location-icon"><MapPin size={19} aria-hidden="true" /></span>
+                {currentLocation ? (
+                  <div className="min-w-0">
+                    <div className="movement-location-label"><span className="movement-live-dot" />Currently in</div>
+                    <strong>{currentLocation.cameraName}</strong>
+                    <span className="movement-location-since">Since {hhmm(currentLocation.since)}</span>
+                  </div>
+                ) : <span>Not currently seen on any camera</span>}
               </div>
             )}
 
-            <Section title="Movement timeline">
-              <div className="divide-y divide-[var(--bd)]">
-                {data.visits.map((visit) => {
+            <Section title="Movement timeline" icon={Footprints}>
+              <ol className="movement-timeline">
+                {data.visits.map((visit, index) => {
                   const stillHere = isToday && visit.status === 'open';
+                  const start = moment.parseZone(visit.start);
+                  const end = moment.parseZone(visit.end);
+                  const timeFormat = !stillHere && start.isSame(end, 'minute') ? 'HH:mm:ss' : 'HH:mm';
                   return (
-                    <div key={visit.visitId} className="py-2 grid grid-cols-[110px_1fr_auto] sm:grid-cols-[130px_1fr_auto] items-center gap-3 text-sm">
-                      <span className="tabular-nums text-[var(--tx2)]">{hhmm(visit.start)} – {stillHere ? 'now' : hhmm(visit.end)}</span>
-                      <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[var(--tx)] min-w-0">
-                        <span className="truncate">{visit.cameraName}</span>
+                    <li key={visit.visitId} className="movement-visit" style={{
+                      '--camera-color': colorsByCamera.get(visit.cameraId),
+                      '--movement-delay': `${Math.min(index, 8) * 32}ms`,
+                    }}>
+                      <span className="movement-visit-marker" aria-hidden="true" />
+                      <span className="movement-visit-time">
+                        <time dateTime={visit.start}>{start.format(timeFormat)}</time> – {stillHere ? 'now' : <time dateTime={visit.end}>{end.format(timeFormat)}</time>}
+                      </span>
+                      <span className="movement-visit-camera">
+                        <strong>{visit.cameraName}</strong>
                         <SourceIcon source={visit.source} />
-                        {visit.clippedStart && <span className="text-[11px] text-[var(--tx3)]">continued from previous day</span>}
-                        {visit.clippedEnd && <span className="text-[11px] text-[var(--tx3)]">continues next day</span>}
+                        {visit.clippedStart && <span className="movement-visit-note">Continued from previous day</span>}
+                        {visit.clippedEnd && <span className="movement-visit-note">Continues next day</span>}
                       </span>
-                      <span className="tabular-nums text-[var(--tx2)] text-right">
-                        {formatDuration(visit.durationSec)}
-                        {stillHere && <span className="text-[11px] text-[var(--tx3)]"> (still here)</span>}
+                      <span className="movement-visit-duration">
+                        <strong>{formatDuration(visit.durationSec)}</strong>
+                        {stillHere && <span className="movement-still-here">Still here</span>}
                       </span>
-                    </div>
+                    </li>
                   );
                 })}
-              </div>
-              <p className="mt-3 text-xs text-[var(--tx3)] break-words">{path.join(' → ')}</p>
+              </ol>
+              <ol className="movement-path" aria-label="Camera path">
+                {path.map((visit, index) => (
+                  <li key={visit.visitId} style={{ '--camera-color': colorsByCamera.get(visit.cameraId) }}>
+                    {index > 0 && <ArrowRight size={13} aria-hidden="true" />}
+                    <span>{visit.cameraName}</span>
+                  </li>
+                ))}
+              </ol>
             </Section>
 
-            <Section title="Time spent per camera">
-              <div className="space-y-2">
-                {data.timePerCamera.map((camera) => (
-                  <div key={camera.cameraId} className="grid grid-cols-[minmax(90px,160px)_1fr_auto] items-center gap-3 text-sm">
-                    <span className="truncate text-[var(--tx)]" title={camera.cameraName}>{camera.cameraName}</span>
-                    <div className="h-2.5 rounded-full bg-[var(--bg1)] overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-[var(--blue)] to-[var(--violet)]"
-                        style={{ width: `${Math.max(1, (camera.totalSec / maxCameraSec) * 100)}%` }}
-                      />
+            <Section title="Time spent per camera" icon={ChartBar}>
+              <ul className="movement-camera-times">
+                {cameras.map((camera, index) => (
+                  <li key={camera.cameraId} style={{
+                    '--camera-color': colorsByCamera.get(camera.cameraId),
+                    '--movement-delay': `${Math.min(index, 8) * 38}ms`,
+                  }}>
+                    <span className="movement-camera-label"><span className="movement-camera-dot" />{camera.cameraName}</span>
+                    <div className="movement-camera-track" aria-hidden="true">
+                      <div className="movement-camera-bar" style={{ width: `${Math.min(100, camera.totalSec / maxCameraSec * 100)}%` }} />
                     </div>
-                    <span className="tabular-nums text-[var(--tx2)] text-right">{formatDuration(camera.totalSec)}</span>
-                  </div>
+                    <strong className="movement-camera-duration">{formatDuration(camera.totalSec)}</strong>
+                  </li>
                 ))}
+              </ul>
+              <div className="movement-total">
+                <span><Clock3 size={16} aria-hidden="true" />Total tracked</span>
+                <strong>{formatDuration(data.totalTrackedSec)}</strong>
               </div>
-              <p className="mt-3 text-xs text-[var(--tx2)]">Total tracked: <b>{formatDuration(data.totalTrackedSec)}</b></p>
             </Section>
-          </>
+          </div>
         )}
       </div>
     </div>

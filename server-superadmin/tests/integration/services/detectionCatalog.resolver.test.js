@@ -29,6 +29,8 @@ describe("resolveDetectionTypes", () => {
   it.each([
     ['machineOpsDetectionSettings', 'Machine Operations Detection'],
     ['cashMovementSettings', 'Cash Movement Detection'],
+    ['personMovementSettings', 'Person Movement Detection'],
+    ['personTrackingNoFaceAuthSettings', 'Person Movement Without Face Auth'],
   ])('includes %s when the shared catalog predates this detection', async (settingType, name) => {
     await DetectionCatalog.create({ settingType: 'crowdDetectionSettings', name: 'Crowd Detection' });
     const result = await resolveDetectionTypes();

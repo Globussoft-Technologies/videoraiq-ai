@@ -1,3 +1,12 @@
+export function cameraForDetectionPreview(camera) {
+  const nvrId = camera.nvrId?._id || camera.nvrId || camera.NVRId || camera.nvr?._id || camera.nvr;
+  const cameraId = camera._id || camera.id || camera.channelId;
+  const streamingUrl = camera.streamingUrl || camera.StreamingUrl || camera.config?.StreamingUrl ||
+    (camera.localChannelId ? `stream/${camera.localChannelId}/playlist.m3u8` : '') ||
+    (nvrId && cameraId ? `stream/${nvrId}-${cameraId}/playlist.m3u8` : '');
+  return { ...camera, streamingUrl };
+}
+
 export function shouldShowSnapshot({ snapshotUrl, snapshotFailed, url, videoState, streamTimedOut }) {
   return !!snapshotUrl && !snapshotFailed && (!url || videoState === 'error' || streamTimedOut);
 }

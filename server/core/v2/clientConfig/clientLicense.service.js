@@ -1,7 +1,7 @@
 import Response from "../../../utils/response.js";
 import logger from "../../../utils/logger.js";
 import { DETECTION_TYPES } from "../../../constants/detectionTypes.js";
-import { getLicenseState } from "./detectionLicense.service.js";
+import { getDetectionAllocationCameras, getLicenseState } from "./detectionLicense.service.js";
 import { onpremEnabled } from '../onpremSuperadmin/auth.js';
 
 /**
@@ -32,7 +32,7 @@ class ClientLicenseService {
       // UI offers for deselection when the limit is hit.
       const detections = [...state.allocations.entries()].map(
         ([settingType, cameraAllocation]) => {
-          const cameras = state.byType.get(settingType) || [];
+          const cameras = getDetectionAllocationCameras(state, settingType);
           const assigned = state.cameraAssignments.get(settingType);
           return {
             settingType,

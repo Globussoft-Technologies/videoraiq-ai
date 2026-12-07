@@ -1,7 +1,7 @@
 import GlobalSchedule from "./globalSchedule.model.js";
 import Channel from "../channels/channels.model.js";
 import NVR from "../NVR/nvr.model.js";
-import { DETECTION_TYPES, toPopulateDetections } from "../../../constants/detectionTypes.js";
+import { DETECTION_TYPES, isMovementTrackingSetting, toPopulateDetections } from "../../../constants/detectionTypes.js";
 import { getAllowedDetectionTypes } from "../clientConfig/detectionLicense.service.js";
 import GlobalScheduleValidation from "./globalSchedule.validation.js";
 import logger from "../../../utils/logger.js";
@@ -46,6 +46,8 @@ const DETECTOR_TYPES = Object.keys(DETECTION_TYPES);
 const isDetectorApplied = (channel, settingType) => {
   const link = channel?.detections?.[settingType];
   if (!link?.id) return false;
+  if (settingType === "personMovementSettings" && ["checkin", "checkout"].includes(channel.checkType)) return false;
+  if (isMovementTrackingSetting(settingType)) return true;
   if (link.enabled === true) return true;
 
   const referencePoints = link.id?.settings?.referencePoints;

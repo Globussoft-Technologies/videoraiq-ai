@@ -54,6 +54,8 @@ const detectionFields = {
   genderAgeDetectionSettings: detectionSettingSchema,
   machineOpsDetectionSettings: detectionSettingSchema,
   cashMovementSettings: detectionSettingSchema,
+  personMovementSettings: detectionSettingSchema,
+  personTrackingNoFaceAuthSettings: detectionSettingSchema,
   equipmentOilLeakageDetectionSettings: detectionSettingSchema,
   vehicleFuelOilLeakageDetectionSettings: detectionSettingSchema,
   loadingUnloadingStockCountingSettings: detectionSettingSchema,

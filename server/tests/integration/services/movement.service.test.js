@@ -13,6 +13,7 @@ const { saveVisit, getMovement, summarizeDay, closeStaleVisits, STALE_MS } = awa
 const { default: MovementVisit } = await import("../../../core/v2/movement/movement.model.js");
 const { default: AuthorizedUsers } = await import("../../../core/v2/authorizedUsers/authorizedUsers.model.js");
 const { default: Channel } = await import("../../../core/v2/channels/channels.model.js");
+const { default: Admin } = await import("../../../core/v2/admin/admin.model.js");
 
 const id = () => new mongoose.Types.ObjectId().toString();
 const adminId = id(), userId = id(), office = id(), entrance = id(), cafe = id(), nvrId = id();
@@ -125,6 +126,17 @@ const stored = (cameraId, cameraName, start, end, extra = {}) => MovementVisit.c
 });
 
 describe("API 2: movement for one employee and day", () => {
+  it("blocks history reads when the client module is disabled while continuing to accept visits", async () => {
+    await Admin.create({
+      _id: adminId, user_id: "movement-client", login: "movement-client", email: "movement@example.com",
+      moduleConfig: { movementTracking: { movementHistory: false } },
+    });
+    expect((await send(message())).statusCode).toBe(200);
+    expect((await query()).status).toBe(403);
+    await Admin.findByIdAndUpdate(adminId, { $set: { "moduleConfig.movementTracking.movementHistory": true } });
+    expect((await query()).status).toBe(200);
+  });
+
   it("returns the spec example: visits, time per camera and total (case 1)", async () => {
     await stored(entrance, "Main Entrance", "2026-12-01T03:32:10Z", "2026-12-01T03:32:40Z", { source: "FACE" });
     await stored(cafe, "Cafeteria", "2026-12-01T07:15:10Z", "2026-12-01T07:50:30Z");

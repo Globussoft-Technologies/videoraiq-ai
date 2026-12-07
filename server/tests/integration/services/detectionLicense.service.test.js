@@ -53,7 +53,10 @@ const { default: DetectionAllocation } = await import(
 const { default: CameraDetection } = await import(
   "../../../core/v2/clientConfig/clientCameraDetection.model.js"
 );
-const { CountPersonsDetectionSetting, VehiclDetectionSetting } = await import(
+const { assertCanEnableDetection, getAllowedDetectionTypes, getLicenseState, revokeDetectionEverywhere } = await import(
+  "../../../core/v2/clientConfig/detectionLicense.service.js"
+);
+const { CountPersonsDetectionSetting, VehiclDetectionSetting, PersonMovementSetting } = await import(
   "../../../core/v2/detectionSettings/detectionSettings.model.js"
 );
 await import("../../../core/v2/NVR/nvr.model.js");
@@ -71,6 +74,55 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await clearCollections();
+});
+
+it("makes both movement modes available within one existing allocation and respects an explicit override", async () => {
+  const face = "personMovementSettings", anonymous = "personTrackingNoFaceAuthSettings";
+  const admin = await makeClient({ allocations: { [face]: 1 } });
+  const camera = await makeCamera({ detections: { [face]: { enabled: true } } });
+  const other = await makeCamera();
+  const state = await getLicenseState({ adminId: admin._id });
+  expect(await getAllowedDetectionTypes({ adminId: admin._id })).toEqual(new Set([face, anonymous]));
+  expect(await assertCanEnableDetection({ state, channelId: camera._id, settingType: anonymous })).toMatchObject({ ok: true });
+  expect(await assertCanEnableDetection({ state, channelId: other._id, settingType: anonymous })).toMatchObject({
+    ok: false, code: "DETECTION_CAMERA_LIMIT_REACHED",
+  });
+  await DetectionAllocation.create({ adminId: admin._id, settingType: anonymous, enabled: false, cameraAllocation: 0 });
+  expect(await getAllowedDetectionTypes({ adminId: admin._id })).toEqual(new Set([face]));
+});
+
+it("saves and applies a Face Auth movement schedule on a camera without zones", async () => {
+  const type = "personMovementSettings";
+  const admin = await makeClient({ allocations: { [type]: 1 } });
+  const setting = await PersonMovementSetting.create({ userId: USER_ID, name: "Person Movement", enabled: true, settings: {} });
+  const camera = await makeCamera({ detections: { [type]: { id: setting._id, enabled: false } } });
+  const { req, res, next } = serviceCtx({
+    adminId: admin._id, user_id: USER_ID,
+    params: { id: String(setting._id), channelId: String(camera._id) },
+    body: { mode: "always" },
+  });
+  await DetectionSettingsService.updateCameraDetectionSchedule(req, res, next);
+  expect(res.statusCode).toBe(200);
+  const { detections } = await Channel.findById(camera._id).lean();
+  expect(detections[type]).toMatchObject({ enabled: true, schedule: { mode: "always" } });
+});
+
+it("inherits camera assignments and revokes both movement modes when the shared grant is removed", async () => {
+  const face = "personMovementSettings", anonymous = "personTrackingNoFaceAuthSettings";
+  const admin = await makeClient({ allocations: { [face]: 1 } });
+  const selected = await makeCamera({ detections: { [face]: { enabled: true }, [anonymous]: { enabled: true } } });
+  const other = await makeCamera();
+  await DetectionAllocation.updateOne({ adminId: admin._id, settingType: face }, { $set: { cameraSelectionConfigured: true } });
+  await CameraDetection.create({ adminId: admin._id, cameraId: selected._id, settingType: face, enabled: true });
+  const state = await getLicenseState({ adminId: admin._id });
+  expect(await assertCanEnableDetection({ state, channelId: other._id, settingType: anonymous })).toMatchObject({
+    ok: false, code: "CAMERA_NOT_ASSIGNED",
+  });
+  await DetectionAllocation.updateOne({ adminId: admin._id, settingType: face }, { $set: { enabled: false } });
+  await revokeDetectionEverywhere({ adminId: admin._id, userId: USER_ID, settingType: face });
+  const { detections } = await Channel.findById(selected._id).lean();
+  expect(detections[face].enabled).toBe(false);
+  expect(detections[anonymous].enabled).toBe(false);
 });
 
 /** A client with a camera licence and, optionally, detection allocations. */

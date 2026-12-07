@@ -47,9 +47,11 @@ const { default: pythonService } = await import(
 const {
   vehicleCheckInOutDetectionSetting,
   PersonFallSickDetectionSetting,
+  PersonMovementSetting,
 } = await import(
   "../../../core/v2/detectionSettings/detectionSettings.model.js"
 );
+const { default: Admin } = await import("../../../core/v2/admin/admin.model.js");
 const { default: NVR } = await import("../../../core/v1/NVR/nvr.model.js");
 await import("../../../core/v1/profiles/profiles.model.js");
 await import("../../../core/v1/authorizedUsers/authorizedUsers.model.js");
@@ -139,6 +141,72 @@ describe("toggleDetection — vehicleCheckInOut geometry reaches python.service"
     // argument had displaced the existing one.
     expect(args[10]).toBeTruthy();
     expect(args[10].line_coordinates).toEqual(GEOMETRY.line_coordinates);
+  });
+});
+
+describe("toggleDetection - Person Movement", () => {
+  const settingType = "personMovementSettings";
+
+  async function setup(checkType = "none") {
+    const admin = await Admin.create({ user_id: "movement-owner", login: "movement-owner", email: "movement-owner@example.test" });
+    const channel = await Channel.create({
+      nvrId: new mongoose.Types.ObjectId(),
+      userId: admin.user_id,
+      streamingPath: "/Streaming/Channels/101",
+      localChannelId: "1",
+      name: "Lobby",
+      isAdded: true,
+      checkType,
+    });
+    const toggleMovement = async (enable, detectionType = settingType) => {
+      const { req, res, next } = serviceCtx({
+        adminId: admin._id,
+        user_id: admin.user_id,
+        body: { channelId: String(channel._id), detectionType, enable },
+      });
+      await ChannelsService.toggleDetection(req, res, next);
+      return res.statusCode;
+    };
+    return { channel, toggleMovement };
+  }
+
+  it("creates the setting once, retries a failed start and then turns the detector off", async () => {
+    const { channel, toggleMovement } = await setup();
+    pythonService.handleDetectionStartStop.mockRejectedValueOnce(Object.assign(
+      new Error("MOVEMENT_TRACKING_ENABLED=true is required"),
+      { response: { status: 503 } },
+    ));
+
+    expect(await toggleMovement(true)).toBe(503);
+    expect((await Channel.findById(channel._id).lean()).detections?.[settingType]?.enabled).not.toBe(true);
+    expect(await toggleMovement(true)).toBe(200);
+    expect((await Channel.findById(channel._id).lean()).detections[settingType]).toMatchObject({
+      id: channel._id, enabled: true,
+    });
+    expect(await PersonMovementSetting.countDocuments({ userId: channel.userId })).toBe(1);
+
+    expect(await toggleMovement(false)).toBe(200);
+    expect((await Channel.findById(channel._id).lean()).detections[settingType].enabled).toBe(false);
+  });
+
+  it.each(["checkin", "checkout"])("rejects enabling on a %s camera", async checkType => {
+    const { toggleMovement } = await setup(checkType);
+    expect(await toggleMovement(true)).toBe(400);
+    expect(pythonService.handleDetectionStartStop).not.toHaveBeenCalled();
+  });
+
+  it("toggles anonymous tracking independently of the face-auth detector", async () => {
+    const anonymous = "personTrackingNoFaceAuthSettings";
+    const { channel, toggleMovement } = await setup();
+    expect(await toggleMovement(true)).toBe(200);
+    expect(await toggleMovement(true, anonymous)).toBe(200);
+    const detections = (await Channel.findById(channel._id).lean()).detections;
+    expect(detections[anonymous].id).not.toEqual(detections[settingType].id);
+    expect(await toggleMovement(false, anonymous)).toBe(200);
+    const updated = (await Channel.findById(channel._id).lean()).detections;
+    expect(updated[anonymous].enabled).toBe(false);
+    expect(updated[settingType].enabled).toBe(true);
+    expect(pythonService.handleDetectionStartStop.mock.lastCall.slice(2, 5)).toEqual([false, anonymous, []]);
   });
 });
 

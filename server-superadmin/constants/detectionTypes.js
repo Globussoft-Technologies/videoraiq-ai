@@ -7,6 +7,8 @@
 */
 
 export const DETECTION_TYPES = {
+  personMovementSettings: "Person Movement Detection",
+  personTrackingNoFaceAuthSettings: "Person Movement Without Face Auth",
   cashMovementSettings: "Cash Movement Detection",
   personSittingOnCanDetectionSettings: "Person Sitting On Can",
   personPostureDetectionSettings: "Person Posture Detection",
@@ -58,6 +60,8 @@ export const DETECTION_TYPES = {
   boxPackingDetectionSettings: "Box Packing Detection",
 }
 export const DETECTION_TYPES2 = {
+  personMovementSettings: "Person Movement Detection",
+  personTrackingNoFaceAuthSettings: "Person Movement Without Face Auth",
   cashMovementSettings: "Cash Movement Detection",
   personSittingOnCanDetectionSettings: "Person Sitting On Can",
   personPostureDetectionSettings: "Person Posture Detection",
@@ -111,6 +115,8 @@ export const DETECTION_TYPES2 = {
 // Short marketing-style descriptions for the Detection Catalog cards.
 // Keyed by settingType; falls back to "" if a type is missing.
 export const DETECTION_DESCRIPTIONS = {
+  personMovementSettings: "Track enrolled employees on interior cameras and show visits in Movement History",
+  personTrackingNoFaceAuthSettings: "Track anonymous daily person IDs across cameras and show visits in Movement History",
   cashMovementSettings: "Detect cash handling at counters, cash drawers, and cashier or customer zones",
   personSittingOnCanDetectionSettings: "Detect people sitting on cans inside configured zones",
   personPostureDetectionSettings: "Detect sitting or standing in configured areas",
@@ -203,6 +209,8 @@ export const TYPE_MAP = {
 };
 
 export const DETECTION_MODES_MAP = {
+  personMovementSettings: ["personMovementSettings"],
+  personTrackingNoFaceAuthSettings: ["personTrackingNoFaceAuthSettings"],
   cashMovementSettings: ["cashMovementSettings"],
   personSittingOnCanDetectionSettings: ["personSittingOnCanDetectionSettings"],
   personPostureDetectionSettings: ["personPostureDetectionSettings"],
@@ -252,6 +260,8 @@ export const DETECTION_OBJECTS_TYPES_MAP = {
 };
 
 export const toPopulateDetections = [
+  { path: "detections.personMovementSettings.id" },
+  { path: "detections.personTrackingNoFaceAuthSettings.id" },
   { path: "detections.cashMovementSettings.id" },
   { path: "detections.personSittingOnCanDetectionSettings.id" },
   { path: "detections.personPostureDetectionSettings.id" },

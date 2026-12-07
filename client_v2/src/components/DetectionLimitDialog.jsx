@@ -65,7 +65,7 @@ export default function DetectionLimitDialog({
   const freeCamera = async (camera) => {
     const types = isLicense
       ? camera.detections || []
-      : [camera.settingType || detectionType].filter(Boolean);
+      : camera.detections || [camera.settingType || detectionType].filter(Boolean);
 
     if (types.length === 0) return;
 

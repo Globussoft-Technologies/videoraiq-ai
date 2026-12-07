@@ -166,7 +166,7 @@ function recipientId(value) {
   return String(typeof value === 'string' ? value : value?._id || value?.id || '');
 }
 
-function RecipientSelectButton({ settingId, cameraId, emailOnly = false, recipientDisabled = false, initialAlerts = [], onSaved }) {
+function RecipientSelectButton({ settingId, cameraId, emailOnly = false, recipientDisabled = false, disabledReason, initialAlerts = [], onSaved }) {
   const [open, setOpen] = useState(false);
   const [recipients, setRecipients] = useState([]);
   const [allDepartments, setAllDepartments] = useState([]);
@@ -420,8 +420,8 @@ function RecipientSelectButton({ settingId, cameraId, emailOnly = false, recipie
         type="button"
         onClick={toggleOpen}
         disabled={!canSelectRecipients}
-        title={recipientDisabled ? 'Save an attendance zone or select Check-in/Check-out camera type to assign recipients'
-          : canSelectRecipients ? (emailOnly ? 'Select check-in/out email recipients' : 'Select alert recipients') : 'No saved setting for this detection type'}
+        title={disabledReason || (recipientDisabled ? 'Save an attendance zone or select Check-in/Check-out camera type to assign recipients'
+          : canSelectRecipients ? (emailOnly ? 'Select check-in/out email recipients' : 'Select alert recipients') : 'No saved setting for this detection type')}
         style={{
           width: '100%',
           height: 36,
@@ -1187,7 +1187,7 @@ export default function DetectionDetailPanel({
   onResetThresholds,
   resetDisabled = false,
   resetThresholdDisabled = false,
-  settingId,
+  settingId: configuredSettingId,
   channel,
   cameraTypeSaving = false,
   onScheduleSaved,
@@ -1195,6 +1195,10 @@ export default function DetectionDetailPanel({
   onRecipientsChange,
   canEdit = true,
   hideToggle = false,
+  scheduleOnly = false,
+  thresholdContent,
+  recipientUnavailableReason,
+  onPrepareSchedule,
 }) {
   const { timezone } = useTimezone();
   const Icon = detectionIconFor(model, category?.icon);
@@ -1212,6 +1216,7 @@ export default function DetectionDetailPanel({
   const thresholdsBlockedByAccess = !canEdit;
   const resetThresholdActionDisabled = resetThresholdDisabled || thresholdsBlockedByAccess || thresholdsBlockedByInactive;
   const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [preparedSettingId, setPreparedSettingId] = useState(null);
   const [scheduleLoading, setScheduleLoading] = useState(false);
   const [scheduleError, setScheduleError] = useState('');
   const [scheduleForm, setScheduleForm] = useState(null);
@@ -1221,7 +1226,8 @@ export default function DetectionDetailPanel({
   const [actualScheduleMode, setActualScheduleMode] = useState('Loading...');
 
   const channelId = channel?._id || channel?.channelId || channel?.id;
-  const scheduleDisabled = !canEdit || !settingId || !channelId;
+  const settingId = configuredSettingId || preparedSettingId;
+  const scheduleDisabled = !canEdit || (!settingId && !onPrepareSchedule) || !channelId || scheduleLoading;
   const scheduleDisabledTitle = !channelId
     ? 'Select a camera to edit schedule'
     : !canEdit
@@ -1261,7 +1267,10 @@ export default function DetectionDetailPanel({
     setScheduleLoading(true);
     setScheduleError('');
     try {
-      const res = await getDetectionSchedule(settingId, channelId);
+      const id = settingId || await onPrepareSchedule();
+      if (!id) throw new Error('Could not prepare the camera schedule.');
+      if (!settingId) setPreparedSettingId(id);
+      const res = await getDetectionSchedule(id, channelId);
       // Keep the schedule exactly as it was stored. Switching to Always has to
       // know whether custom ranges were previously SAVED, which the form state
       // cannot answer once the user has started editing it.
@@ -1417,7 +1426,8 @@ export default function DetectionDetailPanel({
     setScheduleLoading(true);
     setScheduleError('');
     try {
-      const payload = { mode: scheduleForm.mode, timezone, days: ensureDays(scheduleForm.days) };
+      const always = (scheduleForm.mode || 'always') === 'always';
+      const payload = { mode: scheduleForm.mode, timezone, days: ensureDays(scheduleOnly && always ? {} : scheduleForm.days) };
 
       // Switching an existing Custom schedule to Always: the saved ranges have
       // to go, not just be ignored. Sending them back under mode 'always' left
@@ -1428,7 +1438,7 @@ export default function DetectionDetailPanel({
       const hadSavedRanges = Object.values(savedDays).some(
         (ranges) => Array.isArray(ranges) && ranges.length > 0,
       );
-      const clearingCustomRanges = (scheduleForm.mode || 'always') === 'always' && hadSavedRanges;
+      const clearingCustomRanges = !scheduleOnly && always && hadSavedRanges;
 
       const response = clearingCustomRanges
         ? await deleteDetectionSchedule(settingId, channelId)
@@ -1518,7 +1528,7 @@ export default function DetectionDetailPanel({
           </span>
         </span>
         <span style={{ flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 16 }}>
-          <button
+          {!scheduleOnly && <button
             type="button"
             onClick={() => {
               if (explainThresholdControl('reset')) return;
@@ -1554,7 +1564,7 @@ export default function DetectionDetailPanel({
           >
             <ListRestart size={15} style={{ flex: '0 0 auto' }} />
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>Reset detection thresholds</span>
-          </button>
+          </button>}
           {!hideToggle && <Toggle on={model.active} onChange={onToggle} disabled={toggleDisabled} />}
         </span>
       </div>
@@ -1588,7 +1598,8 @@ export default function DetectionDetailPanel({
       )}
 
       {/* Dynamic threshold rows: one slider per key from the API. */}
-      {usesThresholds && (
+      {thresholdContent}
+      {!scheduleOnly && !thresholdContent && usesThresholds && (
         <div style={{ display: 'grid', gap: 10, marginTop: 16 }}>
           {thresholdKeys.map((key) => {
             const value = model.thresholds[key] ?? 70;
@@ -1669,8 +1680,8 @@ export default function DetectionDetailPanel({
           color={String(statusValue).toLowerCase() === 'active' ? 'var(--ok)' : 'var(--tx3)'}
         />
         <StatBox label="Schedule" value={actualScheduleMode} />
-        <StatBox label="Applied Cameras" value={appliedCameras} />
-        <StatBox label="Min Confidence" value={minConfidence} color="#ec4899" />
+        {!scheduleOnly && <StatBox label="Applied Cameras" value={appliedCameras} />}
+        {!scheduleOnly && <StatBox label="Min Confidence" value={minConfidence} color="#ec4899" />}
       </div>
 
       {/* Actions */}
@@ -1719,7 +1730,7 @@ export default function DetectionDetailPanel({
         >
           Edit Schedule
         </button>
-        <button
+        {!scheduleOnly && <button
           type="button"
           onClick={onResetSetting}
           disabled={resetDisabled || !canEdit}
@@ -1743,18 +1754,19 @@ export default function DetectionDetailPanel({
         >
           <ListRestart size={15} />
           Reset Setting
-        </button>
-        <RecipientSelectButton
+        </button>}
+        {!scheduleOnly && <RecipientSelectButton
           settingId={canEdit ? settingId : null}
           cameraId={channel?._id}
           emailOnly={isAttendanceDetectionType(model?.settingType || model?.id || model?.name)
             && ['checkin', 'checkout'].includes(channel?.checkType)}
-          recipientDisabled={isAttendanceDetectionType(model?.settingType || model?.id || model?.name)
+          disabledReason={recipientUnavailableReason}
+          recipientDisabled={Boolean(recipientUnavailableReason) || (isAttendanceDetectionType(model?.settingType || model?.id || model?.name)
             && (!canEdit || cameraTypeSaving || (!['checkin', 'checkout'].includes(channel?.checkType)
-              && !channel?.detections?.faceAuthenticationSettings?.id?.settings?.referencePoints?.[channel?._id]?.length))}
-          initialAlerts={initialAlerts}
+              && !channel?.detections?.faceAuthenticationSettings?.id?.settings?.referencePoints?.[channel?._id]?.length)))}
+          initialAlerts={recipientUnavailableReason ? [] : initialAlerts}
           onSaved={onRecipientsChange}
-        />
+        />}
       </div>
         {scheduleOpen && createPortal(
           <div

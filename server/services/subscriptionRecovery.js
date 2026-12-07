@@ -3,7 +3,7 @@ import axios from 'axios';
 import Admin from '../core/v1/admin/admin.model.js';
 import Channel from '../core/v1/channels/channels.model.js';
 import { DetectionSetting } from '../core/v1/detectionSettings/detectionSettings.model.js';
-import { dsLogicNamesFor } from '../constants/detectionTypes.js';
+import { dsLogicNamesFor, isMovementTrackingSetting } from '../constants/detectionTypes.js';
 import { resolveAdminEndpoints } from '../utils/adminEndpoints.js';
 import { resolveDesiredDetectionState } from './detectionSchedule.resolver.js';
 import { assertCanEnableDetection } from '../core/v2/clientConfig/detectionLicense.service.js';
@@ -81,11 +81,14 @@ async function restartSavedDetection(camera, entry, adminId, controlToken) {
   const setting = await DetectionSetting.findOne({ _id: entry.settingId, userId: String(camera.userId) }).lean();
   if (!setting) throw new Error('Saved detection setting was removed');
   const settings = setting.settings || {};
-  const zones = settings.referencePoints?.[entry.cameraId];
-  if (!zones || !Object.keys(zones).length) throw new Error('Saved detection zones are missing');
+  const zones = settings.referencePoints?.[entry.cameraId] || [];
+  if (!isMovementTrackingSetting(entry.settingType) && !Object.keys(zones).length) {
+    throw new Error('Saved detection zones are missing');
+  }
   const result = await pythonService.handleDetectionStartStop(view, String(adminId), true, entry.settingType,
     zones, settings.zone_configs || [], settings.videoResolution || [], settings.obstruction_threshold_sec || 0,
     settings.levelOfImportance, settings, settings, settings, controlToken, streamOptions());
+  if (entry.settingType === 'personTrackingNoFaceAuthSettings' && result?.status === 'success') return;
   assertStreamResult(result);
 }
 

@@ -317,6 +317,12 @@ class ChannelService {
             .json(Response.userFailResp("Invalid checkType value"));
         }
 
+        if (updates.checkType !== "none" && existingChannel.detections?.personMovementSettings?.enabled) {
+          return res.status(409).json(Response.userFailResp(
+            "Turn off Person Movement Detection before assigning this camera as Check-in or Check-out."
+          ));
+        }
+
         if (String(existingChannel.userId) === "32") {
           return res
             .status(403)
@@ -2249,6 +2255,9 @@ class ChannelService {
     try {
       if (rejectAgentGatewayBypass(req, res)) return;
       const { channelId, detectionType, enable } = req.body;
+      const isPersonMovement = detectionType === "personMovementSettings";
+      const isAnonymousTracking = detectionType === "personTrackingNoFaceAuthSettings";
+      const isMovementTracking = isPersonMovement || isAnonymousTracking;
       const adminId = await resolveAdminObjectId({
         adminId: req?.verified?.userData?.adminId,
         userId: req?.verified?.userData?.user_id,
@@ -2274,6 +2283,14 @@ class ChannelService {
           "You don’t have permission to change detections for this camera. Please sign out and sign in again. If the issue continues, contact your administrator."
         ));
       }
+      if (isMovementTracking && !adminId) {
+        return res.status(403).json(Response.accessDeniedResp("A client account is required"));
+      }
+      if (isPersonMovement && enable && ["checkin", "checkout"].includes(channel.checkType)) {
+        return res.status(400).json(Response.userFailResp(
+          "Person Movement Detection can only be enabled on interior cameras."
+        ));
+      }
       // Licensing gate. Only turning a detection ON can consume a slot, so a
       // disable never reaches this — that is what lets a user free capacity
       // after being refused. Re-enabling on a camera that already holds the
@@ -2297,6 +2314,25 @@ class ChannelService {
       }
 
       // Check if detection setting exists and is linked
+      if (isMovementTracking && !channel.detections?.[detectionType]?.id) {
+        if (!enable) {
+          return res.status(200).json(Response.userSuccessResp("Detection is already disabled", {
+            channelId, detectionType, enabled: false, linked: false,
+          }));
+        }
+
+        // There is one full-frame setting per camera. Reuse its ID when
+        // retrying a failed start without creating another unlinked setting.
+        const settingId = isAnonymousTracking
+          ? crypto.createHash("sha256").update(`${detectionType}:${channel._id}`).digest("hex").slice(0, 24)
+          : channel._id;
+        const setting = await DetectionSetting.discriminators[detectionType].findOneAndUpdate(
+          { _id: settingId, userId: String(channel.userId) },
+          { $setOnInsert: { name: DETECTION_TYPES[detectionType], enabled: true, settings: {} } },
+          { upsert: true, new: true },
+        );
+        channel.set(`detections.${detectionType}`, { id: setting._id, enabled: false });
+      }
       const existingLink = channel?.detections?.[detectionType];
       logger.debug(
         `toggleDetection - channelId: ${channelId}, detectionType: ${detectionType}, existingLink: ${JSON.stringify(existingLink)}`
@@ -2498,6 +2534,16 @@ class ChannelService {
       }
     } catch (error) {
       logger.error(error);
+      if (req.body?.detectionType === "personMovementSettings") {
+        const status = error?.response?.status;
+        const detail = error?.response?.data?.detail ?? error?.response?.data?.message ?? error.message ?? "";
+        if (status === 503 && /MOVEMENT_TRACKING_ENABLED/i.test(String(detail))) {
+          return res.status(503).json(Response.userFailResp("Person Movement Detection is not available on this AI server yet."));
+        }
+        if (status === 422) {
+          return res.status(422).json(Response.userFailResp("The AI server rejected Person Movement Detection. Verify that it supports the detection and can access this camera."));
+        }
+      }
       if (error?.response?.status === 503) {
         const atCapacity = /\binsufficient free VRAM\b/i.test(error.response.data?.detail ?? error.message);
         return res.status(503).json({

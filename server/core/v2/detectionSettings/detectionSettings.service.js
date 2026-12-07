@@ -4,6 +4,7 @@ import Admin from "../admin/admin.model.js";
 import {
   dsLogicNamesFor,
   DETECTION_TYPES,
+  isMovementTrackingSetting,
   countPersonsSettings,
   genericObjectDetectionSettings,
   motionDetectionSettings,
@@ -68,6 +69,8 @@ import {
   PersonPostureDetectionSetting,
   PersonSittingOnCanDetectionSetting,
   CansStackDetectionSetting,
+  PersonMovementSetting,
+  PersonTrackingNoFaceAuthSetting,
   CountPersonsDetectionSetting,
   GenericObjectDetectionSetting,
   MotionDetectionSetting,
@@ -136,6 +139,7 @@ import { sendPayloadToUser } from "../../../socket.js";
 import mongoose, { Types } from "mongoose";
 import {
   assertDetectionLicensed,
+  assertCanEnableDetection,
   filterDetectionTypes,
   getAllowedDetectionTypes,
 } from "../clientConfig/detectionLicense.service.js";
@@ -144,6 +148,8 @@ const modelMap = {
   personPostureDetectionSettings: PersonPostureDetectionSetting,
   personSittingOnCanDetectionSettings: PersonSittingOnCanDetectionSetting,
   cansStackDetectionSettings: CansStackDetectionSetting,
+  personMovementSettings: PersonMovementSetting,
+  personTrackingNoFaceAuthSettings: PersonTrackingNoFaceAuthSetting,
   countPersonsSettings: CountPersonsDetectionSetting,
   motionDetectionSettings: MotionDetectionSetting,
   genericObjectDetectionSettings: GenericObjectDetectionSetting,
@@ -971,6 +977,7 @@ class DetectionSettingService {
       }
 
       const settingType = detectionSetting.settingType;
+      const anonymousTracking = settingType === "personTrackingNoFaceAuthSettings";
 
       // Detection-visibility restriction — a setting whose type has been taken
       // away from this client is read-only from here on.
@@ -987,7 +994,7 @@ class DetectionSettingService {
       }
 
       if (value.settings && typeof value.settings === "object") {
-        if (settingType === 'cashMovementSettings' || (settingType === "loadingUnloadingStockCountingSettings" && (
+        if (settingType === "cashMovementSettings" || anonymousTracking || (settingType === "loadingUnloadingStockCountingSettings" && (
           normalizeStockSettingMode(value.settings.settingMode) === STEEL_STACK_STOCK_SETTING_MODE ||
           normalizeStockSettingMode(detectionSetting.settings?.settingMode) === STEEL_STACK_STOCK_SETTING_MODE
         ))) {
@@ -1140,7 +1147,7 @@ class DetectionSettingService {
         }
       }
 
-      await detectionSetting.save();
+      if (!anonymousTracking) await detectionSetting.save();
 
       // Notify Python for all linked and enabled channels
       const adminId = await resolveAdminObjectId({
@@ -1159,6 +1166,7 @@ class DetectionSettingService {
         .populate("nvrId")
         .populate(toPopulateDetections);
 
+      let trackingResponse;
       for (const channel of linkedChannels) {
         try {
           const cameraId = channel._id.toString();
@@ -1197,13 +1205,21 @@ class DetectionSettingService {
             mobile_phone_confidence,
             vehicle_check_in_out_settings,
           );
-          await updateModelThresholds(detectionSetting, backendResponse);
+          if (anonymousTracking) trackingResponse = backendResponse;
+          else await updateModelThresholds(detectionSetting, backendResponse);
         } catch (error) {
           logger.error(
             `Failed to notify python for channel ${channel?._id}:`,
             error,
           );
+          if (anonymousTracking) {
+            return res.status(502).json(Response.errorResp("Could not apply tracking settings on the camera", error.message));
+          }
         }
+      }
+      if (anonymousTracking) {
+        await detectionSetting.save();
+        if (trackingResponse) await updateModelThresholds(detectionSetting, trackingResponse);
       }
 
       return res.status(200).json(
@@ -1382,7 +1398,9 @@ class DetectionSettingService {
       // before would otherwise flip the instant a schedule is attached to it,
       // even though nothing about their intent changed.
       const currentlyEnabled = channel.detections[settingType].enabled === true;
-      const override = manualOverrideFor(value, currentlyEnabled);
+      const override = isMovementTrackingSetting(settingType)
+        ? { overrideState: undefined, overrideUntil: undefined }
+        : manualOverrideFor(value, currentlyEnabled);
       channel.detections[settingType].schedule = value;
       channel.detections[settingType].overrideState = override.overrideState;
       channel.detections[settingType].overrideUntil = override.overrideUntil;
@@ -1641,6 +1659,13 @@ class DetectionSettingService {
             ? "POST /stream (start)"
             : "POST /stream/stop";
       try {
+        if (shouldEnable && isMovementTrackingSetting(settingType)) {
+          if (settingType === "personMovementSettings" && ["checkin", "checkout"].includes(channel.checkType)) {
+            throw new Error("Face Auth movement detection requires an interior camera");
+          }
+          const access = await assertCanEnableDetection({ adminId, channelId: cameraId, settingType });
+          if (!access.ok) throw new Error(access.message);
+        }
         if (await Admin.exists({ _id: adminId, 'detectionControlLock.expiresAt': { $gt: new Date() },
           'detectionControlLock.token': { $ne: req.detectionControlToken || null } })) {
           throw new Error('Another detection action is running. The saved schedule will be applied after it finishes.');

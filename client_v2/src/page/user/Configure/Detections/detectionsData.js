@@ -33,6 +33,8 @@ const DETECTION_LABEL_OVERRIDES = {
   genderAgeDetectionSettings: 'Gender & Age Detection',
   machineOpsDetectionSettings: 'Machine Operations Detection',
   cashMovementSettings: 'Cash Movement Detection',
+  personMovementSettings: 'Person Movement Detection',
+  personTrackingNoFaceAuthSettings: 'Person Movement Without Face Auth',
   uniformDetectionSettings: 'Uniform Detection',
   cylinderDetectionSettings: 'Cylinder Detection',
   fireSmokeDetectionSettings: 'Fire & Smoke Detection',
@@ -168,6 +170,8 @@ const CATEGORY_MATCHERS = [
 ];
 
 const DETECTION_CATEGORY_OVERRIDES = {
+  personMovementSettings: 'people',
+  personTrackingNoFaceAuthSettings: 'people',
   personSittingOnCanDetectionSettings: 'people',
   personPostureDetectionSettings: 'people',
   cansStackDetectionSettings: 'industrial',

@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import useHlsPlayer from '../../../hooks/useHlsPlayer';
 import { streamUrl } from '../../../lib/stream';
 import { mediaUrl, shortDateTime } from '../../../lib/format';
-import { shouldShowSnapshot, canResumeLivePreview } from './DetectionZoneMarking/preview';
+import { cameraForDetectionPreview, shouldShowSnapshot, canResumeLivePreview } from './DetectionZoneMarking/preview';
 import { undoAreaDrawing } from './DetectionZoneMarking/drawingDraft';
 import { useApi } from '../../../hooks/useApi';
 import { emptySchedule, buildScheduleFields, formatTime, scheduleError } from './ZoneScheduleFields';
@@ -38,6 +38,7 @@ import SaveDetectionAreaModal from './DetectionZoneMarking/dialogs/SaveDetection
 import ConfirmDialog from './DetectionZoneMarking/dialogs/ConfirmDialog';
 import { whatsappRequest } from '@/helpers/whatsapp';
 import { IS_FLO_MATTRESS } from '@/lib/featureFlags';
+import { ANONYMOUS_TRACKING } from '@/lib/personMovement';
 import { getTelegramLinkCode } from '../../../helpers/telegram';
 import { LIGHTING_SETTING_TYPE, lightingZoneSettings, lightingZoneErrors, lightingZonePayload } from '../../../helpers/lightingDetection';
 import { HYGIENE_SETTING_TYPE, hygieneZoneSettings, hygieneZoneErrors, hygieneZonePayload } from '../../../helpers/hygieneDetection';
@@ -85,6 +86,7 @@ export default function DetectionZoneMarking({
   zoneSettingsOpen = false,
   onZoneSettingsClose,
   hideZoneControls = false,
+  canSaveZones = true,
   machineType,
 }) {
   // Persisted zone/detection-setting deletion (per-zone trash, Reset
@@ -92,7 +94,7 @@ export default function DetectionZoneMarking({
   // (view+create+edit) can still draw/edit zones but never remove them, and
   // the delete controls are hidden entirely rather than disabled.
   const { permissions } = usePermissions();
-  const canDeleteDetection = !!permissions?.detectionSettings?.delete;
+  const canDeleteDetection = canSaveZones && !!permissions?.detectionSettings?.delete;
 
   const videoRef = useRef(null);
   const stageRef = useRef(null);
@@ -120,7 +122,9 @@ export default function DetectionZoneMarking({
     ? String(telegramChannels[0].chatId)
     : '';
 
-  const allTypes = useMemo(() => allTypesFor(camera, typeLabels), [camera, typeLabels]);
+  const allTypes = useMemo(() => allTypesFor(camera, typeLabels, selectedSettingType === ANONYMOUS_TRACKING
+    ? { settingType: ANONYMOUS_TRACKING, label: 'Person Movement Without Face Auth' }
+    : undefined), [camera, typeLabels, selectedSettingType]);
   // No auto-select â€” the dropdown starts on its "Select Detection Type"
   // placeholder so the user explicitly picks one, instead of silently
   // defaulting to whichever type happens to be first in the list.
@@ -235,13 +239,7 @@ export default function DetectionZoneMarking({
 
   const cameraNvrId = camera?.nvrId?._id || camera?.nvrId || camera?.NVRId || camera?.nvr?._id || camera?.nvr;
   const cameraId = camera?._id || camera?.id || camera?.channelId;
-  const streamPath =
-    camera?.streamingUrl ||
-    camera?.StreamingUrl ||
-    camera?.config?.StreamingUrl ||
-    (camera?.localChannelId ? `stream/${camera.localChannelId}/playlist.m3u8` : '') ||
-    (cameraNvrId && cameraId ? `stream/${cameraNvrId}-${cameraId}/playlist.m3u8` : '');
-  const url = streamUrl({ ...camera, streamingUrl: streamPath });
+  const url = streamUrl(cameraForDetectionPreview(camera));
   const snapshotUrl = mediaUrl(camera?.latestSnapshot?.path);
   const [snapshotFailed, setSnapshotFailed] = useState(false);
   const [snapshotNoticeClosed, setSnapshotNoticeClosed] = useState(false);
@@ -566,7 +564,7 @@ export default function DetectionZoneMarking({
   const canUseDrawing = !!activeType;
   const canUseUndo = !!activeType && !saving && hasDrawableContent;
   const canUseClearAll = canUseUndo;
-  const canSaveDrawing = !!activeType && !saving
+  const canSaveDrawing = canSaveZones && !!activeType && !saving
     && (visibleZones.length > 0 || draftZones.length > 0 || points.length >= minPointsToSave);
   const hasUnsavedDrawing = canvasZones !== null || points.length > 0 || draftZones.length > 0
     || (hasAuxiliaryLine && JSON.stringify(lineZone) !== JSON.stringify(lineFor(activeType?.setting)))
@@ -653,6 +651,7 @@ export default function DetectionZoneMarking({
   };
 
   const persistZones = async ({ detectionName, priority, nextZones, lineOverride, laneName, doorAlertMode, doorNotification, lighting, specialSettings, settingMode }) => {
+    if (!canSaveZones) throw new Error('Saving zones is unavailable for this detection.');
     const saveSteelStack = settingMode === undefined ? isSteelStack : settingMode === STEEL_STACK_STOCK_SETTING_MODE;
     if (saveSteelStack) {
       for (const [index, zone] of nextZones.entries()) {
@@ -854,6 +853,14 @@ export default function DetectionZoneMarking({
     const nextZones = points.length >= minPointsToSave
       ? [...visibleZones, ...draftZones, makeZoneFromPoints(points, visibleZones.length + draftZones.length)]
       : [...visibleZones, ...draftZones];
+    if (activeType.settingType === ANONYMOUS_TRACKING) {
+      void handleSubmitSave({
+        detectionName: activeType.setting?.name || activeType.label,
+        priority: 'moderate',
+        zones: nextZones,
+      });
+      return;
+    }
     setPendingZones(
       isCheckInOut
         ? nextZones.map(zone => ({ ...zone, countMode: savedDetectionMode }))
@@ -1682,6 +1689,7 @@ export default function DetectionZoneMarking({
             hasLineContent={hasLineContent}
             minPointsToSave={minPointsToSave}
             saving={saving}
+            canSaveChanges={canSaveZones}
             canUndo={canUseUndo}
             canClearAll={canUseClearAll}
             onMaxArea={handleMaxArea}
@@ -1724,6 +1732,7 @@ export default function DetectionZoneMarking({
             {activeType && !isZoneFreeDetection && !isBlurredCameraDetection && (
               <ZoneSettingsPanel
                 zones={zones}
+                showAlertRules={activeType.settingType !== ANONYMOUS_TRACKING}
                 extraFields={extraFieldsFor(activeType.settingType)}
                 activeIndex={activeZoneIndex}
                 onSetActive={setActiveZoneIndex}
@@ -1764,7 +1773,7 @@ export default function DetectionZoneMarking({
               />
             )}
 
-            {activeType && !isZoneFreeDetection && !isBlurredCameraDetection && (
+            {activeType && activeType.settingType !== ANONYMOUS_TRACKING && !isZoneFreeDetection && !isBlurredCameraDetection && (
               <div style={{ background: 'var(--bg1)', border: '1px solid var(--bd)', borderRadius: 15, padding: 16 }}>
                 <div style={{ fontFamily: 'var(--disp)', fontWeight: 600, fontSize: 14, marginBottom: 5 }}>Alert Recipients</div>
                 <div style={{ fontSize: 11, color: 'var(--tx3)', marginBottom: 12 }}>
@@ -1832,7 +1841,7 @@ export default function DetectionZoneMarking({
         )}
       </div>
 
-      {embedded && zoneSettingsOpen && activeType && !isZoneFreeDetection && !isBlurredCameraDetection && createPortal(
+      {embedded && zoneSettingsOpen && canSaveZones && activeType && !isZoneFreeDetection && !isBlurredCameraDetection && createPortal(
         <div
           onClick={onZoneSettingsClose}
           style={{
@@ -1873,6 +1882,7 @@ export default function DetectionZoneMarking({
             {zones.length > 0 ? (
               <ZoneSettingsPanel
                 zones={zones}
+                showAlertRules={activeType.settingType !== ANONYMOUS_TRACKING}
                 extraFields={extraFieldsFor(activeType.settingType)}
                 activeIndex={activeZoneIndex}
                 onSetActive={setActiveZoneIndex}

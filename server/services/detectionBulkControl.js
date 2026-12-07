@@ -7,7 +7,7 @@ import { resolveDesiredDetectionState } from './detectionSchedule.resolver.js';
 import { assertCanEnableDetection } from '../core/v2/clientConfig/detectionLicense.service.js';
 import Response from '../utils/response.js';
 import logger from '../utils/logger.js';
-import { DETECTION_TYPES } from '../constants/detectionTypes.js';
+import { DETECTION_TYPES, isMovementTrackingSetting } from '../constants/detectionTypes.js';
 import { acquireDetectionControlLease } from './detectionControlLease.js';
 import { assertDetectionServiceSuccess, detectionServiceErrorMessage } from './detectionServiceResult.js';
 
@@ -158,6 +158,9 @@ async function runBulkJob(owner, job, lease) {
               view.nvrId = { _id: camera.nvrId };
               for (const [type, link] of Object.entries(camera.detections || {})) {
                 if (type === 'faceAuthenticationSettings' || !link?.id) continue;
+                const movementTracking = isMovementTrackingSetting(type);
+                if (movementTracking && !camera.detectionResumeTypes?.includes(type)) continue;
+                if (type === 'personMovementSettings' && ['checkin', 'checkout'].includes(camera.checkType)) continue;
                 const desired = await resolveDesiredDetectionState(view, type);
                 const scheduledEnable = desired.schedule ? desired.active : true;
                 item.detectionName = DETECTION_TYPES[type] || type;
@@ -166,7 +169,7 @@ async function runBulkJob(owner, job, lease) {
                 const settings = doc.settings || {};
                 const zones = settings.referencePoints?.[item.cameraId];
                 const hasZones = Array.isArray(zones) ? zones.length > 0 : Boolean(zones && Object.keys(zones).length);
-                if (!hasZones) continue;
+                if (!movementTracking && !hasZones) continue;
                 const enable = scheduledEnable;
                 if (enable && link.enabled && item.completedTypes?.includes(type)) continue;
                 if (enable) {

@@ -89,6 +89,7 @@ export const scheduleSchema = Joi.object({
 }).custom(validateScheduleWindows);
 
 const thresholdFieldsBySettingType = {
+  personTrackingNoFaceAuthSettings: ["person_threshold"],
   uniformDetectionSettings: ["person_threshold", "uniform_confidence"],
   personalProtectiveEquipmentSettings: [
     "person_threshold",
@@ -134,6 +135,13 @@ const lineCrossingCountModes = new Set(["entry", "exit", "all"]);
 
 class DetectionSettingsValidation {
   validateNewDetectorSettings(settingType, settings = {}) {
+    if (settingType === "personTrackingNoFaceAuthSettings") {
+      const point = Joi.array().items(Joi.number().min(0)).length(2);
+      const polygon = Joi.array().items(point).min(3);
+      return Joi.object({
+        referencePoints: Joi.object().pattern(/^[\da-f]{24}$/i, Joi.array().items(polygon)),
+      }).unknown(true).validate(settings, { convert: false });
+    }
     if (settingType === CASH_MOVEMENT_SETTING) {
       return Joi.object({
         zone_configs: Joi.array().items(Joi.object({

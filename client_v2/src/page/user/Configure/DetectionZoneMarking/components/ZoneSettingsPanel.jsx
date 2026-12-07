@@ -48,6 +48,7 @@ export default function ZoneSettingsPanel({
   isMachineOps = false,
   isDoor = false,
   isPosture = false,
+  showAlertRules = true,
   doorAlertMode = 'open',
   onDoorAlertModeChange,
   doorNotification = true,
@@ -258,8 +259,8 @@ export default function ZoneSettingsPanel({
                       </select>
                     </div>
                   )}
-                  {!isMachineOps && <WhatsAppRecipientSelect api={whatsappApi} value={z.whatsappRecipientIds} onChange={selected => onUpdateField(i, 'whatsappRecipientIds', selected)} />}
-                  {showZoneExtras && !isMachineOps && (
+                  {showAlertRules && !isMachineOps && <WhatsAppRecipientSelect api={whatsappApi} value={z.whatsappRecipientIds} onChange={selected => onUpdateField(i, 'whatsappRecipientIds', selected)} />}
+                  {showAlertRules && showZoneExtras && !isMachineOps && (
                   <div>
                     <label style={{ display: 'block', fontSize: 10, fontWeight: 600, color: 'var(--tx3)', marginBottom: 5 }}>
                       Telegram Channels
@@ -348,7 +349,7 @@ export default function ZoneSettingsPanel({
                       )}
                     </div>
                   )}
-                  {showZoneExtras && !isMachineOps && (
+                  {showAlertRules && showZoneExtras && !isMachineOps && (
                     <>
                       <ZoneScheduleFields
                         value={z.schedule}

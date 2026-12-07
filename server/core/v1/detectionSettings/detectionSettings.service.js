@@ -3,6 +3,7 @@ import Admin from "../admin/admin.model.js";
 import {
   dsLogicNamesFor,
   DETECTION_TYPES,
+  isMovementTrackingSetting,
   countPersonsSettings,
   genericObjectDetectionSettings,
   motionDetectionSettings,
@@ -1355,6 +1356,14 @@ class DetectionSettingService {
             ? "POST /stream (start)"
             : "POST /stream/stop";
       try {
+        if (shouldEnable && isMovementTrackingSetting(settingType)) {
+          if (settingType === "personMovementSettings" && ["checkin", "checkout"].includes(channel.checkType)) {
+            throw new Error("Face Auth movement detection requires an interior camera");
+          }
+          const { assertCanEnableDetection } = await import("../../v2/clientConfig/detectionLicense.service.js");
+          const access = await assertCanEnableDetection({ adminId, channelId: cameraId, settingType });
+          if (!access.ok) throw new Error(access.message);
+        }
         if (await Admin.exists({ _id: adminId, 'detectionControlLock.expiresAt': { $gt: new Date() },
           'detectionControlLock.token': { $ne: req.detectionControlToken || null } })) {
           throw new Error('Another detection action is running. The saved schedule will be applied after it finishes.');

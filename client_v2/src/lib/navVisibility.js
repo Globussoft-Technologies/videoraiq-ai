@@ -6,6 +6,9 @@ import { hasLiveDemoPlan } from '@/utils/jwt';
 export const LOGS_TOUR_KEY = 'logs-records';
 
 export function isModuleAllowed(item, modules) {
+  if (item?.moduleKey === 'movementTracking') {
+    return modules?.movementTracking?.movementHistory !== false;
+  }
   if (!IS_LICENSING_ENABLED) return true;
   if (!item?.moduleKey) return true;
   if (!modules) return false;

@@ -9,6 +9,7 @@ import sessionModel from "./core/v2/sessions/sessions.model.js";
 import adminModel from "./core/v1/admin/admin.model.js";
 import Channel from "./core/v1/channels/channels.model.js";
 import {
+  getDetectionAllocationCameras,
   getLicenseState,
   isLicensingEnforced,
 } from "./core/v2/clientConfig/detectionLicense.service.js";
@@ -67,7 +68,7 @@ export const getDetectionLicenseSnapshot = async ({ adminId, userId }) => {
     remaining: Math.max(state.purchasedCameras - state.licenseCameras.length, 0),
     allowedDetections: [...state.allocations.keys()],
     detections: [...state.allocations.entries()].map(([settingType, cameraAllocation]) => {
-      const cameras = state.byType.get(settingType) || [];
+      const cameras = getDetectionAllocationCameras(state, settingType);
       const assigned = state.cameraAssignments.get(settingType);
       return {
         settingType,
@@ -239,6 +240,10 @@ export const initSocket = (server) => {
           const admin = await adminModel.findById(adminId).select("moduleConfig").lean();
           if (admin) {
             io.emit(`moduleConfig_${adminId}`, { modules: admin.moduleConfig || {} });
+            if (update.moduleKey === "movementTracking") {
+              const { default: logsConfigService } = await import("./core/v2/logsConfiguration/logsConfiguration.service.js");
+              await logsConfigService.refreshAndBroadcastLogsConfig(adminId);
+            }
           }
           return;
         }
@@ -275,13 +280,13 @@ export const initSocket = (server) => {
               cameraId &&
               settingType
             ) {
-              const { revokeDetectionOnCamera } = await import(
+              const { revokeAllocatedDetectionOnCamera } = await import(
                 "./core/v2/clientConfig/detectionLicense.service.js"
               );
               const admin = userId
                 ? { user_id: userId }
                 : await adminModel.findById(adminId).select("user_id").lean();
-              const result = await revokeDetectionOnCamera({
+              const result = await revokeAllocatedDetectionOnCamera({
                 adminId,
                 userId: admin?.user_id || userId,
                 cameraId,
