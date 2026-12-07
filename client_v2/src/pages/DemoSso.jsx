@@ -15,8 +15,15 @@ export default function DemoSso() {
 
   async function post(path, body = {}) {
     const base = new URL(import.meta.env.VITE_BACKEND, location.origin);
-    // This protocol intentionally requires a same-origin API reverse proxy.
-    if (base.origin !== location.origin || base.protocol !== 'https:') throw new Error('Demo sign-in is not configured for this host.');
+    // Cross-origin API access is opt-in to one deployment-controlled HTTPS origin.
+    // Never take an API URL from Suite, the handoff URL or browser storage.
+    const configuredOrigin = import.meta.env.VITE_DEMO_SSO_API_ORIGIN || '';
+    const trusted = configuredOrigin ? new URL(configuredOrigin) : null;
+    if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash ||
+        (base.origin !== location.origin && (!trusted || trusted.protocol !== 'https:' ||
+          trusted.origin !== configuredOrigin || trusted.origin !== base.origin))) {
+      throw new Error('Demo sign-in is not configured for this host.');
+    }
     const response = await fetch(`${base.href.replace(/\/$/, '')}/auth/demo-sso/${path}`, {
       method: 'POST', credentials: 'include', redirect: 'error',
       headers: { 'Content-Type': 'application/json', ...(await sessionHeaders()) },
