@@ -123,7 +123,11 @@ export default function AgentReport({ report, sources = [], actionResult, entity
       {report.time_range && <small>Resolved window {report.time_range.start || report.time_range[0]} → {report.time_range.end || report.time_range[1]}</small>}
     </div>}</div>
     <button type="button" className={`agent-report-copy${copyState === 'Copied' ? ' copied' : ''}`} onClick={copy} aria-label="Copy response" title="Copy response">{copyState === 'Copied' ? <Check size={14} /> : <Copy size={14} />}{copyState}</button>
-    {report.warnings?.filter((warning) => !/no structured evidence[- ]backed report was produced/i.test(String(warning))).map((warning, index) => <div className="agent-report-warning" key={index}><AlertTriangle size={16} /><span>{warning}</span></div>)}
+    {report.warnings?.filter((warning) => {
+      const text = String(warning).trim();
+      return !/no structured evidence[- ]backed report was produced/i.test(text)
+        && !/^Full requested coverage was not established by authoritative data\.?$/i.test(text);
+    }).map((warning, index) => <div className="agent-report-warning" key={index}><AlertTriangle size={16} /><span>{warning}</span></div>)}
     {stats.some(([, value]) => value != null && value !== 0) && <><div className="agent-report-stats">{stats.map(([label, value]) => <div key={label}><strong>{value == null ? 'Unknown' : value}</strong><small>{label}</small></div>)}</div>{report.sampling_method && <small>Sampling: {report.sampling_method}</small>}</>}
 {report.findings?.length > 0 && <section><h3>Findings</h3>{report.findings.map((finding, index) => <div className={`agent-report-item ${finding.kind || "observation"}`} key={index}><span className={`agent-report-badge ${finding.kind}`}>{words(finding.kind)}</span><p>{finding.statement}</p></div>)}</section>}
     {report.recommendations?.length > 0 && <section><h3>Recommendations</h3>{report.recommendations.map((item, index) => <div className={`agent-report-item recommendation ${item.priority || "medium"}`} key={index}><span className={`agent-report-badge ${item.priority}`}>{words(item.priority)}</span> <span className="agent-report-badge">{words(item.category)}</span>{item.owner && <small> Owner: {item.owner}</small>}<p>{item.text}</p>{item.follow_up && <p>→ Follow-up: {item.follow_up}</p>}</div>)}</section>}

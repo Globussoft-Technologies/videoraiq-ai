@@ -1,4 +1,5 @@
 import { subscriptionHasStarted } from '../../../services/subscriptionStart.js';
+import { loadAmemberSubscriptions } from '../../../services/amemberSubscriptionAccess.js';
 import { subscriptionSnapshotUpdate } from '../../../services/subscriptionSnapshot.js';
 import { issueBrowserTokens, refreshBrowserTokens, logoutBrowserSession } from './refreshToken.service.js';
 import { generateToken } from "../../../middlewares/decodeToken.js";
@@ -1505,6 +1506,14 @@ return bypassUsers.find(
         return res.status(403).json({ message: "Invalid credentials" });
       }
 
+      if (!trustedSsoUserData && !bypassUser && userData.user_id && !this.isPlanActive(userData)) {
+        try {
+          userData.subscriptions = await loadAmemberSubscriptions(userData.user_id);
+        } catch {
+          return res.status(503).json({ ok: false, message: "Unable to verify your subscription. Please try again." });
+        }
+      }
+
       if (!this.isPlanActive(userData)) {
         // Persist pause intent before stopping detection and face-auth streams.
         // Cleanup failures must not prevent the expired-plan response.
@@ -1945,9 +1954,36 @@ return bypassUsers.find(
 
       // The current account state overrides the subscription cached in a JWT.
       // In particular, aMember access may have been deleted since login.
+      let renewedToken;
       if (decoded.adminId) {
-        const owner = await Admin.findById(decoded.adminId).select('streamsStopped').lean();
-        if (owner?.streamsStopped) {
+        const owner = await Admin.findById(decoded.adminId)
+          .select('user_id login streamsStopped subscriptionSnapshot subscriptionRecovery').lean();
+        const hasStalePlan = decoded.userSubscriptionType && !this.isPlanActive(decoded);
+        const needsPlanCheck = owner && (owner.streamsStopped || hasStalePlan);
+        if (needsPlanCheck) {
+          try {
+            const bypass = (config.has('bypass_users') ? config.get('bypass_users') : [])
+              .find(item => item.login === owner.login);
+            const subscriptions = bypass
+              ? { bypass: bypass.expire }
+              : /^\d+$/.test(String(owner.user_id))
+                ? await loadAmemberSubscriptions(owner.user_id)
+                : {};
+            if (this.isPlanActive({ subscriptions })) {
+              await activateSubscription(owner, subscriptions);
+              decoded.userSubscriptionType = subscriptions;
+              renewedToken = jwt.sign(decoded, this.secretKey, { algorithm: 'HS512' });
+              res.set('Cache-Control', 'no-store');
+            }
+          } catch {
+            return res.status(503).json({
+              success: false,
+              code: 'SUBSCRIPTION_CHECK_UNAVAILABLE',
+              message: 'Unable to verify your subscription. Please try again.',
+            });
+          }
+        }
+        if (needsPlanCheck && !renewedToken) {
           return res.status(403).json({
             success: false,
             code: 'SUBSCRIPTION_EXPIRED',
@@ -1962,6 +1998,7 @@ return bypassUsers.find(
         .json({
           success: true,
           type: "user-token",
+          ...(renewedToken ? { token: renewedToken } : {}),
           data: { ...decoded, user_id: decoded.user_id ? parseInt(decoded.user_id) : decoded.user_id },
           // Echo back whatever session id this tab already sent (validated above by
           // enforceRequestSession) so IsAuth.jsx can re-persist the vq_session_id

@@ -169,13 +169,17 @@ export default function ChatInput({ onSend, sending, lockReason, conversationId,
     </div>}
     <div className="agent-input">
       {voiceState !== 'idle' ? <div className={`agent-voice-state ${voiceState}`} role="status"><span className="agent-voice-dot" /><span>{voiceState === 'starting' ? 'Starting microphone…' : voiceState === 'recording' ? 'Listening…' : 'Processing…'}</span><div className="agent-waveform" aria-label="Audio activity">{Array.from({ length: 10 }, (_, index) => <i key={index} style={{ height: `${5 + voiceLevel * (8 + (index % 4) * 3)}px`, animationDelay: `${index * .07}s` }} />)}</div>{voiceState === 'recording' && <button type="button" onClick={stopVoice} aria-label="Stop recording"><Square size={14} />Stop</button>}<button type="button" onClick={cancelVoice} aria-label="Cancel recording"><X size={15} /></button></div> : <><textarea ref={textInput} onPaste={handlePaste} value={value} rows={1} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onChange={(event) => { setValue(event.target.value); setCommandIndex(0); setDismissCommands(false); }} onKeyDown={commandKeys} placeholder={placeholder} aria-label="Message VideoraAI" /><div className="agent-input-actions">
+        {/*
         <div className="agent-input-tools">
           <button type="button" className="agent-tool" title="Attach image" aria-label="Attach image" disabled={busy} onClick={() => imageInput.current?.click()}><ImagePlus size={18} /></button>
           <button type="button" className="agent-tool" title="Attach PDF" aria-label="Attach PDF" disabled={busy} onClick={() => pdfInput.current?.click()}><Paperclip size={18} /></button>
         </div>
+        */}
         <div className="agent-input-submit"><span className="agent-input-hint">Enter to send</span><button type="button" className="agent-tool" title="Record voice" aria-label="Start voice recording" disabled={busy} onClick={startVoice}><Mic size={18} /></button><button className="agent-send" type="submit" title="Send message" aria-label="Send message" disabled={!value.trim() || value.trim().length > 16000 || (busy && !commandInput)}>{sending ? <span className="agent-send-spinner" /> : <Send size={18} />}</button></div></div></>}
+      {/*
       <input ref={imageInput} type="file" accept="image/jpeg,image/png" hidden onChange={handleFileSelection} />
       <input ref={pdfInput} type="file" accept=".pdf,application/pdf" hidden onChange={handleFileSelection} />
+      */}
     </div><p className="agent-composer-note">{lockReason || (sending ? 'Sending…' : 'The agent can make mistakes. Every change needs your explicit approval, and nothing changes from chat text alone.')}</p>{value.length > 12800 && <small>{value.length}/16,000 characters</small>}
   </form>;
 }

@@ -400,6 +400,12 @@ export default function IsAuth({ children }) {
           return false;
         }
 
+        if (revokedCode === 'SUBSCRIPTION_CHECK_UNAVAILABLE') {
+          setFailure(authFailure(result.body || result, response));
+          setIsLoading(false);
+          return false;
+        }
+
         if (!result?.success) {
           await logout();
           setIsLoading(false);
@@ -410,7 +416,8 @@ export default function IsAuth({ children }) {
         // decodeToken echoes back whatever sessionId this tab already sent
         // (validated) — re-persist it so a long-lived tab's cookie never
         // silently expires out from under the socket/presence tracking.
-        if (result.sessionId) setSessionId(result.sessionId);
+        if (result.token) saveAccessToken(result.token, result.sessionId);
+        else if (result.sessionId) setSessionId(result.sessionId);
         localSetupRef.current = isLocalSetup();
         setUser(result.data);
         if (initial) setIsLoading(false);

@@ -89,9 +89,10 @@ function LiveAgentUI({ mode = 'full', onClose, onExpand, panelPosition, onPanelP
   const { theme } = useTheme();
   const rootRef = useRef(null);
   const [panelWidth, setPanelWidth] = useState(() => typeof window === 'undefined' ? 9999 : window.innerWidth);
-  const isNarrow = panelWidth < NARROW_PX;
+  const isNarrow = compact || panelWidth < NARROW_PX;
   const [sidebarMode, setSidebarMode] = useState(readMode);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [popupHistoryLoading, setPopupHistoryLoading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -166,7 +167,19 @@ function LiveAgentUI({ mode = 'full', onClose, onExpand, panelPosition, onPanelP
 
   const changeMode = (mode) => { setSidebarMode(mode); try { localStorage.setItem(MODE_KEY, mode); } catch { /* The layout still works without storage. */ } };
   const closeMobile = useCallback(() => setMobileOpen(false), []);
-  const toggleSidebar = () => { if (isNarrow) setMobileOpen((open) => !open); else changeMode(sidebarMode === 'collapsed' ? 'full' : 'collapsed'); };
+  const toggleSidebar = () => {
+    if (!isNarrow) {
+      changeMode(sidebarMode === 'collapsed' ? 'full' : 'collapsed');
+      return;
+    }
+    setMobileOpen(!mobileOpen);
+    if (compact && !mobileOpen && !popupHistoryLoading) {
+      setPopupHistoryLoading(true);
+      refreshList()
+        .catch(() => showInputToast('Could not load conversations. Try again.'))
+        .finally(() => setPopupHistoryLoading(false));
+    }
+  };
   const startNew = useCallback(async () => { try { endVoice(); clearNewChatDraft(); await newChat(); setComposerVersion((version) => version + 1); setHistoryError(''); } catch { setHistoryError('Could not create a conversation. Try again.'); } }, [endVoice, newChat]);
   useEffect(() => {
     const onShortcut = (event) => {
@@ -318,10 +331,10 @@ function LiveAgentUI({ mode = 'full', onClose, onExpand, panelPosition, onPanelP
   return <div ref={rootRef} className={`agent-ui agent-workspace ${messages.length ? 'agent-has-thread' : ''} ${compact ? 'agent-compact' : ''} ${isNarrow ? 'agent-narrow' : ''}`} data-agent-theme={theme} style={compact ? panelPosition : undefined}>
     <div className="agent-glow agent-g1" /><div className="agent-glow agent-g2" />
     <svg className="agent-watermark" viewBox="0 0 100 100" aria-hidden="true"><path d="M10 15 50 85 90 15" fill="none" stroke="var(--ac, #6a2fe0)" strokeWidth="14" strokeLinecap="round" strokeLinejoin="round" /></svg>
-    {!compact && <ChatHistorySidebar conversationSwitch={switchInSidebar ? conversationSwitch : null} mode={sidebarMode} mobileOpen={mobileOpen} isNarrow={isNarrow} onModeChange={changeMode} onToggle={toggleSidebar} onMobileClose={closeMobile} conversations={conversations} activeId={activeId} onSelect={openChat} onNew={startNew} onRename={rename} onDelete={setDeleteTarget} loading={historyLoading} onError={showInputToast} getConversation={agentApi.get} />}
+    {(!compact || mobileOpen) && <ChatHistorySidebar conversationSwitch={switchInSidebar ? conversationSwitch : null} mode={compact ? 'full' : sidebarMode} mobileOpen={mobileOpen} isNarrow={isNarrow} onModeChange={changeMode} onToggle={toggleSidebar} onMobileClose={closeMobile} conversations={conversations} activeId={activeId} onSelect={openChat} onNew={startNew} onRename={rename} onDelete={setDeleteTarget} loading={compact ? popupHistoryLoading : historyLoading} onError={showInputToast} getConversation={agentApi.get} />}
     <main className="agent-main">
       <div className="agent-main-content">
-        <div className="agent-page-header"><Header compact={compact} conversationSwitch={compact ? conversationSwitch : null} sidebarCollapsed={sidebarMode === 'collapsed' && !isNarrow && !mobileOpen} onToggleSidebar={toggleSidebar} onToggleExpand={toggleExpand} onNew={startNew} onClose={closeAgent} onPanelPointerDown={onPanelPointerDown} /></div>
+        <div className="agent-page-header"><Header compact={compact} conversationSwitch={compact ? conversationSwitch : null} sidebarCollapsed={sidebarMode === 'collapsed' && !isNarrow && !mobileOpen} historyOpen={mobileOpen} onToggleSidebar={toggleSidebar} onToggleExpand={toggleExpand} onNew={startNew} onClose={closeAgent} onPanelPointerDown={onPanelPointerDown} /></div>
         <div className={`agent-app ${voiceView ? 'agent-voice-app' : ''} ${capabilitiesOpen ? 'show-capabilities' : ''}`}>{capabilitiesOpen && !isNarrow && !compact && <CapabilitiesDrawer onClose={() => setCapabilitiesOpen(false)} theme={theme} />}
           {!compact && !switchInSidebar && conversationSwitch}
           {voiceView ? <VoicePanel voice={voice} onShowChat={showChat} busy={sending || threadLoading || hasPendingApproval} lockReason={composerLock} />
