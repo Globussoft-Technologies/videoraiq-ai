@@ -147,7 +147,9 @@ const attendanceMeta = (item, region, convertToRegionTime) => {
   // and last check-out — same pairing the Break Logs dialog totals up.
   const breakCount = Number.isFinite(item.breakCount) ? item.breakCount : 0;
   const breakMins = Number.isFinite(item.breakMinutes) ? Math.max(0, item.breakMinutes) : 0;
-  const breakStr = breakCount > 0 ? `${Math.floor(breakMins / 60)}h ${breakMins % 60}m` : '--';
+  const breakStr = breakCount > 0
+    ? `${String(Math.floor(breakMins / 60)).padStart(2, '0')}:${String(breakMins % 60).padStart(2, '0')}`
+    : '--';
 
   return {
     checkInStr,
@@ -266,7 +268,7 @@ export const buildColumns = ({ dispatch, sortField, sortOrder, region, convertTo
     },
     {
       accessorKey: 'break',
-      header: 'Break',
+      header: 'Break Time (HH:MM)',
       cell: ({ row }) => {
         const { breakStr, breakCount } = attendanceMeta(row.original, region, convertToRegionTime);
         return (
