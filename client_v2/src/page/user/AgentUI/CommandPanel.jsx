@@ -1,5 +1,6 @@
 ﻿import { useEffect, useId, useRef, useState } from 'react';
-import { Activity, CalendarDays, CheckCircle2, ChevronRight, CircleGauge, Command, Download, FileText, Gauge, LoaderCircle, MessageSquare, Search, ShieldCheck, Terminal, Video, X } from 'lucide-react';
+import { Activity, CalendarDays, CheckCircle2, ChevronRight, CircleGauge, Command, Download, FileCode2, FileText, Gauge, LoaderCircle, MessageSquare, Search, ShieldCheck, Terminal, Video, X } from 'lucide-react';
+import { visibleCommands } from './slashCommands';
 import AgentMarkdown from './AgentMarkdown';
 import GuideSlides from './GuideSlides';
 import SingleDatePicker from '@/components/SingleDatePicker';
@@ -8,7 +9,6 @@ const action = 'inline-flex min-h-9 items-center justify-center gap-2 rounded-lg
 const secondary = action + ' border-[var(--agent-line)] bg-[var(--agent-bg3)] hover:bg-[var(--agent-bg2)]';
 const primary = action + ' border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700';
 const field = 'min-h-10 rounded-lg border border-[var(--agent-line)] bg-[var(--agent-bg3)] px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-indigo-500';
-const noAiCommands = new Set(['help', 'chats', 'context', 'status', 'report', 'export', 'guide', 'stop', 'cameras', 'license', 'licence', 'new', 'clear', 'rename', 'delete', 'add_nvr']);
 
 function helpData(result) {
   const fromApi = Array.isArray(result.commands) ? result.commands.map((command) => ({
@@ -26,8 +26,9 @@ function helpData(result) {
   const fromTable = [...String(result.message || '').matchAll(/\|\s*`?(\/[-a-z0-9_]+(?:\s+<[^>`|]+>)?)`?\s*\|\s*([^|\r\n]+)\s*\|/gi)].map((match) => ({
     name: match[1].slice(1).split(/\s/)[0], usage: match[1], summary: match[2].trim(), aliases: [],
   }));
-  const commands = fromApi.length ? fromApi : fromMessage.length ? fromMessage : fromTable;
-  const commandLines = new Set(commands.map((command) => `${command.usage} ${command.summary}`));
+  const entries = fromApi.length ? fromApi : fromMessage.length ? fromMessage : fromTable;
+  const commands = visibleCommands(entries);
+  const commandLines = new Set(entries.map((command) => `${command.usage} ${command.summary}`));
   let intro = lines.filter((line) => !commandLines.has(line) && !/^\|?\s*-{2,}/.test(line)).join('\n');
   const tableStart = intro.search(/\|\s*command\s*\|/i);
   if (tableStart >= 0) intro = intro.slice(0, tableStart).trim();
@@ -69,7 +70,6 @@ function CommandMessageCard({ result, title, subtitle, Icon = Activity }) {
     <header className="flex items-center gap-3 border-b border-[var(--agent-line)] bg-[var(--agent-bg2)] px-4 py-3">
       <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-indigo-500/10 text-indigo-600"><Icon size={18} aria-hidden="true" /></span>
       <span className="min-w-0 flex-1"><h3 className="text-sm font-semibold">{title}</h3><p className="mt-0.5 text-xs text-[var(--agent-muted)]">{subtitle}</p></span>
-      <span className="rounded-full bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">No AI</span>
     </header>
     <div className="px-4 py-4"><AgentMarkdown text={result.message || 'No details were returned.'} /></div>
   </section>;
@@ -95,7 +95,7 @@ function ContextCard({ result }) {
     <div className="overflow-hidden rounded-2xl border border-[var(--agent-line)] bg-[var(--agent-bg3)] shadow-sm">
       <header className="flex items-center gap-3 border-b border-[var(--agent-line)] bg-[var(--agent-bg2)] px-4 py-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-indigo-500/10 text-indigo-600"><CircleGauge size={18} aria-hidden="true" /></span>
-        <span className="min-w-0 flex-1"><h3 className="text-sm font-semibold">Chat context</h3><p className="mt-0.5 text-xs text-[var(--agent-muted)]">Usage, compaction and message limits</p></span>
+        <span className="min-w-0 flex-1"><h3 className="text-sm font-semibold">Chat context</h3><p className="mt-0.5 text-xs text-[var(--agent-muted)]">Chat usage and message limits</p></span>
         {usage !== null && <span className="rounded-full bg-indigo-500/10 px-2 py-1 text-xs font-semibold text-indigo-700 dark:text-indigo-300">{usage}% used</span>}
       </header>
       <div className="space-y-3 p-4">
@@ -110,9 +110,9 @@ function ContextCard({ result }) {
           {characterPercent !== null && <p className="mt-2 text-[11px] text-[var(--agent-muted)]">Characters are at {characterPercent}% of the available context.</p>}
         </div>}
         {context?.auto_compact && <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--agent-line)] bg-[var(--agent-bg2)] px-3 py-2 text-xs">
-          <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 font-medium ${context.auto_compact.enabled ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-slate-500/10 text-[var(--agent-muted)]'}`}><CheckCircle2 size={13} aria-hidden="true" />Auto-compact {context.auto_compact.enabled ? 'on' : 'off'}</span>
-          <span className="text-[var(--agent-muted)]">{context.auto_compact.enabled ? `Runs at ${context.auto_compact.at_percent}% and keeps the latest ${context.auto_compact.keep_turns} turns.` : 'Messages stay in the chat until you compact them.'}</span>
-          <span className="ml-auto text-[var(--agent-muted)]">Compacted {numberValue(context.compactions)}×</span>
+          <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 font-medium ${context.auto_compact.enabled ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-slate-500/10 text-[var(--agent-muted)]'}`}><CheckCircle2 size={13} aria-hidden="true" />Automatic summaries {context.auto_compact.enabled ? 'on' : 'off'}</span>
+          <span className="text-[var(--agent-muted)]">{context.auto_compact.enabled ? `Summarizes earlier messages at ${context.auto_compact.at_percent}% capacity and keeps the latest ${context.auto_compact.keep_turns} exchanges.` : 'Use /compact to summarize earlier messages.'}</span>
+          <span className="ml-auto text-[var(--agent-muted)]">Summaries {numberValue(context.compactions)}×</span>
         </div>}
       </div>
     </div>
@@ -156,16 +156,15 @@ export default function CommandPanel({ result, onClose, onOpenChat, onDownload, 
     <header className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--agent-line)] bg-[var(--agent-bg3)] px-5 py-3">
       <h2 id={titleId} className="flex items-center gap-2 font-mono text-sm font-semibold"><Terminal size={16} className="text-[var(--agent-purple)]" aria-hidden="true" />/{result.command}</h2>
       <div className="flex items-center gap-3">
-        {noAiCommands.has(result.command) && <span className="rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[11px] text-emerald-700 dark:text-emerald-300">No AI</span>}
         <button type="button" className="rounded-lg p-2 text-[var(--agent-muted)] hover:bg-[var(--agent-bg2)]" aria-label="Close command result" onClick={onClose}><X size={16} /></button>
       </div>
     </header>
     <div className="space-y-4 p-5">
-      {result.command === 'help' ? <HelpCards result={result} onRunCommand={selectCommand} /> :
+      {result.command === 'export' ? <h3 className="text-base font-semibold">Download this conversation</h3> :
+        result.command === 'help' ? <HelpCards result={result} onRunCommand={selectCommand} /> :
         result.command === 'context' && (result.context || result.hourly) ? <ContextCard result={result} /> :
         result.command === 'license' || result.command === 'licence' ? <CommandMessageCard result={result} title="License overview" subtitle="Camera capacity and detection allowances" Icon={ShieldCheck} /> :
         result.command === 'cameras' ? <CommandMessageCard result={result} title="Camera inventory" subtitle="Coverage and camera health across your sites" Icon={Video} /> :
-        result.command === 'status' ? <CommandMessageCard result={result} title="Connection status" subtitle="Assistant, backend and workspace health" Icon={Activity} /> :
         result.message && <div className="rounded-xl border border-[var(--agent-line)] bg-[var(--agent-bg2)] px-4 py-3"><AgentMarkdown text={result.message} /></div>}
       {Array.isArray(result.items) && <div className="grid gap-2">{result.items.length === 0 ? <p className="rounded-xl border border-dashed border-[var(--agent-line)] p-5 text-center text-sm text-[var(--agent-muted)]">No chats yet.</p> :
         result.items.map((chat) => <button key={chat.id} type="button" className={secondary + ' w-full text-left'} onClick={() => onOpenChat(chat.id)}>
@@ -173,13 +172,19 @@ export default function CommandPanel({ result, onClose, onOpenChat, onDownload, 
           <span className="min-w-0 flex-1 truncate">{chat.title || 'New chat'}</span>
           <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-[var(--agent-muted)]" />
         </button>)}</div>}
-      {result.downloads && <div className="flex flex-wrap gap-2">{['md', 'pdf'].filter((format) => result.downloads[format]).map((format) => {
+      {result.command === 'export' && <div className="grid gap-3 sm:grid-cols-2">{[
+        { format: 'pdf', label: 'PDF', description: 'Formatted transcript', icon: FileText, colors: 'bg-rose-700 hover:bg-rose-800 border-rose-800' },
+        { format: 'md', label: 'Markdown (.md)', description: 'Editable transcript', icon: FileCode2, colors: 'bg-indigo-700 hover:bg-indigo-800 border-indigo-800' },
+      ].map(({ format, label, description, icon: FormatIcon, colors }) => {
         const pending = downloading === format;
-        const Icon = pending ? LoaderCircle : Download;
-        return <button key={format} type="button" className={format === 'pdf' ? primary : secondary} disabled={Boolean(downloading)} aria-busy={pending} onClick={async () => {
+        return <button key={format} type="button" className={action + ' justify-start gap-3 rounded-xl px-4 py-3 text-left text-white ' + colors} disabled={Boolean(downloading)} aria-busy={pending} onClick={async () => {
           setDownloading(format);
           try { await onDownload(format); } finally { setDownloading(null); }
-        }}><Icon size={15} className={pending ? 'animate-spin' : undefined} aria-hidden="true" />{format === 'md' ? 'Markdown (.md)' : 'PDF'}</button>;
+        }}>
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white/15">{pending ? <LoaderCircle size={17} className="animate-spin" aria-hidden="true" /> : <FormatIcon size={17} aria-hidden="true" />}</span>
+          <span className="flex-1"><strong className="block">{label}</strong><span className="block text-xs">{pending ? 'Preparing download' : description}</span></span>
+          <Download size={15} aria-hidden="true" />
+        </button>;
       })}</div>}
       {result.guides?.length > 0 && <div role="group" aria-label="Pick a guide" className="flex flex-wrap gap-2">
         {result.guides.map((item) => {

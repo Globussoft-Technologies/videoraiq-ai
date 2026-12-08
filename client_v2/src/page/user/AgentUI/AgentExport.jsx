@@ -15,7 +15,8 @@ import { saveBlob, yieldToBrowser } from './downloadUtils.js';
 
 const formatsFor = (item) => {
   const formats = Array.isArray(item?.formats) ? item.formats : [item?.format];
-  return formats.map((format) => format === 'excel' ? 'xlsx' : format).filter((format) => ['csv', 'pdf', 'xlsx'].includes(format));
+  const available = formats.map((format) => format === 'excel' ? 'xlsx' : format);
+  return ['pdf', 'xlsx'].filter((format) => available.includes(format));
 };
 
 const reportDate = (value) => String(value || '').slice(0, 10);
@@ -335,12 +336,12 @@ export default function AgentExport({ ui, exportText = '' }) {
     download();
   }, [isExport, ui]);
 
-  if (!isExport || !items.length) return null;
   const formats = [...new Set(items.flatMap(formatsFor))];
+  if (!isExport || !formats.length) return null;
 
   return <div className="agent-export-card" role="group" aria-label="Report downloads">
     <div className="agent-export-actions">
-      {formats.map((format) => <button key={format} type="button" disabled={busy} onClick={() => download(format)} aria-busy={busy}>{busy ? <LoaderCircle className="agent-download-spinner" size={13} /> : <Download size={13} />}{busy ? 'Downloading...' : format === 'xlsx' ? 'Excel' : format.toUpperCase()}</button>)}
+      {formats.map((format) => <button key={format} data-format={format} type="button" disabled={busy} onClick={() => download(format)} aria-busy={busy}>{busy ? <LoaderCircle className="agent-download-spinner" size={13} /> : <Download size={13} />}{busy ? 'Downloading...' : format === 'xlsx' ? 'Excel' : format.toUpperCase()}</button>)}
     </div>
     {status && <small role="status" aria-live="polite">{busy && <LoaderCircle className="agent-download-spinner" size={12} />}{status}</small>}
   </div>;

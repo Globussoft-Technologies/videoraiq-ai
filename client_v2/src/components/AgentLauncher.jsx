@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import AgentUI from '@/page/user/AgentUI/AgentUI';
+import { readActiveAgentChat } from '@/page/user/AgentUI/useAgentConversations';
 
 function useDraggablePosition(key, initial) {
   const [position, setPosition] = useState(() => {
@@ -55,17 +56,24 @@ export default function AgentLauncher() {
   const [labelPlacement, setLabelPlacement] = useState('left');
   const labelTimer = useRef(null);
   const launcherRef = useRef(null);
+  const wasFullChat = useRef(location.pathname === '/agent');
   const launcher = useDraggablePosition('videora_agent_launcher_position', { right: 24, bottom: 20 });
   const panel = useDraggablePosition('videora_agent_panel_position', { right: 16, bottom: 16 });
 
   useLayoutEffect(() => {
-    if (location.pathname === '/agent' || location.state?.agentOpenCompact === false) setInitialChatId(null);
-    if (location.state?.agentOpenCompact === true) setOpen(true);
-    if (location.state?.agentOpenCompact === false) setOpen(false);
-    if (location.state?.agentOpenCompact === true && location.state.agentCompactChatId !== undefined) {
-      const { agentCompactChatId, ...state } = location.state;
-      setInitialChatId(agentCompactChatId);
-      navigate(location.pathname + location.search + location.hash, { replace: true, state });
+    const leftFullChat = wasFullChat.current && location.pathname !== '/agent';
+    wasFullChat.current = location.pathname === '/agent';
+    if (wasFullChat.current) return;
+    const { agentOpenCompact, agentCompactChatId, ...state } = location.state || {};
+    if (agentOpenCompact === false) {
+      setOpen(false);
+      setInitialChatId(null);
+    } else if (leftFullChat || agentOpenCompact === true) {
+      setInitialChatId(agentCompactChatId !== undefined ? agentCompactChatId : readActiveAgentChat());
+      setOpen(true);
+      if (agentCompactChatId !== undefined) {
+        navigate(location.pathname + location.search + location.hash, { replace: true, state });
+      }
     }
   }, [location, navigate]);
   useEffect(() => () => window.clearTimeout(labelTimer.current), []);
@@ -102,7 +110,7 @@ export default function AgentLauncher() {
       <button type="button" className="vai-btn" aria-label="Open VideoraAI chat" onPointerMove={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();
         setLook({ x: Math.max(-2.5, Math.min(2.5, (event.clientX - rect.left - rect.width / 2) / 12)), y: Math.max(-2.5, Math.min(2.5, (event.clientY - rect.top - rect.height / 2) / 12)) });
-      }} onPointerLeave={() => setLook({ x: 0, y: 0 })} onClick={() => { if (!launcher.consumeMove()) setOpen(true); }}>
+      }} onPointerLeave={() => setLook({ x: 0, y: 0 })} onClick={() => { if (!launcher.consumeMove()) { setInitialChatId(readActiveAgentChat()); setOpen(true); } }}>
         <span className="vai-aura" /><span className="vai-orbit" /><span className="vai-frame" /><span className="vai-rec" /><span className="vai-gloss" />
         <svg className="vai-face" viewBox="0 0 64 64" aria-hidden="true"><rect x="11" y="28" width="4" height="10" rx="2" fill="#fff" opacity=".85" /><rect x="49" y="28" width="4" height="10" rx="2" fill="#fff" opacity=".85" /><path d="M32 21v-5" stroke="#fff" strokeWidth="2" strokeLinecap="round" /><circle className="vai-ant" cx="32" cy="14" r="2.6" fill="#9fe8ff" /><rect x="16" y="21" width="32" height="25" rx="11" fill="#fff" /><rect x="19.5" y="24.5" width="25" height="18" rx="8" fill="#1b1250" /><g className="vai-look" style={{ transform: `translate(${look.x}px,${look.y}px)` }}><ellipse className="vai-eye" cx="27" cy="33" rx="2.8" ry="3.6" fill="#9fe8ff" /><ellipse className="vai-eye" cx="37" cy="33" rx="2.8" ry="3.6" fill="#9fe8ff" /><circle className="vai-eye-shine" cx="26.2" cy="31.5" r=".85" fill="#fff" /><circle className="vai-eye-shine" cx="36.2" cy="31.5" r=".85" fill="#fff" /></g></svg>
       </button>

@@ -158,7 +158,7 @@ function Step({ number, label, reached, current }) {
   </div>;
 }
 
-export default function AgentNvrForm({ initialMode, withheld, onClose, onChanged, actionId }) {
+export default function AgentNvrForm({ initialMode, withheld, onClose, onDismiss, onChanged, actionId }) {
   const dialog = useRef(null);
   const pending = useRef(false);
   const nextRowId = useRef(1);
@@ -188,6 +188,7 @@ export default function AgentNvrForm({ initialMode, withheld, onClose, onChanged
     let active = true;
     agentApi.nvrForm(actionId).then((next) => {
       if (!active) return;
+      setNow(Date.now());
       applyView(next);
       setDirect(!next.modes?.includes('discover') && next.modes?.includes('direct'));
     }).catch((failure) => { if (active) setError(failure?.response?.data?.message || 'Could not load the recorder form.'); });
@@ -203,12 +204,26 @@ export default function AgentNvrForm({ initialMode, withheld, onClose, onChanged
   }, [expiry, expired]);
   const unavailable = Boolean(actionId && (expired || !view || view.status !== 'open' || !view.modes?.includes(direct ? 'direct' : 'discover')
     || view.allotment?.licensed === false || view.allotment?.remaining === 0));
-  const close = () => {
+  const finish = async () => {
     if (pending.current) return;
-    if (!actionId || expired || view?.step === 'done' || view?.status === 'cancelled') return onClose();
+    if (!actionId) return onClose();
     pending.current = true;
-    onClose();
-    void agentApi.nvrStep(actionId, 'cancel').catch(() => {});
+    setBusy(true);
+    setError('');
+    try {
+      await onClose(view?.step === 'done');
+    } catch (failure) {
+      setError(failure?.message || 'Could not close the recorder form. Try again.');
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  };
+
+  const dismiss = () => {
+    if (pending.current) return;
+    if (expired || view?.step === 'done' || !onDismiss) return finish();
+    onDismiss();
   };
 
   useEffect(() => {
@@ -306,7 +321,7 @@ export default function AgentNvrForm({ initialMode, withheld, onClose, onChanged
         applyView(next);
         if (next.step === 'done') {
           onChanged();
-          onClose();
+          await onClose(true);
         }
         return;
       }
@@ -341,9 +356,13 @@ export default function AgentNvrForm({ initialMode, withheld, onClose, onChanged
   };
 
   return (
-    <dialog ref={dialog} aria-labelledby={titleId} onCancel={(event) => {
+    <dialog ref={dialog} aria-labelledby={titleId} onClick={(event) => {
+      if (event.target !== event.currentTarget) return;
+      const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom) dismiss();
+    }} onCancel={(event) => {
       event.preventDefault();
-      close();
+      dismiss();
     }} className="fixed inset-0 m-auto max-h-none w-[calc(100%_-_24px)] max-w-[600px] overflow-hidden rounded-2xl border border-[var(--bd2)] bg-[var(--bg1solid)] p-0 text-[var(--tx)] shadow-[0_30px_80px_rgba(0,0,0,.55)] backdrop:bg-[rgba(6,8,13,.62)] backdrop:backdrop-blur-[4px]">
       <form onSubmit={submit} className="flex max-h-[92dvh] flex-col text-[12.5px] sm:max-h-[90dvh]">
         <header className="flex shrink-0 items-center gap-3 border-b border-[var(--bd)] px-5 py-[18px]">
@@ -352,18 +371,18 @@ export default function AgentNvrForm({ initialMode, withheld, onClose, onChanged
             <h2 id={titleId} className="text-base font-semibold [font-family:var(--disp)]">{direct ? 'Add Direct RTSP' : 'Add Network Recorder'}</h2>
             <p className="mt-px text-[11.5px] text-[var(--tx3)]">{direct ? 'Add streams without contacting the physical NVR' : 'Connect an NVR and onboard its cameras'}</p>
           </div>
-          {remaining !== null && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-2 py-1 text-xs font-semibold text-amber-800 dark:text-amber-200">
+          {(expired || remaining !== null) && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-2 py-1 text-xs font-semibold text-amber-800 dark:text-amber-200">
             <Clock3 size={13} aria-hidden="true" />
             {expired ? 'Expired' : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} left`}
           </span>}
-          <button type="button" className={button + ' size-9 shrink-0 !p-0'} aria-label="Close NVR form" disabled={busy} onClick={close}><X size={16} /></button>
+          <button type="button" className={button + ' size-9 shrink-0 !p-0'} aria-label="Close NVR form" disabled={busy} onClick={dismiss}><X size={16} /></button>
         </header>
         {!direct && <div className="flex shrink-0 items-center gap-2.5 px-5 pb-1.5 pt-4" aria-label="NVR setup progress">
           <Step number={1} label="Connection" reached current={!nvr} />
           <span className="h-px flex-1 bg-[var(--bd)]" />
           <Step number={2} label="Select Cameras" reached={Boolean(nvr)} current={Boolean(nvr)} />
         </div>}
-        <fieldset inert={confirming} disabled={busy || importing || Boolean(outcome)} className="min-h-0 min-w-0 space-y-[13px] overflow-y-auto px-4 pb-5 pt-3.5 sm:px-5">
+        <fieldset inert={confirming} disabled={expired || busy || importing || Boolean(outcome)} className="min-h-0 min-w-0 space-y-[13px] overflow-y-auto px-4 pb-5 pt-3.5 sm:px-5">
           {outcome ? <p role="status">{outcome}</p> : nvr ? <>
             <p><strong>{nvr.name}</strong> is registered. Choose which cameras to enable.</p>
             {nvr.cameras.length ? <div className="max-h-64 overflow-auto rounded-lg border border-[var(--bd)] bg-[var(--bg2)]">
@@ -451,15 +470,15 @@ export default function AgentNvrForm({ initialMode, withheld, onClose, onChanged
           </>}
           {error && <p role="alert" className="text-red-600 dark:text-red-400">{error}</p>}
         </fieldset>
-        {confirming && <div role="status" className="border-t border-[var(--bd)] bg-[var(--bg2)] px-5 py-3">
+        {confirming && !expired && <div role="status" className="border-t border-[var(--bd)] bg-[var(--bg2)] px-5 py-3">
           {nvr ? `Confirm the selection of ${selected.size} cameras.` : direct ? `Confirm adding ${rows.length} RTSP streams.` : 'Confirm connecting to this recorder with the details above.'}
         </div>}
-        {expired && <p role="status" className="border-t border-[var(--bd)] px-5 py-2 text-sm">This form expired. Ask the assistant to add an NVR again.</p>}
+        {expired && <p role="status" className="border-t border-[var(--bd)] px-5 py-2 text-sm">This NVR setup form timed out. Close it to continue in this chat or ask to add an NVR again.</p>}
         <footer className="flex shrink-0 flex-wrap justify-between gap-2 border-t border-[var(--bd)] bg-[var(--bg2)] px-5 py-[15px]">
-          <button type="button" className={button} disabled={busy} onClick={confirming && !expired ? () => setConfirming(false) : close}>
+          <button type="button" className={button} disabled={busy} onClick={confirming && !expired ? () => setConfirming(false) : finish}>
             {confirming && !expired ? <><ArrowLeft size={14} aria-hidden="true" />Back</> : outcome || expired ? 'Close' : 'Cancel form'}
           </button>
-          {!outcome && (!nvr || nvr.cameras.length > 0) && <button type="submit" className={primary}
+          {!expired && !outcome && (!nvr || nvr.cameras.length > 0) && <button type="submit" className={primary}
             disabled={busy || importing || unavailable || (direct && rows.length === 0) || (nvr && selected.size === 0 && !nvr.cameras.some((camera) => camera.isAdded))}>
             {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <ArrowRight size={14} aria-hidden="true" />}
             {confirming ? (nvr || direct ? 'Confirm and add' : 'Confirm and connect') :

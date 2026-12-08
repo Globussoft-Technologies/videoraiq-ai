@@ -7,6 +7,7 @@ import multer from "multer";
 import { transcribeAgentAudio } from "./agentSpeech.js";
 import { createHash, randomBytes } from "node:crypto";
 import InventoryExportGrant from './inventoryExportGrant.model.js';
+import { formatAgentReportWorkbook } from './reportWorkbook.js';
 
 const router = Router();
 const audioUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 1, fieldSize: 128 } }).single("audio");
@@ -382,7 +383,9 @@ router.get('/reports/:reportId/:fileName', async (req, res) => {
     const disposition = upstream.headers.get('content-disposition');
     if (disposition) headers['Content-Disposition'] = disposition;
     headers['X-Content-Type-Options'] = 'nosniff';
-    return res.status(200).set(headers).send(Buffer.from(await upstream.arrayBuffer()));
+    const bytes = Buffer.from(await upstream.arrayBuffer());
+    const body = /\.xlsx$/i.test(fileName) ? await formatAgentReportWorkbook(bytes) : bytes;
+    return res.status(200).set(headers).send(body);
   } catch { return error(res, 502, 'AGENT_UNAVAILABLE', 'The report is unavailable.'); }
 });
 async function forwardAgentImage(res, path, contentType = 'image/jpeg', failureMessage = 'The preview is unavailable.') {

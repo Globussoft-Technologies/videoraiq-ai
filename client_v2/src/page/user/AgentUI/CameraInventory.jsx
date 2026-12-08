@@ -22,7 +22,7 @@ import ZoneSnapshot from './ZoneSnapshot';
 import InventorySelect from './InventorySelect';
 
 export const inventoryLink = /^\/agent\/camera-inventory\/([a-f0-9]{32})$/i;
-const exportFormats = [['pdf', 'PDF'], ['xlsx', 'Excel'], ['csv', 'CSV']];
+const exportFormats = [['pdf', 'PDF'], ['xlsx', 'Excel']];
 const detectionOptions = [
   { value: 'all', label: 'All detection states' }, { value: 'on', label: 'Detections on' },
   { value: 'off', label: 'Detections off' }, { value: 'unknown', label: 'State unknown' },

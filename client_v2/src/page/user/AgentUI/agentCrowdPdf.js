@@ -95,7 +95,7 @@ export async function exportAgentCrowdPdf(ui) {
   doc.text(`Timezone: ${timezone} | ${totalRecords.toLocaleString()} incidents`, left, 41);
   if (isTruncated) {
     doc.setTextColor(80, 91, 112);
-    doc.text(`PDF includes the first ${records.length.toLocaleString()} incidents. Excel and CSV include all records.`, left, 46);
+    doc.text(`PDF includes the first ${records.length.toLocaleString()} incidents. Excel includes all records.`, left, 46);
   }
   const tableRows = records.map((row) => crowdColumns.map(([key]) => key === 'image' ? '' : row[key]));
   autoTable(doc, {

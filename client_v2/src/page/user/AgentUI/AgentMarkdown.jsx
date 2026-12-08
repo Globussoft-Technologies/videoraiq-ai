@@ -23,11 +23,15 @@ const calloutKinds = new Set(['important', 'warning', 'success', 'error', 'info'
 // each incident readable as one flowing list item.
 export function normalizeRecordWraps(text) {
   return String(text || '')
+    // Remove recommendation sections and internal source citations from chat text.
+    .replace(/^[ \t]*(?:#{1,6}[ \t]+)?[*_]{0,2}(?:Operational[ \t]+)?Recommendations?[*_]{0,2}[ \t]*:?[ \t]*[*_]{0,2}[ \t]*(?:\r?\n|$)[\s\S]*?(?=^[ \t]*#{1,6}[ \t]+|^[ \t]*(?:\*\*|__)[^\r\n]+?(?::(?:\*\*|__)|(?:\*\*|__)[ \t]*:)|(?![\s\S]))/gim, '')
+    .replace(/^[ \t]*[*_]*\(?[*_]*Source(?:[ \t]+ID)?[*_]*:[ \t]*[*_\x60]*[0-9a-f-]{24,64}(?::[0-9a-f-]{24,64})*[*_\x60]*\)?[*_. \t]*(?:\r?\n|$)/gim, '')
+    .replace(/[ \t]*[*_]*\(Source(?:[ \t]+ID)?[ \t]*:[ \t]*\x60?[0-9a-f-]{24,64}(?::[0-9a-f-]{24,64})*\x60?[ \t]*\)[*_]*/gi, '')
     // Example incident rows carry a backend record ID between the time and description.
     .replace(/(\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?),[ \t]*(?:Record ID:[ \t]*)?\x60?(?:[0-9a-f]{24}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\x60?(?=:)/gi, '$1')
     // Drop ID-only metadata lines before camera/NVR name resolution.
-    .replace(/^[ \t]*(?:[-+*][ \t]+)?[*_\x60]*(?:(?:report|record|source|incident|device)[ \t]+)?ID[*_\x60]*[ \t]*:[ \t]*[*_\x60]*[ \t]*(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{24,64})(?:[ \t]*:[ \t]*[0-9a-f-]{24,64})?[*_\x60. \t]*(?:\r?\n|$)/gim, '')
-    .replace(/[ \t]*\((?:(?:report|record|source|incident|device)[ \t]+)?ID[ \t]*:[ \t]*\x60?(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{24,64})(?::[0-9a-f-]{24,64})?\x60?\s*\)/gi, '')
+    .replace(/^[ \t]*(?:[-+*][ \t]+)?[*_\x60]*(?:(?:report|record|source|incident|device|shift)[ _\t]+)?ID[*_\x60]*[ \t]*:[ \t]*[*_\x60]*[ \t]*(?:Record[ \t]+ID[ \t]*:[ \t]*)?(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{24,64})(?:[ \t]*:[ \t]*[0-9a-f-]{24,64})?[*_\x60. \t]*\\?[ \t]*(?:\r?\n|$)/gim, '')
+    .replace(/[ \t]*\((?:(?:report|record|source|incident|device|shift)[ \t]+)?ID[ \t]*:[ \t]*\x60?(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{24,64})(?::[0-9a-f-]{24,64})?\x60?\s*\)/gi, '')
     // Source IDs are internal composite values such as UUID:UUID. Remove the
     // whole parenthesized value before individual ID replacement can expose
     // "record" placeholders in the rendered citation.
@@ -85,6 +89,8 @@ function remarkAgentExtensions({ timezone } = {}) {
           const name = node.name.toLowerCase();
           if (calloutKinds.has(name)) {
             node.data = { hName: 'aside', hProperties: { className: `agent-md-callout agent-md-${name}`, 'data-label': name } };
+          } else if (name === 'detector-summary') {
+            node.data = { hName: 'section', hProperties: { className: 'agent-md-detector-summary' } };
           } else if (name === 'details') {
             const title = String(node.attributes?.title || 'Details');
             node.data = { hName: 'details', hProperties: { className: 'agent-md-details' } };
@@ -143,6 +149,31 @@ function remarkAgentExtensions({ timezone } = {}) {
 }
 
 // Match what the reader sees after Markdown syntax and hidden HTML are removed.
+function rehypeReportDownloads() {
+  const text = (node) => node.type === 'text' ? node.value : (node.children || []).map(text).join('');
+  const format = (link) => {
+    const href = link.properties?.href || '';
+    return (/\.(pdf|xlsx|csv)(?=[?#]|$)/i.exec(href)?.[1]
+      || /[?&](?:format|type)=(pdf|xlsx|csv)(?=[&#]|$)/i.exec(href)?.[1]
+      || /\b(?:download|export)\b.*\b(pdf|xlsx|excel|csv)\b/i.exec(text(link))?.[1])?.toLowerCase();
+  };
+  const hasContent = (node) => node.type !== 'text' || Boolean(node.value.trim());
+  function keep(node) {
+    if (node.tagName === 'a' && format(node) === 'csv') return false;
+    if (!node.children?.length) return true;
+    const count = node.children.length;
+    node.children = node.children.filter(keep);
+    const content = node.children.filter(hasContent);
+    if (node.tagName === 'ul' && content.length && content.every((item) => {
+      const nodes = item.children?.filter(hasContent);
+      const link = nodes?.length === 1 && (nodes[0].tagName === 'p' ? nodes[0].children?.filter(hasContent)[0] : nodes[0]);
+      return item.tagName === 'li' && link?.tagName === 'a' && ['pdf', 'xlsx', 'excel'].includes(format(link));
+    })) node.properties = { ...node.properties, className: ['agent-md-downloads'] };
+    return node.children.length === count || content.length > 0;
+  }
+  return (tree) => { keep(tree); };
+}
+
 function rehypeCleanSourceCitations() {
   function visibleParts(node) {
     if (node.type === 'text' || node.tagName === 'br') return [node];
@@ -189,6 +220,7 @@ function rehypeCleanSourceCitations() {
 
 const rehypePlugins = [
   rehypeCleanSourceCitations,
+  rehypeReportDownloads,
   [rehypeKatex, { strict: 'ignore', throwOnError: false, trust: false }],
 ];
 
@@ -246,7 +278,7 @@ function MarkdownLink({ href, children, node, ...props }) {
       const format = /\.(pdf|csv|xlsx)$/i.exec(basename)?.[1].toLowerCase()
         || labels[linkText.match(/\b(pdf|excel|xlsx|csv)\b/i)?.[1]?.toLowerCase()]
         || labels[String(url.searchParams.get('format') || children).trim().toLowerCase()];
-      if (!['pdf', 'csv', 'xlsx'].includes(format)) throw new Error();
+      if (!['pdf', 'xlsx'].includes(format)) throw new Error();
       const storedReport = report?.[1].toLowerCase() === 'reports';
       const generate = async () => {
         setPhase('Preparing');
@@ -305,7 +337,7 @@ function MarkdownLink({ href, children, node, ...props }) {
       {isExport && (downloading
         ? <LoaderCircle size={13} className="agent-download-spinner" aria-hidden="true" />
         : <Download size={13} aria-hidden="true" />)}
-      {isExport && /^excel$/i.test(linkText.trim()) ? 'XLSX' : children}
+      {isExport && /^xlsx$/i.test(linkText.trim()) ? 'Excel' : children}
     </a>
     {downloadError && <span className="agent-download-error" role="alert">{downloadError}</span>}
   </>;
@@ -324,6 +356,41 @@ const baseComponents = {
   input: ({ type, node, ...props }) => type === 'checkbox' ? <input {...props} type="checkbox" disabled readOnly /> : null,
 };
 
+function formatIncidentSummary(markdown) {
+  return markdown
+    .replace(/^([ \t]*(?:[-+*][ \t]+)?)(?:#{1,6}[ \t]+)?(?:\*\*|__)?(Daily[ \t]+trend|Days)(?:[ \t:]*(?:\*\*|__))?[ \t]*:?[ \t]*(?:\r?\n[ \t]*)?((?:\d{4}-\d{2}-\d{2}:[ \t]*\d[\d,]*)(?:[ \t]*;\s*\d{4}-\d{2}-\d{2}:[ \t]*\d[\d,]*)+)([^\r\n]*)/gim,
+      (line, prefix, label, series, note) => {
+        if (note.trim() && !/^[.;]/.test(note.trim())) return line;
+        const trailingNote = note.trim().replace(/^[.;]\s*/, '');
+        const entries = [...series.matchAll(/(\d{4}-\d{2}-\d{2}):[ \t]*(\d[\d,]*)/g)];
+        const indent = ' '.repeat(prefix.length);
+        const table = ['| Date | Incidents |', '| --- | ---: |',
+          ...entries.map(([, date, count]) => '| ' + date + ' | ' + count + ' |')];
+        const heading = prefix ? prefix + '**' + label + '**' : '### ' + label;
+        const detail = trailingNote ? ['', indent + trailingNote] : [];
+        return [heading, '', ...table.map((row) => indent + row), ...detail, ''].join('\n');
+      })
+    .replace(/^[ \t]*(?:\*\*|__)?(Overview|Severity|Most critical)(?:[ \t:]*(?:\*\*|__))?[ \t]*:?[ \t]+(?=\S)/gim, '### $1\n\n')
+    .replace(/^([ \t]*[-+*][ \t]+)(Events, newest first[^\r\n:]*):[ \t]*$/gim, '$1**$2**')
+    .replace(/^([ \t]*[-+*][ \t]+)(\d{4}-\d{2}-\d{2}[ \t]+\d{2}:\d{2}(?:[\u2013\u2014-]\d{2}:\d{2})?),[ \t]+([^\r\n]+?):[ \t]+(\d[\d,]* alerts?\b[^\r\n]*)/gim,
+      (_line, prefix, time, location, detail) => {
+        const counts = detail.replace(/,\s*e\.g\.\s+(?:ID\s+)?(?:Record ID:\s*)?[0-9a-f]{24}\.?[ \t]*$/i, '');
+        return prefix + '**' + time + '** ' + location + '  \n' + ' '.repeat(prefix.length) + counts;
+      })
+    .replace(/^([ \t]*[-+*][ \t]+)([^:\r\n*(]{1,60}?)(?::[ \t]+([^\r\n]*?))?[ \t]*\(([\w]+)\):[ \t]+(\d[\d,]*[ \t]+\([\d.]+%\)[^\r\n]*)/gm,
+      (_line, prefix, label, description, detector, detail) => {
+        const indent = ' '.repeat(prefix.length);
+        const metrics = detail.split(/;[ \t]+(?=(?:of[ \t]+\d|top cameras|peak hours|images|previous period)\b)/i);
+        const rows = metrics.map((metric) => metric.replace(/^(top cameras|peak hours|images)([ \t]*(?:\(est\.\))?:)/i, '**$1$2**'));
+        const body = [
+          '**' + label.trim() + '**',
+          [description?.trim(), '(' + detector + ')'].filter(Boolean).join(' '),
+          rows.join('  \n' + indent),
+        ];
+        return [prefix + ':::detector-summary', ...body.map((part) => indent + part + '\n'), indent + ':::'].join('\n');
+      });
+}
+
 function AgentMarkdown({ text, theme, exportContext }) {
   const { timezone } = useTimezone();
   const remarkPlugins = useMemo(() => [remarkGfm, remarkMath, remarkDirective, [remarkAgentExtensions, { timezone }]], [timezone]);
@@ -333,7 +400,7 @@ function AgentMarkdown({ text, theme, exportContext }) {
     code: ({ children, className, node, ...props }) => <code {...props} className={className || 'agent-md-inline-code'}>{children}</code>,
     pre: ({ children }) => <CodeBlock className={children?.props?.className} theme={theme}>{children?.props?.children}</CodeBlock>,
   }), [theme]);
-  const markdown = normalizeRecordWraps(text);
+  const markdown = formatIncidentSummary(normalizeRecordWraps(text));
   return <ReportExportContext.Provider value={exportContext}><div className="agent-message-text agent-markdown" dir="auto"><ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components} skipHtml>{markdown}</ReactMarkdown></div></ReportExportContext.Provider>;
 }
 

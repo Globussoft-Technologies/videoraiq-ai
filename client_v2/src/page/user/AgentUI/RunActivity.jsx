@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
 import Robot from './Robot';
 import { agentApi } from './agentApi';
 
@@ -73,9 +72,8 @@ function stepsFromEvents(events) {
   return steps;
 }
 export default function RunActivity({ runId, active, status, reconnecting, stopping, children }) {
-  const [open, setOpen] = useState(active);
   const [events, setEvents] = useState([]);
-  useEffect(() => { setOpen(active); setEvents([]); }, [runId, active]);
+  useEffect(() => { setEvents([]); }, [runId, active]);
   useEffect(() => {
     if (!active || !runId) return undefined;
     const controller = new AbortController();
@@ -107,23 +105,13 @@ export default function RunActivity({ runId, active, status, reconnecting, stopp
       || (latest?.kind === 'tool_completed' ? 'Processing results' : step(latest || {}))
       || (status === 'queued' ? 'Preparing your request' : 'Analyzing your request');
   return <div className={`agent-run-activity ${active ? 'agent-run-activity-live' : ''}`}>
-    {active ? <div className="agent-run-activity-heading">
+    <div className="agent-run-activity-heading">
       <Robot compact />
-      <div className="agent-run-summary">
-        <strong title={activeLabel}>{activeLabel}…</strong>
+      <div className="agent-run-summary" role="status">
+        <strong>{activeLabel}</strong>
         <span className="agent-run-track" aria-hidden="true"><span className="agent-run-wave" /></span>
       </div>
-      {steps.length > 0 && <button type="button" className="agent-run-details" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        {steps.length} {steps.length === 1 ? 'step' : 'steps'}
-        {open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-      </button>}
     </div>
-      : <button type="button" onClick={() => setOpen((value) => !value)}>{open ? 'Hide activity' : 'Show activity'}</button>}
     {children && <div className="agent-run-activity-actions">{children}</div>}
-    {open && steps.length > 0 && <ol>
-      {steps.map((item) => <li key={item.id} className={item.state} aria-current={item.state === 'active' ? 'step' : undefined}>
-        {item.label}{item.detail && <span> · {item.detail}</span>}
-      </li>)}
-    </ol>}
   </div>;
 }

@@ -6,7 +6,6 @@ import { commandName } from './slashCommands';
 import { prompts, timings } from './data';
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const aiLabels = { none: 'No AI', gemini: '1 Gemini call', normal: 'Normal question' };
 const drafts = new Map();
 const draftKey = (id) => id || 'new';
 export const clearNewChatDraft = () => drafts.delete('new');
@@ -159,10 +158,9 @@ export default function ChatInput({ onSend, sending, lockReason, conversationId,
       <div className="max-h-[min(20rem,42dvh)] overflow-y-auto overscroll-contain p-1">
       {matches.map((entry, index) => <button key={entry.name} type="button" tabIndex={-1} ref={index === activeCommandIndex ? activeCommandRef : null} onMouseDown={(event) => event.preventDefault()}
         onMouseMove={() => { if (index !== activeCommandIndex) setCommandIndex(index); }}
-        onClick={() => chooseCommand(entry, true)} className={`grid w-full grid-cols-[minmax(0,clamp(5.5rem,17%,8.25rem))_minmax(0,1fr)_auto] items-start gap-x-2 rounded-lg px-3 py-2 text-left ${index === activeCommandIndex ? 'bg-[var(--agent-bg2)]' : ''}`}>
+        onClick={() => chooseCommand(entry, true)} className={`grid w-full grid-cols-[minmax(0,clamp(5.5rem,17%,8.25rem))_minmax(0,1fr)] items-start gap-x-2 rounded-lg px-3 py-2 text-left ${index === activeCommandIndex ? 'bg-[var(--agent-bg2)]' : ''}`}>
         <code className="break-words text-xs font-semibold text-[var(--agent-command-ink,var(--agent-purple))]">{entry.usage || '/' + entry.name}</code>
         <span className="break-words text-[12.5px] leading-snug text-[var(--agent-muted)]">{entry.summary}</span>
-        {Object.hasOwn(aiLabels, entry.ai) && <span className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-medium ${entry.ai === 'none' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-amber-500/10 text-amber-800 dark:text-amber-200'}`}>{aiLabels[entry.ai]}</span>}
       </button>)}
       </div>
       <p className="px-4 pb-2 pt-1 text-[11px] text-[var(--agent-muted)]">↑ ↓ to pick · Enter to run · Tab to complete · Esc to close</p>
@@ -175,7 +173,7 @@ export default function ChatInput({ onSend, sending, lockReason, conversationId,
           <button type="button" className="agent-tool" title="Attach PDF" aria-label="Attach PDF" disabled={busy} onClick={() => pdfInput.current?.click()}><Paperclip size={18} /></button>
         </div>
         */}
-        <div className="agent-input-submit"><span className="agent-input-hint">Enter to send</span><button type="button" className="agent-tool" title="Record voice" aria-label="Start voice recording" disabled={busy} onClick={startVoice}><Mic size={18} /></button><button className="agent-send" type="submit" title="Send message" aria-label="Send message" disabled={!value.trim() || value.trim().length > 16000 || (busy && !commandInput)}>{sending ? <span className="agent-send-spinner" /> : <Send size={18} />}</button></div></div></>}
+        {value.length === 0 && <span className="text-[11px] text-[var(--agent-muted)]">Type / for commands</span>}<div className="agent-input-submit ml-auto"><span className="agent-input-hint">Enter to send</span><button type="button" className="agent-tool" title="Record voice" aria-label="Start voice recording" disabled={busy} onClick={startVoice}><Mic size={18} /></button><button className="agent-send" type="submit" title="Send message" aria-label="Send message" disabled={!value.trim() || value.trim().length > 16000 || (busy && !commandInput)}>{sending ? <span className="agent-send-spinner" /> : <Send size={18} />}</button></div></div></>}
       {/*
       <input ref={imageInput} type="file" accept="image/jpeg,image/png" hidden onChange={handleFileSelection} />
       <input ref={pdfInput} type="file" accept=".pdf,application/pdf" hidden onChange={handleFileSelection} />

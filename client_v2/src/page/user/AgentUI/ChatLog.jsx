@@ -175,7 +175,7 @@ function messageTime(value) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
-export default function ChatLog({ messages, sending, onSend, onRecover, onStop, onReview, onNewChat, entityNames = new Map(), theme }) {
+export default function ChatLog({ messages, sending, onSend, onRecover, onStop, onReview, onContinueExpired, entityNames = new Map(), theme }) {
   const logRef = useRef(null);
   const stickToBottom = useRef(true);
   const previousUserCount = useRef(messages.filter((message) => message.role === 'user').length);
@@ -212,10 +212,10 @@ export default function ChatLog({ messages, sending, onSend, onRecover, onStop, 
         </RunActivity>}
         {!message.report && !message.actionResult && message.text ? <MessageText text={message.text} role={message.role} entityNames={entityNames} theme={theme} /> : null}
         {message.errorCode && <div className={`agent-report-warning ${message.errorCode === 'CANCELLED' ? 'cancelled' : ''}`} role="alert">{message.errorMessage || ({ MODEL_UNCONFIGURED: "The agent's AI model is not configured on the server.", RUN_TIMEOUT: 'The request took longer than its time budget. Progress was saved, so it can be recovered.', RUN_FAILED: 'The request failed unexpectedly. Progress was saved, so it can be recovered.', CANCELLED: 'The request was cancelled.' })[message.errorCode] || 'The request could not be completed.'} <code>{message.errorCode}</code></div>}
-        {message.status === 'approval_required' && message.proposal && <ProposalCard proposal={message.proposal} entityNames={entityNames} onReview={onReview} onNewChat={onNewChat} />}
+        {message.status === 'approval_required' && message.proposal && <ProposalCard proposal={message.proposal} entityNames={entityNames} onReview={onReview} onContinueExpired={onContinueExpired} />}
         {message.attachments?.length > 0 && <div className="agent-message-attachments">{message.attachments.map((attachment, index) => <div key={attachment.attachmentId || index}>{attachment.url && /^image\//.test(attachment.mimeType || attachment.type || '') ? <img src={attachment.url} alt={attachment.fileName || 'Attached image'} /> : <span>{attachment.fileName || attachment.name || 'Attachment'}</span>}</div>)}</div>}
       </div>}
-      {message.report && <AgentReport report={message.report} sources={message.sources} actionResult={message.actionResult} entityNames={entityNames} theme={theme} exportUi={message.ui} />}
+      {message.report && <AgentReport report={message.report} actionResult={message.actionResult} entityNames={entityNames} theme={theme} exportUi={message.ui} />}
       {message.ui && <AgentExport ui={message.ui} exportText={message.report?.answer || message.text || ''} />}
       {message.missingProposal && <div className="agent-report-warning" role="alert">No approval proposal was returned. The zone was not created and the detection was not enabled. Check the camera in Detection Settings before trying again.</div>}
       {!message.report && message.actionResult && <div className="agent-action-response">
