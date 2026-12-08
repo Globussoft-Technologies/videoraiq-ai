@@ -54,6 +54,42 @@ it("keeps unmatched camera events visible in the detailed list", () => {
   expect(table.lines[2].cells[table.headers.indexOf("Checkin Camera")]).toBe("Entry");
 });
 
+it("adds actual per-session break time only to the Attendance Logs Excel table", async () => {
+  const row = rowFromAttendance({
+    createdAt: "2026-12-03T04:00:00.000Z",
+    employee: { _id: "e1", firstName: "Asha" },
+    events: [
+      { cameraType: "checkin", timestamp: "2026-12-03T04:00:00.000Z" },
+      { cameraType: "checkout", timestamp: "2026-12-03T05:30:00.000Z" },
+      { cameraType: "checkin", timestamp: "2026-12-03T06:15:00.000Z" },
+      { cameraType: "checkout", timestamp: "2026-12-03T07:00:00.000Z" },
+    ],
+  }, "Asia/Kolkata", { fullDayHours: 8, halfDayHours: 4 });
+  const standard = emailAttendanceTable([row]);
+  const excel = emailAttendanceTable([row], [], { includeBreakTime: true });
+  expect(standard.headers).not.toContain("Break Time (HH:MM)");
+  const breakColumn = excel.headers.indexOf("Break Time (HH:MM)");
+  expect(breakColumn).toBe(excel.headers.indexOf("Total Working Hours (HH:MM)") + 1);
+  expect(excel.lines.map((line) => line.cells[breakColumn])).toEqual(["", "-", "00:45", ""]);
+  const total = excel.lines.at(-1);
+  expect(total.cells[excel.headers.indexOf("Employee Name")]).toBe("Total: Asha");
+  expect(total.cells[excel.headers.indexOf("Total Break Hours (HH:MM)")]).toBe("00:45 (1)");
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(await buildAttendanceWorkbook({
+    ...excel, label: "03 Dec 2026", timezone: "Asia/Kolkata", rowCount: 1,
+  }));
+  const sheet = workbook.worksheets[0];
+  expect(sheet.getCell(6, breakColumn + 1).value).toBe("Break Time (HH:MM)");
+  expect(sheet.getCell(9, breakColumn + 1).value).toBe("00:45");
+  expect(sheet.getCell(10, excel.headers.indexOf("Total Break Hours (HH:MM)") + 1).value).toBe("00:45 (1)");
+  vi.spyOn(axios, "get").mockRejectedValueOnce(new Error("No branding network request"));
+  const pdf = await buildPdf({
+    rows: [row], label: "03 Dec 2026", timezone: "Asia/Kolkata",
+    columns: excel.columns, lines: excel.lines, selectedColumns: [],
+  });
+  expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+});
+
 it("keeps saved column selections and a separate total for every employee", () => {
   const attendance = (id, name, start, end) => rowFromAttendance({
     createdAt: "2026-12-03T04:00:00.000Z",

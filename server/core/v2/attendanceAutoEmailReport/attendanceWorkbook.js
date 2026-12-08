@@ -25,6 +25,7 @@ const COLUMN_WIDTHS = {
   "Total Working Hours": 20,
   "Total Working Hours (HH:MM)": 24,
   "Break Time": 15,
+  "Break Time (HH:MM)": 20,
   "Total Break Hours for the Day": 20,
   "Total Break Hours": 20,
   "Total Break Hours (HH:MM)": 24,

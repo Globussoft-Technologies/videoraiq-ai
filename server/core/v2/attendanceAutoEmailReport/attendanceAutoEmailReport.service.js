@@ -805,7 +805,7 @@ const EMAIL_ATTENDANCE_COLUMNS = [
   { head: "Late By (HH:mm:ss)", width: 62, value: (row) => row.lateMinutes == null ? "-" : formatLateDuration(row.lateMinutes) },
 ];
 
-export function emailAttendanceTable(rows, selectedColumns = []) {
+export function emailAttendanceTable(rows, selectedColumns = [], { includeBreakTime = false } = {}) {
   const aliases = {
     "Total Working Hours for the Day": "Total Working Hours",
     "Total Working Hours for the Selected Period": "Total Working Hours",
@@ -815,9 +815,14 @@ export function emailAttendanceTable(rows, selectedColumns = []) {
     "Late By (minutes)": "Late By (HH:mm:ss)",
   };
   const selected = new Set(selectedColumns.map((name) => aliases[name] || name));
-  const columns = selected.size
-    ? EMAIL_ATTENDANCE_COLUMNS.filter((column) => selected.has(column.key || column.head))
+  const availableColumns = includeBreakTime
+    ? EMAIL_ATTENDANCE_COLUMNS.flatMap((column) => column.key === "Total Working Hours"
+      ? [column, { head: "Break Time (HH:MM)", key: "Break Time", width: 52, value: () => "" }]
+      : [column])
     : EMAIL_ATTENDANCE_COLUMNS;
+  const columns = selected.size
+    ? availableColumns.filter((column) => selected.has(column.key || column.head))
+    : availableColumns;
   if (!columns.length) throw new Error("No valid report columns selected");
   const hasCalculatedColumns = columns.some((column) =>
     ["Duration", "Total Working Hours", "Total Break Hours"].includes(column.key));
@@ -833,6 +838,7 @@ export function emailAttendanceTable(rows, selectedColumns = []) {
             case "Check in": return session.checkIn;
             case "Check out": return session.checkOut;
             case "Duration": return session.duration;
+            case "Break Time": return session.breakBefore || "-";
             case "Checkin Camera": return session.checkInCamera;
             case "Checkout Camera": return session.checkOutCamera;
             case "Checkin Image": return imageCell(session.checkInImage, "Checkin Image");
