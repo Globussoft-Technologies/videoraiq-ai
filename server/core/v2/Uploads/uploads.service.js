@@ -22,7 +22,7 @@ if (!fs.existsSync(cacheDir)) {
     });
 }
 
-function publicMediaPath(mediaPath) {
+export function publicMediaPath(mediaPath) {
     const basePath = String(config.get("SFTP.Path") || "").replace(/\/+$/, "");
     return basePath && mediaPath.startsWith(`${basePath}/`)
         ? mediaPath.slice(basePath.length)

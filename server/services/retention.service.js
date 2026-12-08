@@ -134,7 +134,8 @@ export async function sweepDataset({
   ownerFilter,
 }) {
   const idCutoff = mongoose.Types.ObjectId.createFromTime(Math.floor(cutoff.getTime() / 1000));
-  const query = { ...ownerFilter, _id: { $lt: idCutoff }, [dateField]: { $lt: cutoff } };
+  // undeletable: demo-account sample incidents are kept forever.
+  const query = { ...ownerFilter, _id: { $lt: idCutoff }, [dateField]: { $lt: cutoff }, undeletable: { $ne: true } };
 
   let deleted = 0;
   let mediaFailures = 0;

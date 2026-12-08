@@ -1,3 +1,4 @@
+import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 
@@ -13,19 +14,17 @@ const serverRoot = path.resolve(__dirname, "..");
 dotenv.config({ path: path.join(serverRoot, ".env") });
 
 const DEFAULT_LIMIT_PER_TYPE = 20;
-const DEFAULT_TARGET_USER_ID = "21";
-const DEFAULT_TARGET_NVR_ID = "6a6a07fbbdf2291e4f1ddfbc";
-const DEFAULT_TARGET_CHANNEL_ID = "6a6a07fbbdf2291e4f1ddfea";
+// Prod demo account (videoraiqdemo), camera "Main Entrance". The account and NVR come from this camera.
+const DEFAULT_TARGET_CHANNEL_ID = "6a7af33c5a456c5d55053b41";
+const SAMPLE_FOLDER = "videoraiq_demo_samples";
 
 function parseArgs(argv) {
   const options = {
     execute: false,
     limit: DEFAULT_LIMIT_PER_TYPE,
-    targetUserId: DEFAULT_TARGET_USER_ID,
-    targetNvrId: DEFAULT_TARGET_NVR_ID,
     targetChannelId: DEFAULT_TARGET_CHANNEL_ID,
     incidentTypes: [],
-    includeTargetSource: false,
+    sourceFile: null,
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -34,19 +33,14 @@ function parseArgs(argv) {
 
     if (arg === "--execute") {
       options.execute = true;
-    } else if (arg === "--include-target-source") {
-      options.includeTargetSource = true;
     } else if (arg === "--limit") {
       options.limit = Number(next);
       index += 1;
-    } else if (arg === "--targetUserId") {
-      options.targetUserId = next;
-      index += 1;
-    } else if (arg === "--targetNvrId") {
-      options.targetNvrId = next;
-      index += 1;
     } else if (arg === "--targetChannelId") {
       options.targetChannelId = next;
+      index += 1;
+    } else if (arg === "--sourceFile") {
+      options.sourceFile = next;
       index += 1;
     } else if (arg === "--types") {
       options.incidentTypes = next
@@ -66,21 +60,26 @@ function parseArgs(argv) {
 
 function printHelp() {
   console.log(`
-Clone incidents by incidentType.
+Add sample incidents for every detection type the target account does not have yet.
 
-By default this is a dry run. Add --execute to insert copied incidents.
+For each missing incidentType, the newest incidents from other accounts are copied
+into the target camera. Each copy gets its own photo file (${SAMPLE_FOLDER} folder)
+and is marked undeletable, so the delete APIs and data retention keep it.
+Types the account already has are skipped, so re-running only adds new types.
+
+By default this is a dry run. Add --execute to insert.
 
 Usage:
-  node scripts/clone-incidents-by-type.js [options]
+  NODE_ENV=production node scripts/clone-incidents-by-type.js [options]
 
 Options:
-  --execute                    Insert cloned incidents. Without this, only prints a summary.
+  --execute                    Copy photos and insert. Without this, only prints a summary.
   --limit <number>             Max incidents per incidentType. Default: ${DEFAULT_LIMIT_PER_TYPE}
-  --types <a,b,c>              Only clone these incidentType values. Default: all available types.
-  --targetUserId <id>          New userId. Default: ${DEFAULT_TARGET_USER_ID}
-  --targetNvrId <objectId>     New nvrId. Default: ${DEFAULT_TARGET_NVR_ID}
-  --targetChannelId <objectId> New channelId. Default: ${DEFAULT_TARGET_CHANNEL_ID}
-  --include-target-source      Allow incidents already owned by targetUserId to be cloned too.
+  --types <a,b,c>              Only these incidentType values. Default: all missing types.
+  --targetChannelId <objectId> Camera to add them to. Default: ${DEFAULT_TARGET_CHANNEL_ID} (prod demo account)
+  --sourceFile <file.json>     Take source incidents from an export of another deployment that uses
+                               the same media storage (e.g. globussoft on-prem) instead of this database.
+                               EJSON array, canonical format (see ../docs/demo-sample-incidents.md).
   --help                       Show this help.
 `);
 }
@@ -108,41 +107,9 @@ function validateOptions(options) {
     throw new Error("--limit must be an integer from 1 to 20");
   }
 
-  if (!mongoose.Types.ObjectId.isValid(options.targetNvrId)) {
-    throw new Error("--targetNvrId must be a valid MongoDB ObjectId");
-  }
-
   if (!mongoose.Types.ObjectId.isValid(options.targetChannelId)) {
     throw new Error("--targetChannelId must be a valid MongoDB ObjectId");
   }
-}
-
-function buildSourceMatch(options) {
-  const match = {
-    incidentType: { $exists: true, $ne: null },
-  };
-
-  if (options.incidentTypes.length > 0) {
-    match.incidentType = { $in: options.incidentTypes };
-  }
-
-  if (!options.includeTargetSource) {
-    match.userId = { $ne: options.targetUserId };
-  }
-
-  return match;
-}
-
-function cloneIncident(source, options) {
-  const clone = { ...source };
-
-  delete clone._id;
-
-  clone.userId = options.targetUserId;
-  clone.nvrId = new mongoose.Types.ObjectId(options.targetNvrId);
-  clone.channelId = new mongoose.Types.ObjectId(options.targetChannelId);
-
-  return clone;
 }
 
 async function main() {
@@ -156,51 +123,114 @@ async function main() {
   validateOptions(options);
   loadEncryptedConfigIfPresent();
 
-  const config = await import("config");
-  const mongodbUri = config.default.get("mongodb_uri");
+  // Loaded after the config is in place: these read it on import.
+  const config = (await import("config")).default;
+  const { putMedia } = await import("../utils/mediaStorage.js");
+  const { default: uploads, publicMediaPath } = await import("../core/v2/Uploads/uploads.service.js");
 
-  await mongoose.connect(mongodbUri);
+  await mongoose.connect(config.get("mongodb_uri"));
+  const db = mongoose.connection.db;
+  const incidentsCollection = db.collection("incidents");
 
-  const incidentsCollection = mongoose.connection.collection("incidents");
-  const sourceMatch = buildSourceMatch(options);
-  const incidentTypes = await incidentsCollection.distinct("incidentType", sourceMatch);
-  const selectedTypes = incidentTypes.filter(Boolean).sort();
-  const clones = [];
-  const summary = [];
+  const channel = await db.collection("channels").findOne(
+    { _id: new mongoose.Types.ObjectId(options.targetChannelId) },
+    { projection: { userId: 1, nvrId: 1, name: 1, customName: 1 } },
+  );
+  if (!channel?.userId || !channel.nvrId) {
+    throw new Error(`Camera ${options.targetChannelId} not found in this database (NODE_ENV=${process.env.NODE_ENV || "development"})`);
+  }
+  const targetUserId = String(channel.userId);
+  const owner = await db.collection("admins").findOne(
+    { user_id: { $in: [targetUserId, Number(targetUserId)] } },
+    { projection: { email: 1 } },
+  );
+  console.log(`Target: ${owner?.email || "unknown account"} (userId ${targetUserId}), camera "${channel.customName || channel.name}"`);
 
-  for (const incidentType of selectedTypes) {
-    const incidents = await incidentsCollection
-      .find({ ...sourceMatch, incidentType })
-      .sort({ createdAt: -1, _id: -1 })
-      .limit(options.limit)
-      .toArray();
+  const existingTypes = new Set(await incidentsCollection.distinct("incidentType", { userId: targetUserId }));
+  const wanted = (type) => Boolean(type) && !existingTypes.has(type)
+    && (!options.incidentTypes.length || options.incidentTypes.includes(type));
 
-    summary.push({
-      incidentType,
-      selected: incidents.length,
-    });
-
-    clones.push(...incidents.map((incident) => cloneIncident(incident, options)));
+  const byType = new Map();
+  if (options.sourceFile) {
+    // Another deployment's export (its database isn't reachable from here). Its photos must be on the same storage.
+    const exported = mongoose.mongo.BSON.EJSON.parse(
+      fs.readFileSync(options.sourceFile, "utf8").replace(/^﻿/, ""),
+      { relaxed: false },
+    );
+    if (!Array.isArray(exported)) throw new Error(`${options.sourceFile} must hold a JSON array of incidents`);
+    const newestFirst = (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+    for (const incident of exported.filter((doc) => wanted(doc?.incidentType)).sort(newestFirst)) {
+      const list = byType.get(incident.incidentType) || [];
+      if (list.length < options.limit) byType.set(incident.incidentType, [...list, incident]);
+    }
+  } else {
+    const sourceMatch = { userId: { $ne: targetUserId }, incidentType: { $exists: true, $ne: null } };
+    for (const incidentType of (await incidentsCollection.distinct("incidentType", sourceMatch)).filter(wanted)) {
+      byType.set(incidentType, await incidentsCollection
+        .find({ ...sourceMatch, incidentType })
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(options.limit)
+        .toArray());
+    }
   }
 
-  console.table(summary);
-  console.log(`Total incidents selected for cloning: ${clones.length}`);
-  console.log(
-    `Target fields: userId=${options.targetUserId}, nvrId=${options.targetNvrId}, channelId=${options.targetChannelId}`,
-  );
+  const summary = [...byType.keys()].sort().map((incidentType) => ({ incidentType, selected: byType.get(incidentType).length }));
+  const sources = [...byType.values()].flat();
+
+  console.log(`Source: ${options.sourceFile ? `file ${options.sourceFile}` : "this database (other accounts)"}`);
+  console.log(`Types the account already has (skipped): ${existingTypes.size}`);
+  if (summary.length) console.table(summary);
+  console.log(`New types: ${summary.length}, incidents to add: ${sources.length}`);
 
   if (!options.execute) {
-    console.log("Dry run only. Re-run with --execute to insert these cloned incidents.");
+    console.log("Dry run only. Re-run with --execute to copy photos and insert.");
+    return;
+  }
+  if (sources.length === 0) {
+    console.log("Nothing to add: the account already has every detection type.");
     return;
   }
 
-  if (clones.length === 0) {
-    console.log("No incidents found to clone.");
-    return;
+  // Each copy gets its own photo, so deleting the source incident (or its retention) never breaks it.
+  const clones = [];
+  const skipped = [];
+  for (let index = 0; index < sources.length; index += 4) {
+    await Promise.all(sources.slice(index, index + 4).map(async (source) => {
+      const clone = {
+        ...source,
+        _id: new mongoose.Types.ObjectId(),
+        userId: targetUserId,
+        nvrId: channel.nvrId,
+        channelId: channel._id,
+        undeletable: true,
+      };
+      if (source.Image) {
+        try {
+          const buffer = await uploads.readMediaBuffer(source.Image);
+          clone.Image = publicMediaPath(await putMedia({
+            buffer,
+            mediaType: "image",
+            folderName: SAMPLE_FOLDER,
+            originalName: path.basename(source.Image),
+            objectId: String(clone._id),
+          }));
+          clone.sampleSourceImage = source.Image;
+        } catch (error) {
+          skipped.push({ incidentType: source.incidentType, source: String(source._id), reason: `photo copy failed: ${error.message}` });
+          return;
+        }
+      }
+      clones.push(clone);
+    }));
   }
 
+  if (skipped.length) {
+    console.log(`Skipped ${skipped.length} incidents whose photo could not be copied:`);
+    console.table(skipped);
+  }
+  if (clones.length === 0) return;
   const result = await incidentsCollection.insertMany(clones, { ordered: true });
-  console.log(`Inserted cloned incidents: ${result.insertedCount}`);
+  console.log(`Inserted undeletable sample incidents: ${result.insertedCount}`);
 }
 
 main()

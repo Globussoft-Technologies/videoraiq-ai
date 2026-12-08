@@ -1396,6 +1396,9 @@ class IncidentsService {
           .status(404)
           .json(Response.notFoundResp("Incident not found"));
       }
+      if (incident.undeletable) {
+        return res.status(403).json(Response.accessDeniedResp("Sample incidents can't be deleted"));
+      }
 
       if (incident.Image?.trim()) {
         if (incident.Image.includes("..")) {
@@ -1458,7 +1461,13 @@ class IncidentsService {
           message: "Incidents not found",
         });
       }
-      for (const incident of incidents) {
+      // Sample incidents are kept, so "delete all" still removes everything else.
+      const deletable = incidents.filter((incident) => !incident.undeletable);
+      const kept = incidents.length - deletable.length;
+      if (!deletable.length) {
+        return res.status(403).json(Response.accessDeniedResp("Sample incidents can't be deleted"));
+      }
+      for (const incident of deletable) {
         if (incident.Image?.trim()) {
           if (incident.Image.includes("..")) {
             return res.status(400).json({
@@ -1483,10 +1492,12 @@ class IncidentsService {
           }
         }
       }
-      await Incident.deleteMany({ _id: { $in: incidentIds } });
+      await Incident.deleteMany({ _id: { $in: deletable.map((incident) => incident._id) } });
       return res.status(200).json({
         status: "success",
-        message: "Incidents deleted successfully",
+        message: kept
+          ? `Incidents deleted successfully; ${kept} sample incident${kept === 1 ? "" : "s"} can't be deleted and ${kept === 1 ? "was" : "were"} kept`
+          : "Incidents deleted successfully",
       });
     } catch (error) {
       logger.error(error);
@@ -3338,6 +3349,7 @@ console.log(result,'result');
       const match = {
         userId: data.user_id.toString(),
         incidentType: "lineCrossing",
+        undeletable: { $ne: true }, // sample incidents are kept
       };
       if (!deleteAll && startDate && endDate) {
         match.timeOfIncident = {

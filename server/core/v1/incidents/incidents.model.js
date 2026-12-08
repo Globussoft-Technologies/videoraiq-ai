@@ -35,6 +35,8 @@ const incidentSchema = new Schema({
   ConfidenceScoreInPercentage:{type:Number,default:null},
   resolved:{type:Boolean,default:false},
   liveDemoData:{type:Boolean,default:false},
+  // Sample incidents in the demo account (scripts/clone-incidents-by-type.js): the delete APIs and retention skip them.
+  undeletable: Boolean,
   videoId:{type:mongoose.Schema.Types.ObjectId,ref:'LiveDemo',default:null},
   report:{
     status:{type:Boolean,default:false},

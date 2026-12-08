@@ -401,4 +401,26 @@ describe("IncidentsService.deleteIncidentsByIds", () => {
     // Neither doc should have been deleted (the loop bails on the first bad path).
     expect(await Incident.countDocuments()).toBe(2);
   });
+
+  it("keeps undeletable sample incidents and their photos, deleting the rest", async () => {
+    const sample = await seedMotion({ Image: "/oracle/uploads/images/videoraiq_demo_samples/s.jpg", undeletable: true });
+    const normal = await seedMotion({ Image: null });
+
+    const single = serviceCtx({ params: { id: sample._id.toString() } });
+    await IncidentsService.deleteIncident(single.req, single.res, single.next);
+    expect(single.res.statusCode).toBe(403);
+
+    const onlySamples = serviceCtx({ body: { incidentIds: [sample._id.toString()] } });
+    await IncidentsService.deleteIncidentsByIds(onlySamples.req, onlySamples.res, onlySamples.next);
+    expect(onlySamples.res.statusCode).toBe(403);
+
+    const mixed = serviceCtx({ body: { incidentIds: [sample._id.toString(), normal._id.toString()] } });
+    await IncidentsService.deleteIncidentsByIds(mixed.req, mixed.res, mixed.next);
+    expect(mixed.res.statusCode).toBe(200);
+    expect(mixed.res._body.message).toMatch(/1 sample incident can't be deleted/);
+
+    expect(deleteMedia).not.toHaveBeenCalledWith("/oracle/uploads/images/videoraiq_demo_samples/s.jpg");
+    expect(await Incident.findById(sample._id)).not.toBeNull();
+    expect(await Incident.findById(normal._id)).toBeNull();
+  });
 });
