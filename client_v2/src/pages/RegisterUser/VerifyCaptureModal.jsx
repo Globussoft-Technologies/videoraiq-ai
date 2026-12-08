@@ -262,6 +262,14 @@ const VCM_STYLES = `
 
 .vcm-body{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:16px 18px;align-items:stretch}
 @media(max-width:640px){.vcm-body{grid-template-columns:1fr}}
+@media(max-width:640px){
+  .vcm-overlay{padding:12px}
+  .vcm-panel{max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}
+  .vcm-header,.vcm-footer{flex-shrink:0}
+  .vcm-body{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+  .vcm-guide{overflow:visible}
+  .vcm-ref{flex:0 0 auto;height:160px}
+}
 .vcm-stage{position:relative;aspect-ratio:1/1;border-radius:16px;overflow:hidden;background:#05070d;border:1px solid var(--bd);
   display:flex;align-items:center;justify-content:center}
 .vcm-video{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .4s}

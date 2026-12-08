@@ -444,13 +444,13 @@ const ShiftSchedule = () => {
           <table className="border-collapse w-max min-w-full">
             <thead>
               <tr>
-                <th className="sticky left-0 top-0 z-20 bg-[var(--bg2)] border-b border-r border-[var(--bd)] px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-[var(--tx2)] min-w-[220px]">
+                <th className="sticky left-0 top-0 z-20 bg-[var(--bg2)] border-b border-r border-[var(--bd)] px-2 sm:px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-[var(--tx2)] w-[136px] min-w-[136px] max-w-[136px] sm:w-auto sm:min-w-[220px] sm:max-w-none">
                   Employee
                 </th>
                 {days.map((day) => (
                   <th
                     key={day.key}
-                    className="sticky top-0 z-10 bg-[var(--bg2)] border-b border-[var(--bd)] px-1 py-2 text-center min-w-[74px]"
+                    className="sticky top-0 z-10 bg-[var(--bg2)] border-b border-[var(--bd)] px-1 py-2 text-center min-w-[90px] sm:min-w-[74px]"
                     style={
                       day.key === today
                         ? { boxShadow: 'inset 0 -2px 0 0 var(--blue)' }
@@ -477,11 +477,11 @@ const ShiftSchedule = () => {
             <tbody>
               {employees.map((employee) => (
                 <tr key={employee._id} className="group">
-                  <td className="sticky left-0 z-10 bg-[var(--bg1solid)] group-hover:bg-[var(--bg2)] border-b border-r border-[var(--bd)] px-3 py-2 transition-colors">
-                    <div className="text-sm text-[var(--tx)] font-medium truncate max-w-[200px]">
+                  <td className="sticky left-0 z-10 bg-[var(--bg1solid)] group-hover:bg-[var(--bg2)] border-b border-r border-[var(--bd)] px-2 sm:px-3 py-2 transition-colors w-[136px] min-w-[136px] max-w-[136px] sm:w-auto sm:min-w-[220px] sm:max-w-none">
+                    <div className="text-sm text-[var(--tx)] font-medium truncate max-w-[112px] sm:max-w-[200px]" title={employeeName(employee)}>
                       {employeeName(employee)}
                     </div>
-                    <div className="text-[11px] text-[var(--tx3)] truncate max-w-[200px]">
+                    <div className="text-[11px] text-[var(--tx3)] truncate max-w-[112px] sm:max-w-[200px]">
                       {employee.employeeCode ?? employee.email}
                       {employee.department ? ` · ${employee.department}` : ''}
                     </div>
