@@ -184,12 +184,12 @@ describe("Additional AI callers", () => {
     expect(axios.post.mock.calls[0][2].headers).not.toHaveProperty("X-Admin-Secret");
   });
 
-  it.each(["v1", "v2"])("does not retry 401s when %s applies a detection schedule", async (version) => {
+  it.each([["v1", 401], ["v2", 401], ["v1", 503], ["v2", 503]])("does not retry when %s applies a detection schedule and the AI returns %i", async (version, status) => {
     const { default: settings } = await import(`../../../core/${version}/detectionSettings/detectionSettings.service.js`);
     const { default: Admin } = await import(`../../../core/${version}/admin/admin.model.js`);
     vi.spyOn(Admin, "exists").mockResolvedValue(null);
     const toggle = vi.spyOn(python, "handleDetectionStartStop").mockRejectedValue(
-      Object.assign(new Error("Unauthorized"), { response: { status: 401 } }),
+      Object.assign(new Error("AI error"), { response: { status } }),
     );
     const channel = {
       _id: "camera",

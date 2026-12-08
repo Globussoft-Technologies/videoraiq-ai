@@ -46,7 +46,6 @@ const DETECTOR_TYPES = Object.keys(DETECTION_TYPES);
 const isDetectorApplied = (channel, settingType) => {
   const link = channel?.detections?.[settingType];
   if (!link?.id) return false;
-  if (settingType === "personMovementSettings" && ["checkin", "checkout"].includes(channel.checkType)) return false;
   if (isMovementTrackingSetting(settingType)) return true;
   if (link.enabled === true) return true;
 

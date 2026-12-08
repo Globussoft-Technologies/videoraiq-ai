@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import mongoose from "mongoose";
 import { connectMongo, disconnectMongo, clearCollections } from "../dbSetup.js";
-import { serviceCtx } from "../../helpers/service.js";
+import { payload, serviceCtx } from "../../helpers/service.js";
 
 vi.mock("../../../services/python.service.js", () => ({
   default: {
@@ -165,6 +165,7 @@ describe("toggleDetection - Person Movement", () => {
         body: { channelId: String(channel._id), detectionType, enable },
       });
       await ChannelsService.toggleDetection(req, res, next);
+      toggleMovement.last = res;
       return res.statusCode;
     };
     return { channel, toggleMovement };
@@ -189,10 +190,21 @@ describe("toggleDetection - Person Movement", () => {
     expect((await Channel.findById(channel._id).lean()).detections[settingType].enabled).toBe(false);
   });
 
-  it.each(["checkin", "checkout"])("rejects enabling on a %s camera", async checkType => {
-    const { toggleMovement } = await setup(checkType);
-    expect(await toggleMovement(true)).toBe(400);
-    expect(pythonService.handleDetectionStartStop).not.toHaveBeenCalled();
+  it.each(["checkin", "checkout"])("starts on a %s camera like on any other", async checkType => {
+    const { channel, toggleMovement } = await setup(checkType);
+    expect(await toggleMovement(true)).toBe(200);
+    expect(pythonService.handleDetectionStartStop.mock.lastCall.slice(2, 4)).toEqual([true, settingType]);
+    expect((await Channel.findById(channel._id).lean()).detections[settingType].enabled).toBe(true);
+  });
+
+  it("shows the AI server's own 503 message", async () => {
+    const { toggleMovement } = await setup();
+    pythonService.handleDetectionStartStop.mockRejectedValueOnce(Object.assign(
+      new Error("System at capacity"),
+      { response: { status: 503, data: { detail: "System at capacity" } } },
+    ));
+    expect(await toggleMovement(true)).toBe(503);
+    expect(payload(toggleMovement.last)).toMatchObject({ errorCode: "DETECTION_SERVICE_UNAVAILABLE", message: "AI service: System at capacity" });
   });
 
   it("toggles anonymous tracking independently of the face-auth detector", async () => {

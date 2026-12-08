@@ -317,12 +317,6 @@ class ChannelService {
             .json(Response.userFailResp("Invalid checkType value"));
         }
 
-        if (updates.checkType !== "none" && existingChannel.detections?.personMovementSettings?.enabled) {
-          return res.status(409).json(Response.userFailResp(
-            "Turn off Person Movement Detection before assigning this camera as Check-in or Check-out."
-          ));
-        }
-
         if (String(existingChannel.userId) === "32") {
           return res
             .status(403)
@@ -2302,11 +2296,6 @@ class ChannelService {
       if (isMovementTracking && !adminId) {
         return res.status(403).json(Response.accessDeniedResp("A client account is required"));
       }
-      if (isPersonMovement && enable && ["checkin", "checkout"].includes(channel.checkType)) {
-        return res.status(400).json(Response.userFailResp(
-          "Person Movement Detection can only be enabled on interior cameras."
-        ));
-      }
       // Licensing gate. Only turning a detection ON can consume a slot, so a
       // disable never reaches this — that is what lets a user free capacity
       // after being refused. Re-enabling on a camera that already holds the
@@ -2561,7 +2550,8 @@ class ChannelService {
         }
       }
       if (error?.response?.status === 503) {
-        const atCapacity = /\binsufficient free VRAM\b/i.test(error.response.data?.detail ?? error.message);
+        const dsMessage = error.response.data?.detail ?? error.response.data?.message;
+        const atCapacity = /\binsufficient free VRAM\b/i.test(dsMessage ?? error.message);
         return res.status(503).json({
           statusCode: 503,
           body: {
@@ -2569,7 +2559,9 @@ class ChannelService {
             errorCode: atCapacity ? "DETECTION_GPU_CAPACITY" : "DETECTION_SERVICE_UNAVAILABLE",
             message: atCapacity
               ? "The detection server has insufficient GPU memory to start this camera. Try again when GPU capacity is available."
-              : "Detection service is temporarily unavailable. Try again shortly.",
+              : typeof dsMessage === "string" && dsMessage.trim()
+                ? `AI service: ${dsMessage.trim()}` // e.g. "System at capacity"
+                : "Detection service is temporarily unavailable. Try again shortly.",
           },
         });
       }

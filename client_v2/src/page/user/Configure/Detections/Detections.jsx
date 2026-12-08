@@ -44,7 +44,7 @@ import NoDetectionLicense from '../../../../components/NoDetectionLicense';
 import { licenseErrorFrom } from '../../../../helpers/license';
 import { useLicense } from '@/context/LicenseContext';
 import { SUPPORT_CONTACT } from '../../../../helpers/support';
-import { ANONYMOUS_TRACKING, DEFAULT_PERSON_CONFIDENCE, FACE_TRACKING, isPersonMovement, TRACKING_MODES } from '@/lib/personMovement';
+import { ANONYMOUS_TRACKING, DEFAULT_PERSON_CONFIDENCE, isPersonMovement, TRACKING_MODES } from '@/lib/personMovement';
 import PersonTrackingOptions from './PersonTrackingOptions';
 import './detections.css';
 
@@ -677,8 +677,6 @@ export default function Detections() {
       // The socket-fed licence snapshot updates immediately, so apply it here
       // too and remove revoked detection cards without requiring a refresh.
       .filter((m) => !license || (license.allowedDetections || []).includes(m.settingType || m.id))
-      .filter((m) => (m.settingType || m.id) !== FACE_TRACKING ||
-        !['checkin', 'checkout'].includes(zoneCamera?.checkType))
       .map((m) => {
         const edited = edits[m.id] || {};
         const settingType = m.settingType || m.id;
@@ -787,11 +785,9 @@ export default function Detections() {
     setSelectedId(previewTrackingModel.id);
     setTrackingPreview(null);
   }, [previewTrackingModel]);
-  const trackingPreviewMessage = trackingMode === FACE_TRACKING && ['checkin', 'checkout'].includes(zoneCamera?.checkType)
-    ? 'Face Auth movement detection is available on interior cameras.'
-    : license?.allowedDetections?.includes(trackingMode)
-      ? 'This tracking mode is not available in the detection catalog yet.'
-      : 'Enable Person Movement Detection for this client in Super Admin → License & Detections to save settings and start tracking.';
+  const trackingPreviewMessage = license?.allowedDetections?.includes(trackingMode)
+    ? 'This tracking mode is not available in the detection catalog yet.'
+    : 'Enable Person Movement Detection for this client in Super Admin → License & Detections to save settings and start tracking.';
   const detailModel = isTrackingPreview ? {
     ...selected,
     settingType: trackingMode,
@@ -2224,7 +2220,7 @@ export default function Detections() {
                       <p className="text-[13px] leading-relaxed text-[var(--tx2)]">
                         {isAnonymousTracking
                           ? 'Tracks anonymous daily person IDs across this client’s cameras. Draw optional zones to restrict tracking to those areas.'
-                          : 'Tracks enrolled employees across interior cameras after an entrance camera recognizes their face.'}
+                          : 'Tracks employees across cameras, named from the faces enrolled in face authentication.'}
                         {' Visits appear in Movement History.'}
                       </p>
                       {isTrackingPreview && (

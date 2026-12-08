@@ -279,8 +279,9 @@ const handleDetectionStartStopWithRetry = async (args) => {
     try {
       return await pythonService.handleDetectionStartStop(...args);
     } catch (error) {
-      // Invalid AI credentials need a configuration fix, not a retry.
-      if (error?.response?.status === 401) throw error;
+      // Invalid AI credentials (401) need a configuration fix and a server at
+      // capacity (503) needs time, not a retry seconds later.
+      if ([401, 503].includes(error?.response?.status)) throw error;
       lastError = error;
       if (attempt < SCHEDULE_TOGGLE_RETRY_ATTEMPTS) {
         await sleep(SCHEDULE_TOGGLE_RETRY_DELAY_MS * attempt);
@@ -1357,9 +1358,6 @@ class DetectionSettingService {
             : "POST /stream/stop";
       try {
         if (shouldEnable && isMovementTrackingSetting(settingType)) {
-          if (settingType === "personMovementSettings" && ["checkin", "checkout"].includes(channel.checkType)) {
-            throw new Error("Face Auth movement detection requires an interior camera");
-          }
           const { assertCanEnableDetection } = await import("../../v2/clientConfig/detectionLicense.service.js");
           const access = await assertCanEnableDetection({ adminId, channelId: cameraId, settingType });
           if (!access.ok) throw new Error(access.message);

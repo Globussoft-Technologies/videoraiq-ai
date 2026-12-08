@@ -160,7 +160,6 @@ async function runBulkJob(owner, job, lease) {
                 if (type === 'faceAuthenticationSettings' || !link?.id) continue;
                 const movementTracking = isMovementTrackingSetting(type);
                 if (movementTracking && !camera.detectionResumeTypes?.includes(type)) continue;
-                if (type === 'personMovementSettings' && ['checkin', 'checkout'].includes(camera.checkType)) continue;
                 const desired = await resolveDesiredDetectionState(view, type);
                 const scheduledEnable = desired.schedule ? desired.active : true;
                 item.detectionName = DETECTION_TYPES[type] || type;
