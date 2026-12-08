@@ -734,22 +734,6 @@ const AttendanceLogs = () => {
         onPageChange={(p) => dispatch({ type: 'SET_CURRENT_PAGE', value: p })}
         data={mappedLogs}
         columns={columns}
-        renderTotalRow={(item, columnCount) => {
-          const elapsed = Number.isFinite(item.minutesSpent) && item.logout !== '--'
-            ? `${String(Math.floor(item.minutesSpent / 60)).padStart(2, '0')}:${String(item.minutesSpent % 60).padStart(2, '0')}`
-            : item.login ? 'active' : '--';
-          const breakTime = item.breakCount > 0
-            ? `${String(Math.floor(item.breakMinutes / 60)).padStart(2, '0')}:${String(item.breakMinutes % 60).padStart(2, '0')} (${item.breakCount})`
-            : '--';
-          return (
-            <tr key={`${item.id}-total`} className="bg-[var(--bg2)] font-semibold text-[var(--tx)]">
-              <td colSpan={7} className="px-5 py-3 text-xs">Total: {item.name}</td>
-              <td className="px-5 py-3 text-xs">{elapsed}</td>
-              <td className="px-5 py-3 text-xs">{breakTime}</td>
-              {columnCount > 9 && <td colSpan={columnCount - 9} />}
-            </tr>
-          );
-        }}
         viewMode={viewMode}
         onViewModeChange={setViewMode}
         gridCard={gridCard}

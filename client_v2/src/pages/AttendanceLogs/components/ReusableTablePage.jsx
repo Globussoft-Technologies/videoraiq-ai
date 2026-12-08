@@ -62,7 +62,6 @@ const ReusableTablePage = ({
   dateFilterActions,
   datePickerVariant,
   renderExpandedRow,
-  renderTotalRow,
   onPaginatedDataChange,
   showSearch = true,
   showDateRange = true,
@@ -313,7 +312,6 @@ const ReusableTablePage = ({
                   autoExpandRowKey={autoExpandRowKey}
                   autoExpandPulse={autoExpandPulse}
                   renderExpandedRow={renderExpandedRow}
-                  renderTotalRow={renderTotalRow}
                   headerClassName={tableHeaderClassName}
                 />
               </div>

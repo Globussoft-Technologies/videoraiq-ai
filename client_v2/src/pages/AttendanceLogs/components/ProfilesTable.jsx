@@ -9,7 +9,7 @@ import 'react-loading-skeleton/dist/skeleton.css';
  * The header row always renders (even with no rows), so switching to
  * table/row view always shows the column headings.
  */
-function ProfilesTable({ data, columns, loading, renderExpandedRow, renderTotalRow, headerClassName = '', recentlyViewedId = null, recentlyViewedPulse = 0, autoExpandRowKey = null, autoExpandPulse = 0 }) {
+function ProfilesTable({ data, columns, loading, renderExpandedRow, headerClassName = '', recentlyViewedId = null, recentlyViewedPulse = 0, autoExpandRowKey = null, autoExpandPulse = 0 }) {
   const [expandedRows, setExpandedRows] = useState(() => new Set());
   const table = useReactTable({
     data,
@@ -134,7 +134,6 @@ function ProfilesTable({ data, columns, loading, renderExpandedRow, renderTotalR
                   </td>
                 ))}
               </tr>
-              {renderTotalRow?.(row.original, row.getVisibleCells().length)}
               {expandable && expanded && (
                 <tr className="border-b border-[var(--bd)]">
                   <td colSpan={row.getVisibleCells().length + 1} className="p-0">
