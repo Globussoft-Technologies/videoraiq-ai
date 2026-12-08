@@ -876,6 +876,27 @@ class UsersService {
       }
     }
 
+      async validateDemoSso(credentials) {
+        // Reuse normal authentication without creating a session at issuance.
+        // Capture only a safe status; never return normal-login error detail.
+        const response = {
+          statusCode: 200,
+          status(value) { this.statusCode = value; return this; },
+          json() { return null; },
+        };
+        const result = await this.authUserLogin({
+          body: { usernameOrEmail: credentials.login, password: credentials.password },
+          demoSso: { validateOnly: true },
+        }, response);
+        if (!result?.memberId) {
+          const status = response.statusCode >= 500 ? 503 : 403;
+          throw Object.assign(new Error('Employee demo access could not be verified'), {
+            status, code: status === 503 ? 'DEMO_SSO_UNAVAILABLE' : 'DEMO_SSO_ACCESS_DENIED',
+          });
+        }
+        return result;
+      }
+
       async authUserLogin(req, res, _next) {
         try {
           const { usernameOrEmail, password } = req.body;
@@ -907,6 +928,12 @@ class UsersService {
             }
           });
 
+          // SSO must resolve one password-verified identity. Do not choose the
+          // first of identical credentials across multiple tenants.
+          if (req.demoSso && matchingUsers.length !== 1) {
+            return res.status(403).json(Response.userFailResp('Employee identity is invalid or ambiguous'));
+          }
+
           const user = matchingUsers[0] || candidates[0];
 
           if(user?.active === false){
@@ -919,10 +946,28 @@ class UsersService {
               .status(400)
               .json(Response.userFailResp("Password is incorrect"));
           }
-          const admin = await adminModel.findById(user.adminId?._id).select("user_id streamHost");
+          const admin = await adminModel.findById(user.adminId?._id).select("user_id streamHost active");
+
+          if (req.demoSso && (!admin || admin.active === false ||
+              user.requires2FA || user.requires_2fa || user.mfa_required ||
+              (!req.demoSso.validateOnly && (
+                String(user._id) !== req.demoSso.memberId ||
+                String(admin._id) !== req.demoSso.adminId ||
+                String(admin.user_id) !== req.demoSso.userId)))) {
+            return res.status(403).json(Response.userFailResp('Employee demo access denied'));
+          }
 
           const allsubscriptions = await AuthService.getAmemberAccessByUserId(parseInt(admin?.user_id))
           const formattedSubscriptions = AuthService.extractSubscriptions(allsubscriptions)
+
+          if (req.demoSso) {
+            if (!AuthService.isPlanActive({ subscriptions: formattedSubscriptions })) {
+              return res.status(403).json(Response.userFailResp('Subscription is not active'));
+            }
+            if (req.demoSso.validateOnly) {
+              return { data: { user_id: admin.user_id }, adminId: admin._id, memberId: user._id };
+            }
+          }
 
           if (user?._id) {
              await authorizedUsersModel.updateOne(
@@ -979,6 +1024,11 @@ class UsersService {
 
           const session = sessionsService.toClient(await sessionsService.createForLogin(req, tokenPayload));
           jwtToken = await issueBrowserTokens(req, res, tokenPayload, session, jwtToken);
+
+          if (req.demoSso) {
+            return res.status(200).json({ ok: true, token: jwtToken, user: tokenPayload,
+              sessionId: session?.sessionId || null, session });
+          }
 
           return res.status(200).json(
             Response.userSuccessResp("Login successful", {

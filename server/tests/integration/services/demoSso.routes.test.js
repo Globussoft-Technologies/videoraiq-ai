@@ -146,4 +146,11 @@ describe('browser-bound demo handoff with shared Mongo storage', () => {
     const incomplete = express(); incomplete.use('/demo', createDemoSsoRouter({ auth, env: { ...env, DEMO_SSO_CLIENT_SECRET: '' } }));
     expect((await request(incomplete).post('/demo/start')).status).toBe(503);
   });
+  it('rejects an unsupported account type before authentication', async () => {
+    const browser = await start();
+    const result = await post('issue', { transaction: browser.transaction, account_type: 'service',
+      login: 'demo', password: 'password' }).set('Authorization', `Bearer ${env.DEMO_SSO_CLIENT_SECRET}`);
+    expect(result.status).toBe(400);
+    expect(auth.authenticateDemoSso).not.toHaveBeenCalled();
+  });
 });

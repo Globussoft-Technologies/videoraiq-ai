@@ -91,6 +91,8 @@ export function createDemoSsoRouter({ auth, store = handoffs, env = readDemoSsoC
     const expected = hash(`Bearer ${env.DEMO_SSO_CLIENT_SECRET}`);
     if (!timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) throw reject(401, 'DEMO_SSO_CLIENT_DENIED');
     if (!valid(req.body?.transaction)) throw reject(400, 'DEMO_SSO_INVALID_TRANSACTION');
+    const accountType = req.body?.account_type ?? 'admin';
+    if (!['admin', 'employee'].includes(accountType)) throw reject(400, 'DEMO_SSO_INVALID_ACCOUNT_TYPE');
     if (!req.is('application/json') || typeof req.body.login !== 'string' || !req.body.login.trim() ||
         req.body.login.length > 320 || typeof req.body.password !== 'string' ||
         !req.body.password || req.body.password.length > 1024) throw reject(400, 'DEMO_SSO_INVALID_CREDENTIALS');
@@ -99,11 +101,14 @@ export function createDemoSsoRouter({ auth, store = handoffs, env = readDemoSsoC
       expiresAt: { $gt: new Date() } }, { $set: { issued: true } }, { new: true });
     if (!record) throw reject(403, 'DEMO_SSO_INVALID_TRANSACTION');
     const credentials = { login: req.body.login.trim(), password: req.body.password };
+    if (accountType === 'employee') credentials.accountType = 'employee';
     // Authenticate the selected account before issuing anything. Never accept an
     // account ID, tenant or role from Suite as proof of account ownership.
     const identity = await auth.authenticateDemoSso(credentials);
     const encrypted = sealDemoCredentials({ ...credentials, userId: String(identity.data.user_id),
-      adminId: String(identity.adminId) }, env.DEMO_SSO_CLIENT_SECRET, transaction);
+      adminId: String(identity.adminId),
+      ...(accountType === 'employee' ? { memberId: String(identity.memberId) } : {}),
+    }, env.DEMO_SSO_CLIENT_SECRET, transaction);
     if (record.expiresAt.getTime() <= Date.now()) throw reject(403, 'DEMO_SSO_INVALID_TRANSACTION');
     const code = random();
     const expiresAt = new Date(Math.min(Date.now() + 60000, record.expiresAt.getTime()));

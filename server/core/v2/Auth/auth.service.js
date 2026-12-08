@@ -1433,6 +1433,10 @@ return bypassUsers.find(
   async authenticateDemoSso(credentials) {
     const denied = () => Object.assign(new Error('Demo access denied'), { status: 403, code: 'DEMO_SSO_ACCESS_DENIED' });
     try {
+      if (credentials.accountType === 'employee') {
+        const { default: employees } = await import('../users/users.service.js');
+        return await employees.validateDemoSso(credentials);
+      }
       // Use the real upstream password check, never config bypass_users or impersonation.
       const base = new URL(this.baseUrl);
       if (base.protocol !== 'https:') throw new Error('HTTPS required');
@@ -1460,6 +1464,13 @@ return bypassUsers.find(
 
   async verifyDemoSso(req, res, credentials) {
     try {
+      if (credentials.accountType === 'employee') {
+        const { default: employees } = await import('../users/users.service.js');
+        req.body = { usernameOrEmail: credentials.login, password: credentials.password };
+        // Set internally from the authenticated encrypted handoff, never req.body.
+        req.demoSso = { memberId: credentials.memberId, adminId: credentials.adminId, userId: credentials.userId };
+        return await employees.authUserLogin(req, res);
+      }
       const { data, adminId } = await this.authenticateDemoSso(credentials);
       if (String(data.user_id) !== credentials.userId || String(adminId) !== credentials.adminId) {
         return res.status(403).json({ success: false, code: 'DEMO_SSO_ACCESS_DENIED' });
