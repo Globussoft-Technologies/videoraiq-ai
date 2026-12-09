@@ -796,6 +796,7 @@ const EMAIL_ATTENDANCE_COLUMNS = [
   { head: "Check out", width: 68, emphasis: true, value: (row) => row.lastCheckOutTime },
   { head: "Duration (HH:MM)", key: "Duration", width: 52, value: () => "", total: (row) => row.workingHoursDay },
   { head: "Total Working Hours (HH:MM)", key: "Total Working Hours", width: 66, value: () => "", total: (row) => row.attendanceActive ? "active" : row.attendanceHoursMinutes == null ? "--" : formatPeriodDuration(row.attendanceHoursMinutes) },
+  { head: "Break Time (HH:MM)", key: "Break Time", width: 52, value: () => "" },
   { head: "Total Break Hours (HH:MM)", key: "Total Break Hours", width: 66, value: () => "", total: (row) => row.breakCount ? `${formatPeriodDuration(row.breakMinutesDay)} (${row.breakCount})` : "--" },
   { head: "Checkin Camera", width: 70, wrap: true, value: (row) => row.checkInCamera },
   { head: "Checkout Camera", width: 70, wrap: true, value: (row) => row.lastCheckOutCamera },
@@ -805,24 +806,18 @@ const EMAIL_ATTENDANCE_COLUMNS = [
   { head: "Late By (HH:mm:ss)", width: 62, value: (row) => row.lateMinutes == null ? "-" : formatLateDuration(row.lateMinutes) },
 ];
 
-export function emailAttendanceTable(rows, selectedColumns = [], { includeBreakTime = false } = {}) {
+export function emailAttendanceTable(rows, selectedColumns = []) {
   const aliases = {
     "Total Working Hours for the Day": "Total Working Hours",
     "Total Working Hours for the Selected Period": "Total Working Hours",
     "Total Break Hours for the Day": "Total Break Hours",
     "Total Break Hours for the Selected Period": "Total Break Hours",
-    "Break Time": "Total Break Hours",
     "Late By (minutes)": "Late By (HH:mm:ss)",
   };
   const selected = new Set(selectedColumns.map((name) => aliases[name] || name));
-  const availableColumns = includeBreakTime
-    ? EMAIL_ATTENDANCE_COLUMNS.flatMap((column) => column.key === "Total Working Hours"
-      ? [column, { head: "Break Time (HH:MM)", key: "Break Time", width: 52, value: () => "" }]
-      : [column])
-    : EMAIL_ATTENDANCE_COLUMNS;
   const columns = selected.size
-    ? availableColumns.filter((column) => selected.has(column.key || column.head))
-    : availableColumns;
+    ? EMAIL_ATTENDANCE_COLUMNS.filter((column) => selected.has(column.key || column.head))
+    : EMAIL_ATTENDANCE_COLUMNS;
   if (!columns.length) throw new Error("No valid report columns selected");
   const hasCalculatedColumns = columns.some((column) =>
     ["Duration", "Total Working Hours", "Total Break Hours"].includes(column.key));

@@ -1548,7 +1548,7 @@ class AttendanceService {
       // Interactive downloads use the branding of the frontend that requested them.
       const allWave = isAllWaveRequest(req);
       if (format === "pdf") {
-        const table = emailAttendanceTable(rows, [], { includeBreakTime: true });
+        const table = emailAttendanceTable(rows);
         const buffer = await buildPdf({
           report, rows, label, timezone, title: displayTitle,
           columns: table.columns, lines: table.lines, selectedColumns: [], allWave,
@@ -1559,7 +1559,7 @@ class AttendanceService {
       }
 
       if (format === "xlsx") {
-        const table = emailAttendanceTable(rows, [], { includeBreakTime: true });
+        const table = emailAttendanceTable(rows);
         const buffer = await buildAttendanceWorkbook({
           headers: table.headers, lines: table.lines, label, timezone,
           rowCount: rows.length, displayTitle, highlightCheckTimes: true, allWave,

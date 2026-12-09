@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import ExcelJS from "exceljs";
 import axios from "axios";
+import PDFDocument from "pdfkit";
 
 vi.mock("../../../utils/mediaStorage.js", () => ({ putMedia: vi.fn() }));
 
@@ -54,7 +55,7 @@ it("keeps unmatched camera events visible in the detailed list", () => {
   expect(table.lines[2].cells[table.headers.indexOf("Checkin Camera")]).toBe("Entry");
 });
 
-it("adds actual per-session break time only to the Attendance Logs Excel table", async () => {
+it("uses the Attendance Logs break-time layout and values in emailed Excel and PDF", async () => {
   const row = rowFromAttendance({
     createdAt: "2026-12-03T04:00:00.000Z",
     employee: { _id: "e1", firstName: "Asha" },
@@ -65,29 +66,33 @@ it("adds actual per-session break time only to the Attendance Logs Excel table",
       { cameraType: "checkout", timestamp: "2026-12-03T07:00:00.000Z" },
     ],
   }, "Asia/Kolkata", { fullDayHours: 8, halfDayHours: 4 });
-  const standard = emailAttendanceTable([row]);
-  const excel = emailAttendanceTable([row], [], { includeBreakTime: true });
-  expect(standard.headers).not.toContain("Break Time (HH:MM)");
-  const breakColumn = excel.headers.indexOf("Break Time (HH:MM)");
-  expect(breakColumn).toBe(excel.headers.indexOf("Total Working Hours (HH:MM)") + 1);
-  expect(excel.lines.map((line) => line.cells[breakColumn])).toEqual(["", "-", "00:45", ""]);
-  const total = excel.lines.at(-1);
-  expect(total.cells[excel.headers.indexOf("Employee Name")]).toBe("Total: Asha");
-  expect(total.cells[excel.headers.indexOf("Total Break Hours (HH:MM)")]).toBe("00:45 (1)");
+  const table = emailAttendanceTable([row]);
+  const breakColumn = table.headers.indexOf("Break Time (HH:MM)");
+  expect(breakColumn).toBe(table.headers.indexOf("Total Working Hours (HH:MM)") + 1);
+  expect(table.lines.map((line) => line.cells[breakColumn])).toEqual(["", "-", "00:45", ""]);
+  const selectedBreakTime = emailAttendanceTable([row], ["Break Time"]);
+  expect(selectedBreakTime.headers).toEqual(["Break Time (HH:MM)"]);
+  expect(selectedBreakTime.lines.map((line) => line.cells)).toEqual([[""], ["-"], ["00:45"]]);
+  const total = table.lines.at(-1);
+  expect(total.cells[table.headers.indexOf("Employee Name")]).toBe("Total: Asha");
+  expect(total.cells[table.headers.indexOf("Total Break Hours (HH:MM)")]).toBe("00:45 (1)");
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(await buildAttendanceWorkbook({
-    ...excel, label: "03 Dec 2026", timezone: "Asia/Kolkata", rowCount: 1,
+    ...table, label: "03 Dec 2026", timezone: "Asia/Kolkata", rowCount: 1,
   }));
   const sheet = workbook.worksheets[0];
   expect(sheet.getCell(6, breakColumn + 1).value).toBe("Break Time (HH:MM)");
   expect(sheet.getCell(9, breakColumn + 1).value).toBe("00:45");
-  expect(sheet.getCell(10, excel.headers.indexOf("Total Break Hours (HH:MM)") + 1).value).toBe("00:45 (1)");
+  expect(sheet.getCell(10, table.headers.indexOf("Total Break Hours (HH:MM)") + 1).value).toBe("00:45 (1)");
   vi.spyOn(axios, "get").mockRejectedValueOnce(new Error("No branding network request"));
+  const printedText = vi.spyOn(PDFDocument.prototype, "text");
   const pdf = await buildPdf({
     rows: [row], label: "03 Dec 2026", timezone: "Asia/Kolkata",
-    columns: excel.columns, lines: excel.lines, selectedColumns: [],
+    columns: table.columns, lines: table.lines, selectedColumns: [],
   });
   expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+  expect(printedText.mock.calls.map(([value]) => String(value))).toContain("Break Time (HH:MM)");
+  printedText.mockRestore();
 });
 
 it("keeps saved column selections and a separate total for every employee", () => {
