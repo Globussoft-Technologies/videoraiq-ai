@@ -31,11 +31,15 @@ const getGridImageUrl = (item) => {
   return img ? `${import.meta.env.VITE_BACKEND}/uploads/${String(img).replace(/^\/+/, '')}` : '';
 };
 
-export const formatAccessTime = (enteredIn, exitTiming, region) => {
+export const formatAccessTime = (enteredIn, exitTiming, region, captureAt = null) => {
   const inMoment = enteredIn ? moment.utc(enteredIn).tz(region) : null;
   const outMoment = exitTiming ? moment.utc(exitTiming).tz(region) : null;
 
-  if (!inMoment) return outMoment ? outMoment.format('hh:mm A') : '--';
+  if (!inMoment && !outMoment) {
+    const captureMoment = captureAt ? moment.utc(captureAt).tz(region) : null;
+    return captureMoment?.isValid() ? `Captured at ${captureMoment.format('hh:mm A')}` : '--';
+  }
+  if (!inMoment) return outMoment.format('hh:mm A');
 
   let diffText = '';
   if (inMoment && outMoment) {
@@ -114,7 +118,7 @@ const exportToExcel = async (params) => {
 
   const excelData = allLogs.map((log, index) => {
     const sessions = log.sessions || [];
-    const { enteredIn, exitTiming } = getAccessTimes(sessions);
+    const { enteredIn, exitTiming, captureAt } = getAccessTimes(sessions, log.lastCaptureAt);
 
     return {
       ID: index + 1,
@@ -122,7 +126,7 @@ const exportToExcel = async (params) => {
       Department: log.department?.departmentName || '--' ,
       Date: log.date ? moment.utc(log.date).tz(region).format('DD/MM/YYYY') : '--',
       Location: log.userInfo?.location || log.nvrInfo?.location || '--',
-      'Access Time': formatAccessTime(enteredIn, exitTiming, region),
+      'Access Time': formatAccessTime(enteredIn, exitTiming, region, captureAt),
       Camera: sessions[0]?.channel?.name || '--',
       viewImage: '',
     };
@@ -174,7 +178,7 @@ const exportToPDF = async (params) => {
 
   const rows = allLogs.map((log, index) => {
     const sessions = log.sessions || [];
-    const { enteredIn, exitTiming } = getAccessTimes(sessions);
+    const { enteredIn, exitTiming, captureAt } = getAccessTimes(sessions, log.lastCaptureAt);
 
     return [
       index + 1,
@@ -182,7 +186,7 @@ const exportToPDF = async (params) => {
       log.department?.departmentName || '--',
       log.date ? moment.utc(log.date).tz(region).format('DD/MM/YYYY') : '--',
       log.userInfo?.location || log.nvrInfo?.location || '--',
-      formatAccessTime(enteredIn, exitTiming, region),
+      formatAccessTime(enteredIn, exitTiming, region, captureAt),
       sessions[0]?.channel?.name || '--',
     ];
   });
@@ -366,7 +370,7 @@ const exportToGridPDF = async (params) => {
       const y = 29 + Math.floor(position / 4) * (cardHeight + gap);
       const log = allLogs[i];
       const sessions = log.sessions || [];
-      const { enteredIn, exitTiming } = getAccessTimes(sessions);
+      const { enteredIn, exitTiming, captureAt } = getAccessTimes(sessions, log.lastCaptureAt);
       const imageUrl = getGridImageUrl(log);
 
       doc.setFillColor(255, 255, 255);
@@ -406,7 +410,7 @@ const exportToGridPDF = async (params) => {
         ['Department', log.department?.departmentName || '--'],
         ['Date', log.date ? moment.utc(log.date).tz(params.region).format('DD/MM/YYYY') : '--'],
         ['Location', log.userInfo?.location || log.nvrInfo?.location || '--'],
-        ['Access Time', formatAccessTime(enteredIn, exitTiming, params.region)],
+        ['Access Time', formatAccessTime(enteredIn, exitTiming, params.region, captureAt)],
         ['Camera', sessions[0]?.channel?.name || '--'],
         ['Tag Status', tagLabel],
       ];

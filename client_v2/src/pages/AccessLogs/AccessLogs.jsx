@@ -290,7 +290,7 @@ const AccessLogs = () => {
           date: log.date || '--',
           location: log.userInfo?.location || log.nvrInfo?.location || '--',
           cameraName: sessions[0]?.channel?.name || '--',
-          ...getAccessTimes(sessions),
+          ...getAccessTimes(sessions, log.lastCaptureAt),
           image,
           email: log.userInfo?.email || '--',
           emp_id: log.userInfo?.emp_id || '--',

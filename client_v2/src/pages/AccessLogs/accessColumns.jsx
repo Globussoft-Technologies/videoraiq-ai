@@ -186,6 +186,11 @@ export const buildColumns = ({
       cell: ({ row }) => {
         const enteredIn = row.original.enteredIn;
         const exitTiming = row.original.exitTiming;
+        const captureAt = row.original.captureAt;
+
+        if (!enteredIn && !exitTiming) {
+          return <span className={cellText}>{formatAccessTime(null, null, region, captureAt)}</span>;
+        }
 
         const enteredMoment = enteredIn ? moment.utc(enteredIn).tz(region) : null;
         const exitMoment = exitTiming ? moment.utc(exitTiming).tz(region) : null;
@@ -294,8 +299,8 @@ export const renderAccessCard = (
   const dateStr = item.date
     ? moment.utc(item.date).tz(region).format('DD/MM/YYYY')
     : '--/--/----';
-  const accessTimeStr = formatAccessTime(item.enteredIn, item.exitTiming, region);
-  const captureTime = item.enteredIn || item.exitTiming || item.timestamp?.[0];
+  const accessTimeStr = formatAccessTime(item.enteredIn, item.exitTiming, region, item.captureAt);
+  const captureTime = item.enteredIn || item.exitTiming || item.captureAt;
   const inTimeStr = captureTime ? moment.utc(captureTime).tz(region).format('hh:mm A') : '--';
 
   return (
