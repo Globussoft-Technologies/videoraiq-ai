@@ -160,6 +160,14 @@ function agentError(res, upstream) {
 
 async function forward(req, res, method, path, body, minimumTimeout = 0) {
   const started = performance.now();
+  const trackRunRead = method === "GET" && Boolean(req.params.rid);
+  const disconnected = trackRunRead ? new AbortController() : null;
+  const onClose = () => disconnected.abort();
+  if (disconnected) res.once("close", onClose);
+  const upstreamSignal = () => {
+    const deadline = AbortSignal.timeout(Math.max(minimumTimeout, timeout("DETECTION_AGENT_TIMEOUT_MS", timeout("VIDEORAI_AGENT_TIMEOUT_MS", 25_000))));
+    return disconnected ? AbortSignal.any([deadline, disconnected.signal]) : deadline;
+  };
   const ids = { request_id: body?.request_id, conversation_id: req.params.cid, run_id: req.params.rid };
   try {
     const send = () => fetch(`${res.locals.agentChat.baseUrl}${path}`, {
@@ -170,9 +178,10 @@ async function forward(req, res, method, path, body, minimumTimeout = 0) {
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(Math.max(minimumTimeout, timeout("DETECTION_AGENT_TIMEOUT_MS", timeout("VIDEORAI_AGENT_TIMEOUT_MS", 25_000)))),
+      signal: upstreamSignal(),
     });
     let upstream = await send();
+    if (disconnected?.signal.aborted) return;
     if (upstream.status === 401) {
       res.locals.agentChat.session = await agentSession(res.locals.agentChat.token, res.locals.agentChat.baseUrl, true);
       upstream = await send();
@@ -183,6 +192,12 @@ async function forward(req, res, method, path, body, minimumTimeout = 0) {
       return error(res, 502, "AGENT_UNAVAILABLE", "The agent service returned an invalid response.");
     }
     const result = await upstream.json();
+    if (disconnected?.signal.aborted) return;
+    if (body?.request_id || trackRunRead) {
+      const sessionMs = Math.round(res.locals.agentSessionElapsed || 0);
+      const upstreamMs = Math.round(performance.now() - started);
+      res.append("Server-Timing", `agent_session;dur=${sessionMs}, agent_upstream;dur=${upstreamMs}`);
+    }
     if (body?.request_id || req.params.rid) {
       const runId = result?.run_id;
       if (typeof runId === 'string' && ID.test(runId)) ids.run_id = runId;
@@ -192,9 +207,11 @@ async function forward(req, res, method, path, body, minimumTimeout = 0) {
     }
     return res.status(upstream.status).json(result);
   } catch (cause) {
+    if (disconnected?.signal.aborted) return;
     const timedOut = cause?.name === "TimeoutError" || cause?.name === "AbortError";
     return error(res, timedOut ? 504 : 502, timedOut ? "AGENT_TIMEOUT" : "AGENT_UNAVAILABLE", "The agent service did not respond.");
   } finally {
+    if (disconnected) res.off("close", onClose);
     if (body?.request_id || req.params.rid) recordTiming(body?.request_id ? 'agent_submit' : 'run_read', started, ids);
   }
 }

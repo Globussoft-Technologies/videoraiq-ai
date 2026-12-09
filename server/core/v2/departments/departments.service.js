@@ -149,8 +149,8 @@ async get(req, res, next) {
       }
   
       // ✅ Prevent duplicate departmentName within the same admin
-      if (value.departmentName) {
-        const normalizedDept = value.departmentName.trim();
+      const normalizedDept = value.departmentName.trim();
+      if (normalizedDept) {
         const escapedDept = normalizedDept.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const duplicate = await departmentsModel.findOne({
           _id: { $ne: departmentId }, // exclude current one

@@ -172,7 +172,7 @@ function MessageText({ text, role, entityNames, theme }) {
 function messageTime(value) {
   if (!value) return '';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString([], { timeZone: 'Asia/Kolkata', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
 export default function ChatLog({ messages, sending, onSend, onRecover, onStop, onReview, onContinueExpired, entityNames = new Map(), theme }) {

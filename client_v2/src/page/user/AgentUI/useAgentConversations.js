@@ -309,7 +309,9 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
     while (isFollowing()) {
       if (document.hidden) { await new Promise((resolve) => setTimeout(resolve, 5000)); continue; }
       try {
-        const run = initialRun || await agentApi.run(runId, follower.controller.signal);
+        // Retry a stalled status read without resubmitting the message.
+        const timeout = consecutiveFailures === 0 ? 5_000 : consecutiveFailures === 1 ? 10_000 : 35_000;
+        const run = initialRun || await agentApi.run(runId, follower.controller.signal, timeout);
         initialRun = undefined;
         if (!isFollowing()) return;
         if (run.status === 'cancelled') {
@@ -386,7 +388,8 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
       }
       const quickVoicePoll = voiceTurn && consecutiveFailures === 0 && Date.now() - startedAt < 25000;
       const shortVoiceRetry = voiceTurn && consecutiveFailures > 0 && consecutiveFailures <= 2;
-      const pollDelay = shortVoiceRetry ? consecutiveFailures * 1000
+      const pollDelay = consecutiveFailures === 1 && !voiceTurn ? 500
+        : shortVoiceRetry ? consecutiveFailures * 1000
         : quickVoicePoll ? (Date.now() - startedAt < 8000 ? 500 : 750)
           : 2000 * 2 ** Math.min(consecutiveFailures, 3);
       await new Promise((resolve) => setTimeout(resolve, pollDelay));

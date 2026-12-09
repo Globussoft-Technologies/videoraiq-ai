@@ -23,10 +23,12 @@ const calloutKinds = new Set(['important', 'warning', 'success', 'error', 'info'
 // each incident readable as one flowing list item.
 export function normalizeRecordWraps(text) {
   return String(text || '')
+    .replace(/[ \t]*\(Asia\/Kolkata\)/gi, '')
     // Remove recommendation sections and internal source citations from chat text.
     .replace(/^[ \t]*(?:#{1,6}[ \t]+)?[*_]{0,2}(?:Operational[ \t]+)?Recommendations?[*_]{0,2}[ \t]*:?[ \t]*[*_]{0,2}[ \t]*(?:\r?\n|$)[\s\S]*?(?=^[ \t]*#{1,6}[ \t]+|^[ \t]*(?:\*\*|__)[^\r\n]+?(?::(?:\*\*|__)|(?:\*\*|__)[ \t]*:)|(?![\s\S]))/gim, '')
     .replace(/^[ \t]*[*_]*\(?[*_]*Source(?:[ \t]+ID)?[*_]*:[ \t]*[*_\x60]*[0-9a-f-]{24,64}(?::[0-9a-f-]{24,64})*[*_\x60]*\)?[*_. \t]*(?:\r?\n|$)/gim, '')
     .replace(/[ \t]*[*_]*\(Source(?:[ \t]+ID)?[ \t]*:[ \t]*\x60?[0-9a-f-]{24,64}(?::[0-9a-f-]{24,64})*\x60?[ \t]*\)[*_]*/gi, '')
+    .replace(/[ \t]*\\?\[[*_\x60]*Source[ _\t]+ID[*_\x60]*[ \t]*:[ \t]*[*_\x60]*(?:[0-9a-f-]{24,64}|[0-9a-f]{8}(?:-\s*[0-9a-f]{4}){3}-\s*[0-9a-f]{12})(?:\s*:\s*(?:[0-9a-f-]{24,64}|[0-9a-f]{8}(?:-\s*[0-9a-f]{4}){3}-\s*[0-9a-f]{12}))*[*_\x60]*[ \t]*\\?\]/gi, '')
     // Example incident rows carry a backend record ID between the time and description.
     .replace(/(\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?),[ \t]*(?:Record ID:[ \t]*)?\x60?(?:[0-9a-f]{24}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\x60?(?=:)/gi, '$1')
     // Drop ID-only metadata lines before camera/NVR name resolution.
@@ -89,8 +91,8 @@ function remarkAgentExtensions({ timezone } = {}) {
           const name = node.name.toLowerCase();
           if (calloutKinds.has(name)) {
             node.data = { hName: 'aside', hProperties: { className: `agent-md-callout agent-md-${name}`, 'data-label': name } };
-          } else if (name === 'detector-summary') {
-            node.data = { hName: 'section', hProperties: { className: 'agent-md-detector-summary' } };
+          } else if (name === 'detector-summary' || name === 'incident-event') {
+            node.data = { hName: 'section', hProperties: { className: 'agent-md-' + name } };
           } else if (name === 'details') {
             const title = String(node.attributes?.title || 'Details');
             node.data = { hName: 'details', hProperties: { className: 'agent-md-details' } };
@@ -371,6 +373,36 @@ const baseComponents = {
   input: ({ type, node, ...props }) => type === 'checkbox' ? <input {...props} type="checkbox" disabled readOnly /> : null,
 };
 
+function formatIncidentBreakdown(line, label, detail) {
+  const isHours = /^peak hours$/i.test(label);
+  const column = isHours ? 'Time' : /^cameras/i.test(label) ? 'Camera' : 'Site';
+  const entry = isHours ? /^(\d{1,2}:\d{2})\s*\((\d[\d,]*)\)$/ : /^(.+?)\s+(\d[\d,]*)$/;
+  const rows = detail.replace(/\*\*|__/g, '').replace(/\s+/g, ' ').trim().replace(/\.$/, '').split(/[,;][ \t]+/).map((part) => entry.exec(part.trim()));
+  if (!rows.every(Boolean)) return line;
+  const table = rows.map(([, name, count]) => '| ' + name.replaceAll('|', '\\|') + ' | ' + count + ' |');
+  return ['### ' + label, '', '| ' + column + ' | Incidents |', '| --- | ---: |', ...table, ''].join('\n');
+}
+
+function formatDetectionShares(markdown) {
+  const share = /([A-Za-z][\w /&+\x27.-]*(?:\r?\n[ \t]*[\w /&+\x27.-]+)?)\s*\(\s*([<>]?[ \t]*\d+(?:\.\d+)?%)\s*\)/g;
+  return markdown.replace(/(?:the[ \t]+)?detection\s+shares\s+(?:are\s+as\s+follows\s*)?:[ \t]*([^\r\n]+(?:\r?\n[^\r\n]+)*)/gi, (line, detail) => {
+    const rows = [...detail.matchAll(share)];
+    if (rows.length < 2 || rows[0].index !== 0) return line;
+    const table = [];
+    let end = 0;
+    for (const item of rows) {
+      if (end && !/^\s*,?\s*(?:and\s+)?$/.test(detail.slice(end, item.index))) break;
+      const name = item[1].replace(/\s+/g, ' ').replace(/^and\s+/i, '').trim();
+      table.push('| ' + name + ' | ' + item[2].replaceAll(' ', '') + ' |');
+      end = item.index + item[0].length;
+    }
+    if (table.length < 2) return line;
+    const remainder = detail.slice(end).replace(/^\.[ \t]*/, '').trimStart();
+    if (remainder.startsWith(',')) return line;
+    return ['\n', '### Detection share', '', '| Detection | Share |', '| --- | ---: |', ...table, '', remainder].join('\n');
+  });
+}
+
 function formatIncidentSummary(markdown) {
   return markdown
     .replace(/^([ \t]*(?:[-+*][ \t]+)?)(?:#{1,6}[ \t]+)?(?:\*\*|__)?(Daily[ \t]+trend|Days)(?:[ \t:]*(?:\*\*|__))?[ \t]*:?[ \t]*(?:\r?\n[ \t]*)?((?:\d{4}-\d{2}-\d{2}:[ \t]*\d[\d,]*)(?:[ \t]*;\s*\d{4}-\d{2}-\d{2}:[ \t]*\d[\d,]*)+)([^\r\n]*)/gim,
@@ -386,11 +418,42 @@ function formatIncidentSummary(markdown) {
         return [heading, '', ...table.map((row) => indent + row), ...detail, ''].join('\n');
       })
     .replace(/^[ \t]*(?:\*\*|__)?(Overview|Severity|Most critical)(?:[ \t:]*(?:\*\*|__))?[ \t]*:?[ \t]+(?=\S)/gim, '### $1\n\n')
+    .replace(/^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*|__)?(Cameras(?:[ \t]+\(est\.\))?|Sites(?:[ \t]+\(est\.\))?|Peak hours|Image check):?(?:\*\*|__)?[ \t]*:?[ \t]+([^\r\n]+(?:\r?\n(?![ \t]*(?:$|#{1,6}[ \t]+|[-+*][ \t]+|\*\*|__|(?:Cameras|Sites|Peak hours|Image check)\b))[ \t]*[^\r\n]+)*)/gim,
+      (line, label, detail) => {
+        if (!/^image check$/i.test(label)) return formatIncidentBreakdown(line, label, detail);
+        const summary = detail.replace(/\*\*|__/g, '').replace(/\s+/g, ' ').trim();
+        const counts = /^(\d[\d,]*) judged\s*\(real\s+(\d[\d,]*),\s*unclear\s+(\d[\d,]*),\s*likely false\s+(\d[\d,]*)\),\s*covering\s+(\d[\d,]*) incidents?\.?$/i.exec(summary);
+        if (!counts) return /^\d[\d,]* judged\b/i.test(summary) ? '\n:::detector-summary\n**Image review**\n\n' + summary + '\n:::\n' : line;
+        const [, reviewed, matched, unclear, falseAlerts, covered] = counts;
+        return [
+          '### Image review',
+          '',
+          reviewed + ' images reviewed, covering ' + covered + ' incidents.',
+          '',
+          '| Snapshot assessment | Images |',
+          '| --- | ---: |',
+          '| Matches the detection | ' + matched + ' |',
+          '| Unclear | ' + unclear + ' |',
+          '| Likely false alert | ' + falseAlerts + ' |',
+          '',
+        ].join('\n');
+      })
     .replace(/^([ \t]*[-+*][ \t]+)(Events, newest first[^\r\n:]*):[ \t]*$/gim, '$1**$2**')
-    .replace(/^([ \t]*[-+*][ \t]+)(\d{4}-\d{2}-\d{2}[ \t]+\d{2}:\d{2}(?:[\u2013\u2014-]\d{2}:\d{2})?),[ \t]+([^\r\n]+?):[ \t]+(\d[\d,]* alerts?\b[^\r\n]*)/gim,
+    .replace(/^([ \t]*[-+*][ \t]+)(?:\*\*|__)?(\d{4}-\d{2}-\d{2}[ \t]+\d{1,2}:\d{2}(?:[ \t]*[\u2013\u2014-][ \t]*\d{1,2}:\d{2})?)(?:\*\*|__)?[,\u00b7]?[ \t]+([^\r\n]+?)(?::[ \t]+|[ \t]*\\?[ \t]*\r?\n[ \t]+)(\d[\d,]*[ \t]+alerts?\b[^\r\n]*)/gim,
       (_line, prefix, time, location, detail) => {
         const counts = detail.replace(/,\s*e\.g\.\s+(?:ID\s+)?(?:Record ID:\s*)?[0-9a-f]{24}\.?[ \t]*$/i, '');
-        return prefix + '**' + time + '** ' + location + '  \n' + ' '.repeat(prefix.length) + counts;
+        const indent = ' '.repeat(prefix.length);
+        const [camera, ...context] = location.replace(/^[\s\u00b7]+/, '').split(',').map((part) => part.trim());
+        const metadata = context.join(' \u00b7 ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\bzone Zone\b/gi, 'Zone');
+        const imageIndex = counts.search(/,\s*image:/i);
+        const totals = imageIndex < 0 ? counts : counts.slice(0, imageIndex);
+        const image = imageIndex < 0 ? '' : counts.slice(imageIndex).replace(/^,\s*image:\s*/i, '').replaceAll('_', ' ');
+        const body = [
+          '**' + camera + '** \u00b7 ' + time,
+          metadata,
+          totals + (image ? '  \n' + indent + '**Image review:** ' + image : ''),
+        ].filter(Boolean);
+        return [prefix + ':::incident-event', ...body.map((part) => indent + part + '\n'), indent + ':::'].join('\n');
       })
     .replace(/^([ \t]*[-+*][ \t]+)([^:\r\n*(]{1,60}?)(?::[ \t]+([^\r\n]*?))?[ \t]*\(([\w]+)\):[ \t]+(\d[\d,]*[ \t]+\([\d.]+%\)[^\r\n]*)/gm,
       (_line, prefix, label, description, detector, detail) => {
@@ -415,7 +478,7 @@ function AgentMarkdown({ text, theme, exportContext }) {
     code: ({ children, className, node, ...props }) => <code {...props} className={className || 'agent-md-inline-code'}>{children}</code>,
     pre: ({ children }) => <CodeBlock className={children?.props?.className} theme={theme}>{children?.props?.children}</CodeBlock>,
   }), [theme]);
-  const markdown = formatIncidentSummary(normalizeRecordWraps(text));
+  const markdown = formatIncidentSummary(formatDetectionShares(normalizeRecordWraps(text)));
   return <ReportExportContext.Provider value={exportContext}><div className="agent-message-text agent-markdown" dir="auto"><ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components} skipHtml>{markdown}</ReactMarkdown></div></ReportExportContext.Provider>;
 }
 

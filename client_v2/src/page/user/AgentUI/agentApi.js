@@ -24,7 +24,7 @@ export const agentApi = {
   get: (id) => api.get(endpoint(`/conversations/${encodeURIComponent(id)}`)).then(data),
   remove: (id) => api.delete(endpoint(`/conversations/${encodeURIComponent(id)}`)).then(data),
   send: (id, message, requestId, options) => api.post(endpoint(`/conversations/${encodeURIComponent(id)}/messages`), { request_id: requestId, message }, options).then(data),
-  run: (id, signal) => api.get(endpoint(`/runs/${encodeURIComponent(id)}`), { timeout: 35_000, signal }).then(data),
+  run: (id, signal, timeout = 35_000) => api.get(endpoint(`/runs/${encodeURIComponent(id)}`), { timeout, signal }).then(data),
   cancel: (id) => api.post(endpoint(`/runs/${encodeURIComponent(id)}/cancel`)).then(data),
   recover: (id) => api.post(endpoint(`/runs/${encodeURIComponent(id)}/recover`)).then(data),
   decision: (id, proposal) => api.post(endpoint(`/actions/${encodeURIComponent(id)}/decision`), proposal).then(data),
