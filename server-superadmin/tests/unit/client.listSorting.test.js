@@ -30,6 +30,26 @@ async function list(query) {
 }
 
 describe('client sorting across status groups and pages', () => {
+  it.each(['asc', 'desc'])('sorts displayed fallback names and full names %s across pages', async (sortOrder) => {
+    currentRoster = [
+      { ...roster[0], user_id: '126', name_f: '', name_l: '', login: 'redlandmachinery' },
+      { ...roster[0], user_id: '162', name_f: null, name_l: null, login: 'jindalstainless' },
+      { ...roster[1], user_id: '140', name_f: 'Ahmed', name_l: 'Alqahtani' },
+      { ...roster[0], user_id: '163', name_f: 'Ahmed', name_l: 'Zaman' },
+      { ...roster[0], user_id: '164', name_f: '   ', name_l: '', login: 'demo testing' },
+      { ...roster[0], user_id: '165', name_f: '', name_l: 'Suguna' },
+    ];
+    const expected = ['Ahmed Alqahtani', 'Ahmed Zaman', 'demo testing', 'jindalstainless', 'redlandmachinery', 'Suguna'];
+    if (sortOrder === 'desc') expected.reverse();
+    const names = [];
+    for (const skip of [0, 2, 4]) {
+      const page = await list({ sortBy: 'name', sortOrder, skip: String(skip), limit: '2' });
+      expect(page.totalCount).toBe(6);
+      names.push(...page.admins.map(row => row.name));
+    }
+    expect(names).toEqual(expected);
+  });
+
   it('sorts all names ascending before pagination, regardless of status', async () => {
     const first = await list({ sortBy: 'name', sortOrder: 'asc', limit: '3' });
     const second = await list({ sortBy: 'name', sortOrder: 'asc', skip: '3', limit: '3' });

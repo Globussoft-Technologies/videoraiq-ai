@@ -68,6 +68,9 @@ const matchesFleetSearch = (admin, search) => {
 const clientName = (admin) =>
   `${admin.name_f || ""} ${admin.name_l || ""}`.trim() || admin.login || admin.user_id;
 
+const listDisplayName = (admin) =>
+  `${admin.name_f || ""} ${admin.name_l || ""}`.trim() || admin.login;
+
 const enabledDetectionTypes = (camera) =>
   Object.keys(camera.detections || {}).filter((type) => camera.detections[type]?.enabled === true);
 
@@ -259,7 +262,10 @@ class ClientService {
       filtered.sort((left, right) => {
         const rankDifference = (statusRank[left.admin.status] ?? 4) - (statusRank[right.admin.status] ?? 4);
         if (!explicitSort && rankDifference) return rankDifference;
-        const valueDifference = compareValues(left.admin[sortField], right.admin[sortField]);
+        const valueDifference = compareValues(
+          sortField === "name_f" ? listDisplayName(left.admin) : left.admin[sortField],
+          sortField === "name_f" ? listDisplayName(right.admin) : right.admin[sortField],
+        );
         if (valueDifference) return valueDifference;
         return left.admin.user_id.localeCompare(right.admin.user_id);
       });
@@ -279,7 +285,7 @@ class ClientService {
       const rows = pageRows.map(({ admin, plan }) => ({
             adminId: admin._id,
             userId: admin.user_id,
-            name: `${admin.name_f || ""} ${admin.name_l || ""}`.trim() || admin.login,
+            name: listDisplayName(admin),
             email: admin.email,
             plan,
             cameras: cameraByUser[admin.user_id] || 0,

@@ -43,8 +43,11 @@ export default function SubscriptionBlocker({ title, message, logoutUrl, onLogou
         </span>
         <h2 id="subscription-blocker-title" style={{ margin: '0 0 8px', fontSize: 18, fontWeight: 700 }}>{title}</h2>
         <p id="subscription-blocker-message" style={{ margin: '0 0 20px', fontSize: 13, lineHeight: 1.5, color: 'var(--tx2, #556176)' }}>{message}</p>
+        <div style={{ marginBottom: 20, padding: '12px 16px', borderRadius: 10, border: '1px solid var(--bd, #cbd5e1)', background: 'var(--bg2, #f5f7fb)' }}>
+          <div style={{ marginBottom: 4, fontSize: 12, fontWeight: 600, color: 'var(--tx2, #556176)' }}>Contact support</div>
+          <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--blue, #6366f1)', overflowWrap: 'anywhere', userSelect: 'text' }}>{SUPPORT_CONTACT.email}</span>
+        </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 10 }}>
-          <a href={`mailto:${SUPPORT_CONTACT.email}?subject=Subscription%20renewal`} style={{ padding: '10px 16px', borderRadius: 8, background: 'var(--blue, #6366f1)', color: '#fff', textDecoration: 'none', fontSize: 13, fontWeight: 600 }}>Contact support</a>
           <a href={logoutUrl} onClick={event => { event.preventDefault(); void onLogout(); }}
             style={{ padding: '10px 16px', border: '1px solid var(--bd, #cbd5e1)', borderRadius: 8, background: 'var(--bg2, #f5f7fb)', color: 'var(--tx, #172033)', textDecoration: 'none', fontSize: 13, fontWeight: 600 }}>Log out</a>
         </div>

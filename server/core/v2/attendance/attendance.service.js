@@ -1499,29 +1499,20 @@ class AttendanceService {
     try {
       const format = String(req.query.format || "excel").toLowerCase();
 
-      // "Not Checked In" is roster-derived (those employees have no attendance
-      // document at all), so the session-based report layout can't represent
-      // it. The Attendance Logs grid shows it via a separate code path.
-      if (req.query.status === "not_checked_in") {
-        return res
-          .status(200)
-          .json(Response.userSuccessResp("The Not Checked In view can't be exported as a report", []));
+      const notCheckedIn = req.query.status === "not_checked_in";
+      let data;
+      if (notCheckedIn) {
+        // Use the same scoped, filtered roster as the on-screen list, without pagination.
+        const { rows } = await this.buildNotCheckedInDataset(req, { applyName: true });
+        data = sortNotCheckedInRows(rows, req.query.sortField, req.query.sortOrder);
+      } else {
+        const built = await this.buildAttendancePipeline(req, true);
+        const pipeline = Array.isArray(built?.pipeline) ? built.pipeline : null;
+        if (!pipeline) {
+          return res.status(200).json(Response.userSuccessResp("No attendance data to export", []));
+        }
+        data = await Attendance.aggregate(pipeline).collation({ locale: "en", strength: 2 });
       }
-
-      const built = await this.buildAttendancePipeline(req, true);
-      // Unauthorized channel/NVR request → buildAttendancePipeline returns a
-      // bare `[{ $match: { _id: null } }]` array instead of `{ pipeline }`.
-      // Treat that (and any other non-standard shape) as "nothing to export".
-      const pipeline = Array.isArray(built?.pipeline) ? built.pipeline : null;
-      if (!pipeline) {
-        return res.status(200).json(Response.userSuccessResp("No attendance data to export", []));
-      }
-
-      // Match on-screen ordering: case-insensitive alphabetical sort.
-      const data = await Attendance.aggregate(pipeline).collation({
-        locale: "en",
-        strength: 2,
-      });
 
       const adminId = req?.verified?.userData?.adminId;
       const timezone = getRequestTimezone(req);
@@ -1531,9 +1522,17 @@ class AttendanceService {
       const label = start ? `${start} – ${end}` : "Attendance Logs";
 
       const rows = (data || [])
-        .map((doc) => this.#groupedDocToReportInput(doc))
+        .map((doc) => notCheckedIn ? {
+          employee: doc.employee,
+          createdAt: moment.tz(doc.date, "YYYY-MM-DD", timezone).toDate(),
+          events: [],
+        } : this.#groupedDocToReportInput(doc))
         .filter((item) => item.employee)
-        .map((item) => rowFromAttendance(item, timezone, rules));
+        .map((item) => {
+          const row = rowFromAttendance(item, timezone, rules);
+          if (notCheckedIn) row.status = "Not Checked In";
+          return row;
+        });
       applyPeriodTotals(rows);
 
       // Nothing matched the filters — return a plain JSON message instead of an

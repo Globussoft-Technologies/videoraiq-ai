@@ -66,3 +66,27 @@ describe.each(["csv", "pdf"])("attendance %s export assigned shift", (format) =>
     }
   });
 });
+
+
+it.each(["pdf", "csv", "xlsx"])("exports not checked in as %s using the filtered roster", async (format) => {
+  const req = { query: { format, status: "not_checked_in", name: "Test", departmentIds: "dept-1", shiftIds: "shift-1", sortField: "name", sortOrder: "asc" }, body: { employeeLocations: ["Office"] }, verified: { userData: { adminId: "admin-1", timezone: "Asia/Kolkata" } } };
+  const dataset = vi.spyOn(service, "buildNotCheckedInDataset").mockResolvedValue({ rows: [{ employee: { _id: "employee-1", firstName: "Test" }, date: "2026-10-28" }] });
+  const pipeline = vi.spyOn(service, "buildAttendancePipeline");
+  vi.spyOn(Settings, "findOne").mockReturnValue({ lean: vi.fn().mockResolvedValue(null) });
+  vi.spyOn(axios, "get").mockRejectedValue(new Error("No logo in tests"));
+  const res = { setHeader: vi.fn(), end: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn() };
+  await service.exportAttendance(req, res);
+  expect(dataset).toHaveBeenCalledWith(req, { applyName: true });
+  expect(pipeline).not.toHaveBeenCalled();
+  expect(res.json).not.toHaveBeenCalled();
+  expect(res.end).toHaveBeenCalledOnce();
+  if (format === "xlsx") {
+    const { default: ExcelJS } = await import("exceljs");
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(res.end.mock.calls[0][0]);
+    expect(JSON.stringify(workbook.worksheets[0].getSheetValues())).toContain("Not Checked In");
+  } else {
+    const builder = format === "pdf" ? buildPdf : buildCsv;
+    expect(builder.mock.calls[0][0].rows[0]).toMatchObject({ status: "Not Checked In", dateKey: "2026-10-28" });
+  }
+});

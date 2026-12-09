@@ -31,6 +31,30 @@ beforeEach(clearCollections);
 afterEach(() => vi.restoreAllMocks());
 
 describe("v2 subscription snapshot persistence", () => {
+  it('clears the expired account barrier on key login after renewal', async () => {
+    const admin = await Admin.create({ user_id: '13', login: 'renewed-key', email: 'renewed-key@example.test',
+      streamsStopped: true, subscriptionSnapshot: { expiresAt: new Date('2020-01-01') } });
+    vi.spyOn(AUTHService, '_verifyImpersonationToken').mockReturnValue({ user_id: '13', login: admin.login,
+      admin_id: 'superadmin', nonce: 'renewed-key-test', exp: Math.floor(Date.now() / 1000) + 60 });
+    vi.spyOn(AUTHService, 'getAmemberAccessByUserId').mockResolvedValue(renewedAccess);
+    vi.spyOn(sessionsService, 'ensureDeviceCanLogin').mockResolvedValue({ allowed: true });
+    vi.spyOn(sessionsService, 'createForLogin').mockResolvedValue({});
+    vi.spyOn(sessionsService, 'toClient').mockReturnValue({ sessionId: 'renewed-key-session' });
+    const { issueBrowserTokens } = await import('../../../core/v2/Auth/refreshToken.service.js');
+    issueBrowserTokens.mockImplementation(async (req, res, claims, session, token) => token);
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+    await AUTHService.verifyImpersonation({ body: { token: 'signed-key-handoff' }, headers: {} }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    const result = res.json.mock.calls[0][0];
+    expect(result.ok).toBe(true);
+    const updated = await Admin.findById(admin._id).lean();
+    expect(updated.streamsStopped).toBe(false);
+    expect(updated.subscriptionSnapshot.expiresAt).toEqual(new Date('2034-12-16T23:59:59.999Z'));
+    const next = vi.fn();
+    await checkActivePlan({ verified: { userData: jwt.verify(result.token, config.get('jwt.secretKey')) } }, res, next);
+    expect(next).toHaveBeenCalledOnce();
+  });
+
   it('blocks an existing future-dated JWT after aMember access is deleted', async () => {
     const admin = await Admin.create({ user_id: '13', login: 'removed-plan-test', email: 'removed@example.test' });
     await AUTHService.persistSubscriptionSnapshot(admin._id, { 7: '2034-12-16' });

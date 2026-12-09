@@ -572,6 +572,10 @@ class AUTHService {
         return res.status(sessionAccess.statusCode).json({ ok: false, ...sessionAccess.body });
       }
 
+      // Key login must recover the persisted expiry barrier just like normal
+      // login, before the dashboard starts making protected API requests.
+      await activateSubscription(admin, subscriptions);
+
       let dashboardToken = generateToken(tokenPayload, this.secretKey, this.tokenExpiryTime);
       const session = sessionsService.toClient(await sessionsService.createForLogin(req, tokenPayload));
       dashboardToken = await issueBrowserTokens(req, res, tokenPayload, session, dashboardToken);

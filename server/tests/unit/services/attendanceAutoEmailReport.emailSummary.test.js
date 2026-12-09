@@ -12,6 +12,16 @@ const { buildAttendanceWorkbook } = await import(
   "../../../core/v2/attendanceAutoEmailReport/attendanceWorkbook.js"
 );
 
+it("preserves break time and not-checked-in status columns together", () => {
+  const row = { employee: "Test Employee", status: "Not Checked In", allSessions: [] };
+  const table = emailAttendanceTable([row]);
+  expect(table.headers.filter((name) => name === "Break Time (HH:MM)")).toHaveLength(1);
+  expect(table.lines[0].cells[table.headers.indexOf("Status")]).toBe("Not Checked In");
+  const selected = emailAttendanceTable([row], ["Break Time", "Status"]);
+  expect(selected.headers).toEqual(["Break Time (HH:MM)", "Status"]);
+  expect(selected.lines[0].cells).toEqual(["", "Not Checked In"]);
+});
+
 it("puts each employee's calculated durations on a separate total row in HH:MM", () => {
   const at = (cameraType, time) => ({ cameraType, timestamp: `2026-12-03T${time}:00.000Z` });
   const row = rowFromAttendance({

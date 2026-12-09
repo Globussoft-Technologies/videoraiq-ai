@@ -170,10 +170,6 @@ const drawDetailIcon = (doc, line, x, y) => {
 };
 
 const exportToGridPDF = async (params) => {
-  if (params.statusFilter === 'not_checked_in') {
-    toast.info("The Not Checked In view can't be exported as a report");
-    return;
-  }
   const response = await getAttendanceLogs(
     params.searchInput,
     Array.isArray(params.nvrIds) ? params.nvrIds.join(',') : '',

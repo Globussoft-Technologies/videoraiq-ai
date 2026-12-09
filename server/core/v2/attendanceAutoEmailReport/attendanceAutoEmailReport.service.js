@@ -815,9 +815,12 @@ export function emailAttendanceTable(rows, selectedColumns = []) {
     "Late By (minutes)": "Late By (HH:mm:ss)",
   };
   const selected = new Set(selectedColumns.map((name) => aliases[name] || name));
-  const columns = selected.size
-    ? EMAIL_ATTENDANCE_COLUMNS.filter((column) => selected.has(column.key || column.head))
+  const baseColumns = rows.some((row) => row.status === "Not Checked In")
+    ? [...EMAIL_ATTENDANCE_COLUMNS, { head: "Status", width: 65, value: (row) => row.status }]
     : EMAIL_ATTENDANCE_COLUMNS;
+  const columns = selected.size
+    ? baseColumns.filter((column) => selected.has(column.key || column.head))
+    : baseColumns;
   if (!columns.length) throw new Error("No valid report columns selected");
   const hasCalculatedColumns = columns.some((column) =>
     ["Duration", "Total Working Hours", "Total Break Hours"].includes(column.key));
@@ -871,7 +874,9 @@ export function csvField(value) {
 }
 
 export function buildCsv({ report, rows, label, timezone, allWave = isAllWave() }) {
-  const table = selectTableColumns(REPORT_HEADERS, reportTableRows(rows), report?.selectedColumns);
+  const table = rows.some((row) => row.status === "Not Checked In")
+    ? emailAttendanceTable(rows)
+    : selectTableColumns(REPORT_HEADERS, reportTableRows(rows), report?.selectedColumns);
   const meta = [
     [`${reportBrandName(allWave)} Attendance Report`],
     ["Report", REPORT_DISPLAY_TITLE],
