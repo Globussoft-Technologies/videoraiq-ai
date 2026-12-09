@@ -1112,7 +1112,7 @@ const ICON = {
 };
 
 // A pill download button — solid fill, file glyph, bulletproof for Outlook.
-function downloadButton(file) {
+export function downloadButton(file) {
   const format = String(file.format).toLowerCase();
   // The workbook is a different report, not another rendering of the same
   // table, so it says so rather than just naming its file extension.
@@ -1125,6 +1125,8 @@ function downloadButton(file) {
   const label = file.reportName
     ? `Download ${escapeHtml(file.reportName)} ${format === "breakPdf" ? "Break Log PDF" : "PDF"}`
     : LABELS[format] || `Download ${contentLabel}${file.format.toUpperCase()}`;
+  const buttonLabel = file.departmentName ? `${label} (${escapeHtml(file.departmentName)})` : label;
+  const buttonHeight = file.departmentName ? 86 : 52;
   const url = escapeHtml(file.url);
   const PALETTES = {
     pdf: [MAIL.navy, MAIL.navyDark],
@@ -1134,20 +1136,20 @@ function downloadButton(file) {
   };
   const [fill, stroke] = PALETTES[format] || [MAIL.green, MAIL.greenDark];
   return `
-    <td align="center" style="padding:0 8px;">
+    <td align="center" style="padding:0 8px 12px;">
       <!--[if mso]>
-      <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${url}" style="height:52px;v-text-anchor:middle;width:230px;" arcsize="14%" strokecolor="${stroke}" fillcolor="${fill}">
+      <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${url}" style="height:${buttonHeight}px;v-text-anchor:middle;width:230px;" arcsize="14%" strokecolor="${stroke}" fillcolor="${fill}">
         <w:anchorlock/>
-        <center style="color:#ffffff;font-family:Arial,sans-serif;font-size:15px;font-weight:bold;">${label}</center>
+        <center style="color:#ffffff;font-family:Arial,sans-serif;font-size:15px;font-weight:bold;">${buttonLabel}</center>
       </v:roundrect>
       <![endif]-->
       <!--[if !mso]><!-- -->
       <a href="${url}" target="_blank" rel="noopener"
          style="display:block;width:230px;padding:15px 0;border-radius:10px;
                 background:${fill};border:1px solid ${stroke};
-                color:#ffffff;${SANS}font-size:15px;font-weight:700;
+                 color:#ffffff;${SANS}font-size:15px;font-weight:700;line-height:20px;overflow-wrap:break-word;
                 text-decoration:none;text-align:center;">
-        <img src="${ICON.fileWhite}" width="16" height="16" alt="" style="vertical-align:-3px;margin-right:8px;border:0;"> ${label}
+        <img src="${ICON.fileWhite}" width="16" height="16" alt="" style="vertical-align:-3px;margin-right:8px;border:0;"> ${buttonLabel}
       </a>
       <!--<![endif]-->
     </td>`;
@@ -1625,9 +1627,14 @@ export function departmentAttendanceGroups(rows, departments = []) {
     let name = safeDepartmentFileName(group.name) || `Department-${key.slice(-6)}`;
     if (usedNames.has(name.toLowerCase())) name = `${name.slice(0, 92)}-${key.slice(-6)}`;
     usedNames.add(name.toLowerCase());
-    result.push({ rows: group.rows, names: { main: name, breaks: `${name}-break-logs`, departmentScoped: true } });
+    result.push({ rows: group.rows, departmentName: group.name, names: { main: name, breaks: `${name}-break-logs`, departmentScoped: true } });
   }
   return result;
+}
+
+export function splitAttendanceByDepartment(target = {}) {
+  return target.scope === "departments" &&
+    new Set((target.departmentIds || []).map(String)).size > 1;
 }
 
 async function prepareAttendanceReport(report, options = {}) {
@@ -1680,8 +1687,7 @@ async function prepareAttendanceReport(report, options = {}) {
     };
   }
   const departmentFormats = attendanceReport.formats.filter((format) => format === "pdf" || format === "xlsx");
-  const splitByDepartment = target.scope === "organization" ||
-    (target.scope === "departments" && new Set((target.departmentIds || []).map(String)).size > 1);
+  const splitByDepartment = splitAttendanceByDepartment(target);
   if (!splitByDepartment || !departmentFormats.length) return prepareAttendanceFiles(attendanceReport, rows, summary);
 
   const departmentQuery = { adminId: attendanceReport.adminId };
@@ -1691,7 +1697,9 @@ async function prepareAttendanceReport(report, options = {}) {
   if (!groups.length) return prepareAttendanceFiles(attendanceReport, rows, summary);
   const prepared = [];
   for (const group of groups) {
-    prepared.push(await prepareAttendanceFiles({ ...attendanceReport, formats: departmentFormats }, group.rows, { ...summary, rowCount: group.rows.length }, group.names));
+    const departmentReport = await prepareAttendanceFiles({ ...attendanceReport, formats: departmentFormats }, group.rows, { ...summary, rowCount: group.rows.length }, group.names);
+    departmentReport.files.forEach((file) => { file.departmentName = group.departmentName; });
+    prepared.push(departmentReport);
   }
   const breakFormats = attendanceReport.formats.filter((format) => format === "breakPdf" || format === "breakXlsx");
   if (breakFormats.length) prepared.push(await prepareAttendanceFiles({ ...attendanceReport, formats: breakFormats }, rows, summary));

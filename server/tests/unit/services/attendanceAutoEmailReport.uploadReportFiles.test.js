@@ -22,7 +22,7 @@ vi.mock("../../../core/v2/departments/departments.model.js", () => ({
 }));
 
 const { putMediaV2: putMedia } = await import("../../../core/v2/adminStorage/mediaStorage.v2.js");
-const { uploadReportFiles, publicUrlFor, prepareReportDelivery, departmentAttendanceGroups } = await import(
+const { uploadReportFiles, publicUrlFor, prepareReportDelivery, departmentAttendanceGroups, splitAttendanceByDepartment, downloadButton } = await import(
   "../../../core/v2/attendanceAutoEmailReport/attendanceAutoEmailReport.service.js"
 );
 
@@ -43,7 +43,27 @@ describe("department attendance grouping", () => {
 
   it("includes a selected department even when it has no attendance rows", () => {
     const groups = departmentAttendanceGroups([], [{ _id: "64b000000000000000000002", departmentName: "Support" }]);
-    expect(groups).toEqual([{ rows: [], names: { main: "Support", breaks: "Support-break-logs", departmentScoped: true } }]);
+    expect(groups).toEqual([{ rows: [], departmentName: "Support", names: { main: "Support", breaks: "Support-break-logs", departmentScoped: true } }]);
+  });
+
+  it("combines whole-organization attendance while keeping multiple selected departments separate", () => {
+    expect(splitAttendanceByDepartment({ scope: "organization" })).toBe(false);
+    expect(splitAttendanceByDepartment({ scope: "departments", departmentIds: ["sales", "support"] })).toBe(true);
+    expect(splitAttendanceByDepartment({ scope: "departments", departmentIds: ["sales"] })).toBe(false);
+  });
+});
+
+describe("attendance email download buttons", () => {
+  it("shows the department name in brackets and leaves space between buttons", () => {
+    const html = downloadButton({ format: "pdf", contentType: "attendance", url: "https://example.com/report.pdf", departmentName: "Sales & Support" });
+    expect(html).toContain("Download Attendance PDF (Sales &amp; Support)");
+    expect(html).toContain('style="padding:0 8px 12px;"');
+  });
+
+  it("keeps organization-wide download labels without a department name", () => {
+    const html = downloadButton({ format: "xlsx", contentType: "attendance", url: "https://example.com/report.xlsx" });
+    expect(html).toContain("Download Excel");
+    expect(html).not.toContain("Download Excel (");
   });
 });
 
@@ -109,7 +129,7 @@ describe("attendanceAutoEmailReport.uploadReportFiles", () => {
   });
 
   it("uses each grouped department name for PDF and Excel links", async () => {
-    const scopedReport = { ...report, contentType: "attendance", target: { scope: "organization" } };
+    const scopedReport = { ...report, contentType: "attendance", target: { scope: "departments", departmentIds: ["64b000000000000000000002", "64b000000000000000000003"] } };
     const groups = departmentAttendanceGroups([
       { departmentKey: "64b000000000000000000002", department: "Sales", employee: "A" },
       { departmentKey: "64b000000000000000000003", department: "Support", employee: "B" },
@@ -120,6 +140,7 @@ describe("attendanceAutoEmailReport.uploadReportFiles", () => {
     expect(files.map((file) => new URL(file.url).searchParams.get("download"))).toEqual([
       "Sales.pdf", "Sales.xlsx", "Support.pdf", "Support.xlsx",
     ]);
+    expect(groups.map((group) => group.departmentName)).toEqual(["Sales", "Support"]);
   });
 
   it("uses a combined name for multiple selected departments", async () => {
