@@ -28,7 +28,15 @@ const SLEEP_REPORT_COLORS = {
   ink: [32, 38, 68],
 };
 
+export function isCombinedIncidentReport(value) {
+  return /^(?:all[ _-]incidents|incident[ _-]center|incidents)(?:[ _-](?:report|data|export))?(?:[ _-]\d[\d_ -]*)?(?:\.(?:pdf|xlsx))?$/i.test(String(value || '').trim());
+}
+
 async function exportAgentLog(ui, format, options) {
+  if (isCombinedIncidentReport(ui.resource)) {
+    const { exportAgentIncidents } = await import('./agentIncidentExport');
+    return exportAgentIncidents(ui, format, options);
+  }
   if (ui.resource === 'crowd_detection_logs' && format === 'pdf') {
     if (!ui.records?.length) {
       const range = ui.dateRange?.resolved || ui.dateRange || {};
@@ -39,7 +47,9 @@ async function exportAgentLog(ui, format, options) {
     return result;
   }
   if (ui.resource !== 'sleep_activity_logs' || !['csv', 'xlsx', 'pdf'].includes(format)) {
-    return runAssistantLogExport(ui, format, options);
+    const report = ui.resource && ui.resource !== 'crowd_detection_logs' && /crowd[ _-]*detection/i.test(ui.title || '')
+      ? { ...ui, title: undefined } : ui;
+    return runAssistantLogExport(report, format, options);
   }
   const params = assistantExportParams(ui);
   const response = await getSleepActivityLogs({ ...params, skip: 0, limit: 10000 });
@@ -235,15 +245,22 @@ const AGENT_EXPORT_TYPES = [
   { resource: 'sack_loading_unloading_logs', incidentType: 'sackLoadingUnloadingDetection', title: 'Sack Loading/Unloading Logs', pattern: /sack\s*(?:loading|unloading)/i },
 ];
 
-export function resolveAgentExportMeta({ resource = '', title = '', text = '' } = {}) {
-  const source = `${resource} ${title} ${text}`;
-  return AGENT_EXPORT_TYPES.find((item) => item.resource === resource || item.pattern.test(source)) || null;
+export function resolveAgentExportMeta({ resource = '', title = '' } = {}) {
+  if (isCombinedIncidentReport(resource || title)) return { resource: 'incidents' };
+  if (resource) return AGENT_EXPORT_TYPES.find((item) => item.resource === resource) || null;
+  const matches = AGENT_EXPORT_TYPES.filter((item) => item.pattern.test(title));
+  const exact = matches.find((item) => item.title.toLowerCase() === title.trim().toLowerCase());
+  return exact || (matches.length === 1 ? matches[0] : null);
 }
 
 export async function downloadAgentReport({ startDate, endDate, timezone = 'Asia/Kolkata', title, resource, incidentType, filters = {}, reportCacheKey } = {}, format, { onProgress } = {}) {
   const reportProgress = (progress) => onProgress?.({ ...progress, elapsedMs: progress?.elapsedMs ?? 0 });
   const meta = resolveAgentExportMeta({ resource, title });
-  const selected = meta || { resource: resource || 'crowd_detection_logs', incidentType: incidentType || 'crowdDetection', title: title || 'Crowd Detection Report' };
+  const selected = meta || { resource, incidentType, title };
+  if (!selected.resource) throw new Error('The report type could not be identified.');
+  if (isCombinedIncidentReport(selected.resource)) {
+    return exportAgentLog({ resource: selected.resource, startDate, endDate, timezone, filters, title }, format, { onProgress });
+  }
   reportProgress({ phase: 'preparing', progress: null });
   // Dedicated incident-log endpoints return the joined camera/NVR records
   // used by the reference exports. Do not substitute the generic incidents
@@ -257,7 +274,7 @@ export async function downloadAgentReport({ startDate, endDate, timezone = 'Asia
       reportCacheKey,
       title: title || selected.title,
       dateRange: { startDate, endDate, timezone },
-      filters: { ...(selected.resource === 'sleep_activity_logs' ? { isSleeping: true } : {}), ...filters, incidentTypeFilter: [incidentType || selected.incidentType] },
+      filters: { ...(selected.resource === 'sleep_activity_logs' ? { isSleeping: true } : {}), ...filters, ...((incidentType || selected.incidentType) ? { incidentTypeFilter: [incidentType || selected.incidentType] } : {}) },
     }, format, { onProgress: reportProgress });
   }
   const rows = [];
@@ -294,15 +311,15 @@ export async function downloadAgentReport({ startDate, endDate, timezone = 'Asia
   }, format, { onProgress: reportProgress });
 }
 
-export default function AgentExport({ ui, exportText = '' }) {
+export default function AgentExport({ ui }) {
   const isExport = Boolean(ui && ['export', 'multi_export'].includes(ui.type));
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const started = useRef(false);
   const rawItems = ui?.type === 'multi_export' ? (ui.exports || []) : ui ? [ui] : [];
   const items = rawItems.map((item) => {
-    const meta = resolveAgentExportMeta({ resource: item?.resource, title: item?.title, text: exportText });
-    return meta ? { ...item, ...meta } : item;
+    const meta = resolveAgentExportMeta({ resource: item?.resource, title: item?.title });
+    return meta ? { ...item, resource: meta.resource, title: item.title || meta.title } : item;
   });
 
   const download = async (requestedFormat = null) => {

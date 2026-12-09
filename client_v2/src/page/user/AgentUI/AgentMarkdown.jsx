@@ -10,7 +10,7 @@ import { useTimezone } from '@/context/TimezoneContext';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneLight, oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import 'katex/dist/katex.min.css';
-import { downloadAgentReport } from './AgentExport';
+import { downloadAgentReport, isCombinedIncidentReport } from './AgentExport';
 import { agentApi } from './agentApi';
 import GuideSlides from './GuideSlides';
 import CameraInventoryButton, { inventoryLink } from './CameraInventory';
@@ -155,9 +155,27 @@ function rehypeReportDownloads() {
     const href = link.properties?.href || '';
     return (/\.(pdf|xlsx|csv)(?=[?#]|$)/i.exec(href)?.[1]
       || /[?&](?:format|type)=(pdf|xlsx|csv)(?=[&#]|$)/i.exec(href)?.[1]
-      || /\b(?:download|export)\b.*\b(pdf|xlsx|excel|csv)\b/i.exec(text(link))?.[1])?.toLowerCase();
+      || /\b(?:download|export)\b.*\b(pdf|xlsx|excel|csv)\b/i.exec(text(link))?.[1]
+      || /^\s*(pdf|xlsx|excel|csv)\s*$/i.exec(text(link))?.[1])?.toLowerCase();
   };
   const hasContent = (node) => node.type !== 'text' || Boolean(node.value.trim());
+  const isDownload = (node) => node?.tagName === 'a' && ['pdf', 'xlsx', 'excel'].includes(format(node));
+  const isSeparator = (node) => node?.type === 'text' && /^[\s.,|/\u00b7\u2022]*$/.test(node.value);
+  function groupDownloads(children) {
+    const grouped = [];
+    for (let index = 0; index < children.length; index++) {
+      const child = children[index];
+      if (!isDownload(child)) { grouped.push(child); continue; }
+      const links = [child];
+      while (isDownload(children[index + 1]) || (isSeparator(children[index + 1]) && isDownload(children[index + 2]))) {
+        index += isDownload(children[index + 1]) ? 1 : 2;
+        links.push(children[index]);
+      }
+      if (isSeparator(children[index + 1])) index++;
+      grouped.push({ type: 'element', tagName: 'span', properties: { className: ['agent-md-download-row'] }, children: links });
+    }
+    return grouped;
+  }
   function keep(node) {
     if (node.tagName === 'a' && format(node) === 'csv') return false;
     if (!node.children?.length) return true;
@@ -169,6 +187,9 @@ function rehypeReportDownloads() {
       const link = nodes?.length === 1 && (nodes[0].tagName === 'p' ? nodes[0].children?.filter(hasContent)[0] : nodes[0]);
       return item.tagName === 'li' && link?.tagName === 'a' && ['pdf', 'xlsx', 'excel'].includes(format(link));
     })) node.properties = { ...node.properties, className: ['agent-md-downloads'] };
+    if ((node.tagName === 'li' || node.tagName === 'p') && content.some(isDownload) && content.some((child) => !isDownload(child) && !isSeparator(child))) {
+      node.children = groupDownloads(node.children);
+    }
     return node.children.length === count || content.length > 0;
   }
   return (tree) => { keep(tree); };
@@ -255,11 +276,11 @@ function MarkdownLink({ href, children, node, ...props }) {
   const downloading = phase === 'Preparing' || phase === 'Downloading';
   const safeUrl = safeHref(href);
   const path = safeUrl?.split(/[?#]/, 1)[0] || '';
-  const report = safeUrl?.match(/^\/agent\/(reports|exports)\/([^?#]+\.(?:pdf|xlsx|csv))$/i);
+  const report = path.match(/(?:^|\/)(?:agent|agent-chat)\/(reports|exports)\/([^?#]+\.(?:pdf|xlsx|csv))$/i);
   const linkText = String(children?.props?.children || children || '');
   const isExport = Boolean(report) || /\/(?:agent\/)?exports?\//i.test(path) || /\.(pdf|csv|xlsx)$/i.test(path) || /\b(?:download\s+)?(?:pdf|excel|xlsx|csv)\b/i.test(linkText);
   const isRelative = /^\/(?!\/)/.test(safeUrl || '');
-  const destination = report ? `/api/agent/${report[1]}/${report[2]}` : isExport && isRelative && /^https?:\/\//i.test(exportOrigin || '')
+  const destination = report && isRelative ? `/api/agent/${report[1]}/${report[2]}` : isExport && isRelative && /^https?:\/\//i.test(exportOrigin || '')
     ? exportOrigin.replace(/\/+$/, '') + safeUrl
     : safeUrl;
 
@@ -279,12 +300,7 @@ function MarkdownLink({ href, children, node, ...props }) {
         || labels[linkText.match(/\b(pdf|excel|xlsx|csv)\b/i)?.[1]?.toLowerCase()]
         || labels[String(url.searchParams.get('format') || children).trim().toLowerCase()];
       if (!['pdf', 'xlsx'].includes(format)) throw new Error();
-      const storedReport = report?.[1].toLowerCase() === 'reports';
-      const generate = async () => {
-        setPhase('Preparing');
-        await yieldToBrowser();
-        await downloadAgentReport(exportContext, format);
-      };
+      const storedReport = report?.[1].toLowerCase() === 'reports' && /^[a-f0-9]{32}\//i.test(report[2]);
       const downloadFile = async () => {
         setPhase('Downloading');
         let file;
@@ -306,14 +322,13 @@ function MarkdownLink({ href, children, node, ...props }) {
         const fileName = /\.(pdf|csv|xlsx)$/i.test(basename) ? basename : `${basename || 'agent-report'}.${format}`;
         saveBlob(file, fileName);
       };
-      // Preserve the Agent PDF layout. Reuse stored spreadsheets when available.
-      const localFirst = exportContext && (format === 'pdf' || !storedReport);
-      try {
-        await (localFirst ? generate() : downloadFile());
-      } catch (error) {
-        if (!exportContext || !storedReport) throw error;
-        await (localFirst ? downloadFile() : generate());
+      if (format === 'pdf' && exportContext && isCombinedIncidentReport(basename)) {
+        try { await downloadAgentReport({ ...exportContext, resource: 'incidents' }, format); }
+        catch { await downloadFile(); }
+      } else {
+        await downloadFile();
       }
+
     } catch {
       setDownloadError('Could not download this report. Try generating it again.');
     } finally {

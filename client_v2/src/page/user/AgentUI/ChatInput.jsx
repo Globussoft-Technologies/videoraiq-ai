@@ -3,7 +3,7 @@ import { ImagePlus, Mic, Paperclip, Send, Square, X } from 'lucide-react';
 import { agentApi } from './agentApi';
 import { credentialKind } from './credentialGuard';
 import { commandName } from './slashCommands';
-import { prompts, timings } from './data';
+import { prompts } from './data';
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const drafts = new Map();
@@ -22,12 +22,22 @@ export default function ChatInput({ onSend, sending, lockReason, conversationId,
   }, [conversationId, value]);
   const [voiceState, setVoiceState] = useState('idle');
   const [voiceLevel, setVoiceLevel] = useState(0);
-  const [placeholder, setPlaceholder] = useState(() => existingChat ? 'Ask a follow-up question…' : 'Ask VideoraAI anything…');
   const [promptIndex, setPromptIndex] = useState(0);
-  const [cursor, setCursor] = useState(0);
-  const [deleting, setDeleting] = useState(false);
+  const placeholder = existingChat ? 'Ask a follow-up question' : prompts[promptIndex];
+  useEffect(() => {
+    if (existingChat || value || voiceState !== 'idle') return;
+    const timer = window.setInterval(() => setPromptIndex((index) => (index + 1) % prompts.length), 4000);
+    return () => window.clearInterval(timer);
+  }, [existingChat, value, voiceState]);
   const [focused, setFocused] = useState(false);
   const textInput = useRef(null);
+  useEffect(() => {
+    const input = textInput.current;
+    if (input?.value === '') {
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(0, 0);
+    }
+  }, []);
   const imageInput = useRef(null);
   const pdfInput = useRef(null);
   const notifyAttachmentsUnavailable = () => onToast?.('This Agent does not support uploading attachments yet.');
@@ -82,7 +92,6 @@ export default function ChatInput({ onSend, sending, lockReason, conversationId,
     return () => window.removeEventListener('resize', resize);
   }, [value, conversationId, voiceState]);
 
-  useEffect(() => { if (existingChat || focused || value || voiceState !== 'idle') return; const prompt = prompts[promptIndex]; const delay = !deleting && cursor === prompt.length ? timings.promptHold : deleting ? timings.promptDelete : timings.promptType; const id = window.setTimeout(() => { if (!deleting && cursor >= prompt.length) { setDeleting(true); return; } if (deleting && cursor <= 0) { setDeleting(false); setPromptIndex((promptIndex + 1) % prompts.length); setCursor(0); return; } const next = deleting ? cursor - 1 : cursor + 1; setCursor(next); setPlaceholder(prompt.slice(0, Math.max(0, next)) || ' '); }, delay); return () => window.clearTimeout(id); }, [existingChat, cursor, deleting, promptIndex, value, focused, voiceState]);
 
   const stopTracks = () => { streamRef.current?.getTracks().forEach((track) => track.stop()); streamRef.current = null; if (frameRef.current) cancelAnimationFrame(frameRef.current); frameRef.current = null; audioRef.current?.close?.().catch(() => {}); audioRef.current = null; setVoiceLevel(0); };
   const cancelVoice = () => { cancelledRef.current = true; requestRef.current += 1; abortRef.current?.abort(); abortRef.current = null; if (recorderRef.current?.state === 'recording') recorderRef.current.stop(); stopTracks(); setVoiceState('idle'); };
@@ -173,11 +182,14 @@ export default function ChatInput({ onSend, sending, lockReason, conversationId,
           <button type="button" className="agent-tool" title="Attach PDF" aria-label="Attach PDF" disabled={busy} onClick={() => pdfInput.current?.click()}><Paperclip size={18} /></button>
         </div>
         */}
-        {value.length === 0 && <span className="text-[11px] text-[var(--agent-muted)]">Type / for commands</span>}<div className="agent-input-submit ml-auto"><span className="agent-input-hint">Enter to send</span><button type="button" className="agent-tool" title="Record voice" aria-label="Start voice recording" disabled={busy} onClick={startVoice}><Mic size={18} /></button><button className="agent-send" type="submit" title="Send message" aria-label="Send message" disabled={!value.trim() || value.trim().length > 16000 || (busy && !commandInput)}>{sending ? <span className="agent-send-spinner" /> : <Send size={18} />}</button></div></div></>}
+        <div className="agent-input-submit ml-auto"><span className="agent-input-hint">Enter to send</span><button type="button" className="agent-tool" title="Record voice" aria-label="Start voice recording" disabled={busy} onClick={startVoice}><Mic size={18} /></button><button className="agent-send" type="submit" title="Send message" aria-label="Send message" disabled={!value.trim() || value.trim().length > 16000 || (busy && !commandInput)}>{sending ? <span className="agent-send-spinner" /> : <Send size={18} />}</button></div></div></>}
       {/*
       <input ref={imageInput} type="file" accept="image/jpeg,image/png" hidden onChange={handleFileSelection} />
       <input ref={pdfInput} type="file" accept=".pdf,application/pdf" hidden onChange={handleFileSelection} />
       */}
-    </div><p className="agent-composer-note">{lockReason || (sending ? 'Sending…' : 'The agent can make mistakes. Every change needs your explicit approval, and nothing changes from chat text alone.')}</p>{value.length > 12800 && <small>{value.length}/16,000 characters</small>}
+    </div>
+    <p className="agent-composer-note"><strong>Type / for commands</strong>{' \u00b7 '}AI can make mistakes. Changes require your approval.</p>
+    {(lockReason || sending) && <p className="agent-composer-note" role="status">{lockReason || 'Sending\u2026'}</p>}
+    {value.length > 12800 && <small>{value.length}/16,000 characters</small>}
   </form>;
 }

@@ -207,16 +207,17 @@ export default function ChatLog({ messages, sending, onSend, onRecover, onStop, 
     {messages.map((message) => message.role === 'user' ? <UserMessage key={message.id} message={message} onSend={onSend} sending={sending} /> : <div className={`agent-message-group ai ${['queued', 'running', 'verification_pending'].includes(message.status) ? 'agent-message-working' : ''}`} key={message.id}>
       {messageTime(message.at) && <div className="agent-response-meta"><time dateTime={message.at}>{messageTime(message.at)}</time></div>}
       {((!message.report && !message.actionResult && message.text) || ['queued', 'running', 'verification_pending'].includes(message.status) || message.errorCode || (message.status === 'approval_required' && message.proposal) || message.attachments?.length > 0) && <div className={`agent-message ai ${message.error ? 'error' : ''}`}>
-        {['queued', 'running', 'verification_pending'].includes(message.status) && <RunActivity runId={message.runId} active status={message.status} reconnecting={message.reconnecting} stopping={message.stopping}>
-          {message.runId && onStop && !message.proposal && message.status !== 'verification_pending' && <StopRunButton waiting={message.stopping} onStop={() => onStop(message.runId)} />}
+        {!message.verificationPaused && ['queued', 'running', 'verification_pending'].includes(message.status) && <RunActivity runId={message.runId} active status={message.status} reconnecting={message.reconnecting} stopping={message.stopping}>
+          {message.runId && onStop && !message.proposal && message.status !== 'verification_pending' && <StopRunButton waiting={message.stopping || message.recovering} onStop={() => onStop(message.runId)} />}
         </RunActivity>}
+        {message.verificationPaused && <span role="status">Verification paused. The change has not been confirmed.</span>}
         {!message.report && !message.actionResult && message.text ? <MessageText text={message.text} role={message.role} entityNames={entityNames} theme={theme} /> : null}
-        {message.errorCode && <div className={`agent-report-warning ${message.errorCode === 'CANCELLED' ? 'cancelled' : ''}`} role="alert">{message.errorMessage || ({ MODEL_UNCONFIGURED: "The agent's AI model is not configured on the server.", RUN_TIMEOUT: 'The request took longer than its time budget. Progress was saved, so it can be recovered.', RUN_FAILED: 'The request failed unexpectedly. Progress was saved, so it can be recovered.', CANCELLED: 'The request was cancelled.' })[message.errorCode] || 'The request could not be completed.'} <code>{message.errorCode}</code></div>}
+        {message.status !== 'verification_pending' && message.errorCode && <div className={`agent-report-warning ${message.errorCode === 'CANCELLED' ? 'cancelled' : ''}`} role="alert">{message.errorMessage || 'Could not complete the request. Try again.'}</div>}
         {message.status === 'approval_required' && message.proposal && <ProposalCard proposal={message.proposal} entityNames={entityNames} onReview={onReview} onContinueExpired={onContinueExpired} />}
         {message.attachments?.length > 0 && <div className="agent-message-attachments">{message.attachments.map((attachment, index) => <div key={attachment.attachmentId || index}>{attachment.url && /^image\//.test(attachment.mimeType || attachment.type || '') ? <img src={attachment.url} alt={attachment.fileName || 'Attached image'} /> : <span>{attachment.fileName || attachment.name || 'Attachment'}</span>}</div>)}</div>}
       </div>}
       {message.report && <AgentReport report={message.report} actionResult={message.actionResult} entityNames={entityNames} theme={theme} exportUi={message.ui} />}
-      {message.ui && <AgentExport ui={message.ui} exportText={message.report?.answer || message.text || ''} />}
+      {message.ui && <AgentExport ui={message.ui} />}
       {message.missingProposal && <div className="agent-report-warning" role="alert">No approval proposal was returned. The zone was not created and the detection was not enabled. Check the camera in Detection Settings before trying again.</div>}
       {!message.report && message.actionResult && <div className="agent-action-response">
         {message.text && <div className="agent-action-answer"><MessageText text={message.text} role={message.role} entityNames={entityNames} theme={theme} /></div>}
@@ -227,7 +228,10 @@ export default function ChatLog({ messages, sending, onSend, onRecover, onStop, 
       {(message.report || !message.actionResult) && message.zonePreviewActionId && ['completed', 'verification_pending'].includes(message.status) && <ZoneSnapshot actionId={message.zonePreviewActionId} />}
       {(message.report || !message.actionResult) && message.zoneSnapshots?.length > 0 && <div className="agent-zone-gallery">{message.zoneSnapshots.map((snapshot) => <ZoneSnapshot key={snapshot.url} src={snapshot.url} label={snapshot.label} />)}</div>}
       {message.runId && ['recoverable', 'verification_pending'].includes(message.status) && <div className="agent-run-controls">
-        <button type="button" onClick={() => onRecover?.(message.runId)}>{message.status === 'recoverable' ? 'Recover' : 'Poll backend'}</button>
+<button type="button" disabled={message.stopping || message.recovering || (message.status === 'verification_pending' && !message.verificationPaused)} onClick={() => onRecover?.(message.runId)}>
+          {message.status === 'recoverable' ? (message.recovering ? 'Recovering...' : 'Recover') : (message.verificationPaused ? 'Check status' : 'Checking status...')}
+        </button>
+        {onStop && message.status === 'verification_pending' && !message.verificationPaused && <button type="button" onClick={() => onStop(message.runId)}>Stop checking</button>}
         {onStop && message.status === 'recoverable' && !message.proposal && <StopRunButton onStop={() => onStop(message.runId)} />}
       </div>}
     </div>)}

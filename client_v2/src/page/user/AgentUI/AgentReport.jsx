@@ -2,8 +2,9 @@ import { useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import AgentMarkdown, { normalizeRecordWraps } from './AgentMarkdown';
 import ActionResult from './ActionResult';
+import { isCombinedIncidentReport } from './AgentExport';
 import { isLabeledIdentifier } from './isLabeledIdentifier';
-import { resolveAgentExportMeta } from './AgentExport';
+
 
 const actionIdPattern = /\bAction(?:\s+ID)?\s*[:#]?\s*(?:[0-9a-f]{8}-[0-9a-f-]{27,36}|[0-9a-f]{24})\b/gi;
 const rawIdPattern = /\b(?:[0-9a-f]{8}-[0-9a-f-]{27,36}|[0-9a-f]{24})\b/gi;
@@ -68,43 +69,15 @@ export default function AgentReport({ report, actionResult, entityNames = new Ma
     }
     window.setTimeout(() => setCopyState('Copy'), 1800);
   };
-  // Agent responses may provide the resolved period as `time_range`, an ISO
-  // `time_window`, or only in the human-readable answer. Keep all three paths
-  // on the local exporter so we do not fall back to an older static file whose
-  // rows have no NVR/camera join.
-  const answerRange = String(report.answer || '').match(/(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})\s*(?:[\u2013\u2014-]|to|â€“)\s*(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})/i);
-  const windowRange = String(report.time_window || report.timeWindow || '').match(/(\d{4}-\d{2}-\d{2})\s*(?:to|[\u2013\u2014-]|â€“)\s*(\d{4}-\d{2}-\d{2})/i);
-  const exportMeta = resolveAgentExportMeta({
-    resource: exportUi?.resource,
-    title: exportUi?.title,
-    text: report.answer,
-  });
-  const exportContext = exportMeta && report.time_range ? {
-    startDate: report.time_range.start || report.time_range[0],
-    endDate: report.time_range.end || report.time_range[1],
-    timezone: report.time_range.timezone || exportUi?.timezone || 'Asia/Kolkata',
-    resource: exportMeta.resource,
-    incidentType: exportMeta.incidentType,
-    title: exportMeta.title,
-    filters: exportUi?.filters,
-  } : exportMeta && windowRange ? {
-    startDate: windowRange[1],
-    endDate: windowRange[2],
-    timezone: report.timezone || exportUi?.timezone || 'Asia/Kolkata',
-    resource: exportMeta.resource,
-    incidentType: exportMeta.incidentType,
-    title: exportMeta.title,
-    filters: exportUi?.filters,
-  } : exportMeta && answerRange ? {
-    startDate: new Date(answerRange[1]).toISOString(),
-    endDate: new Date(answerRange[2]).toISOString(),
-    timezone: exportUi?.timezone || 'Asia/Kolkata',
-    resource: exportMeta.resource,
-    incidentType: exportMeta.incidentType,
-    title: exportMeta.title,
-    filters: exportUi?.filters,
+  const windowRange = String(report.time_window || report.timeWindow || '').match(/(\d{4}-\d{2}-\d{2})\D+(\d{4}-\d{2}-\d{2})/);
+  const range = exportUi?.dateRange?.resolved || exportUi?.dateRange || report.time_range;
+  const startDate = range?.startDate || range?.start || range?.[0] || windowRange?.[1];
+  const endDate = range?.endDate || range?.end || range?.[1] || windowRange?.[2];
+  const combined = isCombinedIncidentReport(exportUi?.resource || exportUi?.title);
+  const exportContext = combined && startDate && endDate ? {
+    startDate, endDate, filters: exportUi.filters,
+    timezone: range?.timezone || exportUi?.timezone || report.timezone || 'Asia/Kolkata',
   } : null;
-  if (exportContext) exportContext.reportCacheKey = report;
   return <div className="agent-report">
     <div className="agent-report-answer-card"><div ref={answerRef}><AgentMarkdown text={readableAnswer(report.answer, actionResult, entityNames)} theme={theme} exportContext={exportContext} /></div>
     {report.clarification && <div className="agent-report-callout"><strong>Need a little more detail</strong><p>{report.clarification}</p></div>}

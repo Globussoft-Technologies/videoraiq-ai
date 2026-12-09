@@ -20,6 +20,7 @@ let jwtSecret = config.get("jwt.secretKey");
 const AGENT_READ_POST = [
   /^\/api\/v2\/(?:attendance\/(?:get|user-logs)|accessLogs\/(?:getAccessLogs|getUserSessionReport)|authorizedChannels\/(?:fetchChannels|getChannels|locations)|authorizedUsers\/fetch|dashboard\/headerStats|incidents\/?|users\/fetch|roles\/get|locations\/fetch|departments\/get|recipients\/fetch|agent-data\/analytics\/query|channel\/playback-url)\/?$/,
   /^\/api\/v2\/(?:incidents\/logs\/(?:vehicle-check-in-out|guard-sleeping|desk-absence)|attendance\/export)\/?$/,
+  /^\/api\/v2\/shifts\/schedule\/?$/,
 ];
 const AGENT_READ_GET = [
   /^\/api\/v2\/admin\/(?:allowed-detections|timezone)\/?$/,
@@ -27,6 +28,7 @@ const AGENT_READ_GET = [
   /^\/api\/v2\/agent-data\/(?:contexts|evidence|groups|lifecycles|outages|reviews|schedules)\/?$/,
   /^\/api\/v2\/analytics\/(?:activity-heatmap|attendance-presence|attendance-summary|detections-by-hour|detection-volume|engine-share|overview|peak-activity|response-funnel|site-performance|top-cameras)\/?$/,
   /^\/api\/v2\/attendance\/settings\/?$/,
+  /^\/api\/v2\/attendance-auto-email-reports(?:\/audience-options)?\/?$/,
   /^\/api\/v2\/audit-events\/?$/,
   /^\/api\/v2\/channel\/(?:details|detection-status|[0-9a-fA-F]{24})\/?$/,
   /^\/api\/v2\/client-config\/license\/?$/,
@@ -36,6 +38,7 @@ const AGENT_READ_GET = [
   /^\/api\/v2\/permissions\/user-permissions\/?$/,
   /^\/api\/v2\/recipients\/fetch\/?$/,
   /^\/api\/v2\/shifts(?:\/[^/]+)?\/?$/,
+  /^\/api\/v2\/shifts\/[0-9a-fA-F]{24}\/employees\/?$/,
   /^\/api\/v2\/uploads\/[^?]+$/,
 ];
 export function delegatedRouteAllowed(req, scopes) {

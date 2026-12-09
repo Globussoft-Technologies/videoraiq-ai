@@ -2453,3 +2453,6 @@
 .agent-markdown a.agent-md-export-link.export-xlsx, .agent-export-actions button[data-format="xlsx"] { background:#087558; color:#fff; }
 .agent-markdown a.agent-md-export-link.export-pdf:hover, .agent-export-actions button[data-format="pdf"]:hover { background:#881337; }
 .agent-markdown a.agent-md-export-link.export-xlsx:hover, .agent-export-actions button[data-format="xlsx"]:hover { background:#065b46; }
+
+.agent-markdown .agent-md-download-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:4px 0; }
+.agent-markdown .agent-md-download-row a.agent-md-export-link { margin:0; font-family:inherit; }
