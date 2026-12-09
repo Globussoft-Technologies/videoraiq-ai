@@ -780,26 +780,46 @@ export function reportTableRows(rows) {
   return out;
 }
 
-// The emailed attendance list uses the same first/last event and elapsed
-// hours displayed by Attendance Logs. Keep the detailed session table above
-// for the separate attendance export and preview paths.
+function referenceReportDate(value) {
+  if (!value || value === "-") return value;
+  const date = moment(value, "DD MMM YYYY", true);
+  return date.isValid() ? date.format("MM-DD-YY") : value;
+}
+
+function referenceReportClock(value) {
+  if (!value || value === "-" || value === "--") return value;
+  const time = moment(value, ["hh:mm:ss A", "hh:mm A", "HH:mm"], true);
+  return time.isValid() ? time.format("HH:mm") : value;
+}
+
+function referenceShiftTimings(shift) {
+  if (!shift?.startTime || !shift?.endTime) return shiftTimingsFor(shift);
+  const start = moment(shift?.startTime, "HH:mm", true);
+  const end = moment(shift?.endTime, "HH:mm", true);
+  return start.isValid() && end.isValid()
+    ? `${start.format("h:mm A")} to ${end.format("h:mm A")}`
+    : shiftTimingsFor(shift);
+}
+
+// The emailed and manually downloaded attendance lists share this table.
 const EMAIL_ATTENDANCE_COLUMNS = [
   { head: "S No", width: 28, value: (_row, index) => String(index + 1) },
   { head: "Employee ID", width: 66, value: (row) => row.employeeId },
   { head: "Employee Name", width: 90, wrap: true, value: (row) => row.employee, total: (row) => `Total: ${row.employee}` },
   { head: "Department", width: 76, wrap: true, value: (row) => row.department },
-  { head: "Shift Name", width: 60, wrap: true, value: (row) => shiftNameFor(row.shift) },
-  { head: "Shift Timings", width: 72, value: (row) => shiftTimingsFor(row.shift) },
-  { head: "Date", width: 62, value: (row) => row.date },
-  { head: "Location/Unit Number", width: 70, wrap: true, value: (row) => row.location },
-  { head: "Check in", width: 68, emphasis: true, value: (row) => row.firstCheckInTime },
-  { head: "Check out", width: 68, emphasis: true, value: (row) => row.lastCheckOutTime },
-  { head: "Duration (HH:MM)", key: "Duration", width: 52, value: () => "", total: (row) => row.workingHoursDay },
-  { head: "Total Working Hours (HH:MM)", key: "Total Working Hours", width: 66, value: () => "", total: (row) => row.attendanceActive ? "active" : row.attendanceHoursMinutes == null ? "--" : formatPeriodDuration(row.attendanceHoursMinutes) },
-  { head: "Break Time (HH:MM)", key: "Break Time", width: 52, value: () => "" },
-  { head: "Total Break Hours (HH:MM)", key: "Total Break Hours", width: 66, value: () => "", total: (row) => row.breakCount ? `${formatPeriodDuration(row.breakMinutesDay)} (${row.breakCount})` : "--" },
-  { head: "Checkin Camera", width: 70, wrap: true, value: (row) => row.checkInCamera },
-  { head: "Checkout Camera", width: 70, wrap: true, value: (row) => row.lastCheckOutCamera },
+  { head: "Shift ID", key: "Shift Name", width: 60, wrap: true, value: (row) => shiftNameFor(row.shift) },
+  { head: "Shift Timings", width: 72, value: (row) => referenceShiftTimings(row.shift) },
+  { head: "Date", width: 62, value: (row) => referenceReportDate(row.date) },
+  { head: "Location", key: "Location/Unit Number", width: 70, wrap: true, value: (row) => row.location },
+  { head: "Check In", key: "Check in", width: 68, emphasis: true, value: (row) => referenceReportClock(row.firstCheckInTime) },
+  { head: "Check Out", key: "Check out", width: 68, emphasis: true, value: (row) => referenceReportClock(row.lastCheckOutTime) },
+  { head: "Duration", width: 52, value: () => "", total: (row) => row.workingHoursDay },
+  { head: "Total Working Hours (Day)", key: "Total Working Hours", width: 66, value: () => "", total: (row) => row.workingHoursDay },
+  { head: "Break Time", width: 52, value: () => "" },
+  { head: "Total Break Hours (Day)", key: "Total Break Hours", width: 66, value: () => "", total: (row) => row.breakHoursDay },
+  { head: "Total Working Hours (Period)", key: "Total Working Hours (Period)", width: 72, value: () => "", total: (row, lastDay) => lastDay ? row.workingHoursPeriod : "" },
+  { head: "Check In Camera", key: "Checkin Camera", width: 70, wrap: true, value: (row) => row.checkInCamera },
+  { head: "Check Out Camera", key: "Checkout Camera", width: 70, wrap: true, value: (row) => row.lastCheckOutCamera },
   { head: "Checkin Image", width: 52, value: (row) => imageCell(row.checkInImage, "Checkin Image") },
   { head: "Checkout Image", width: 52, value: (row) => imageCell(row.lastCheckOutImage, "Checkout Image") },
   { head: "Late Check-in", width: 48, value: (row) => row.isLate == null ? "-" : row.isLate ? "Yes" : "No" },
@@ -809,7 +829,7 @@ const EMAIL_ATTENDANCE_COLUMNS = [
 export function emailAttendanceTable(rows, selectedColumns = []) {
   const aliases = {
     "Total Working Hours for the Day": "Total Working Hours",
-    "Total Working Hours for the Selected Period": "Total Working Hours",
+    "Total Working Hours for the Selected Period": "Total Working Hours (Period)",
     "Total Break Hours for the Day": "Total Break Hours",
     "Total Break Hours for the Selected Period": "Total Break Hours",
     "Late By (minutes)": "Late By (HH:mm:ss)",
@@ -822,19 +842,34 @@ export function emailAttendanceTable(rows, selectedColumns = []) {
     ? baseColumns.filter((column) => selected.has(column.key || column.head))
     : baseColumns;
   if (!columns.length) throw new Error("No valid report columns selected");
+  applyPeriodTotals(rows);
+  // Keep every employee's selected days together, oldest first within the group.
+  const nameOrder = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+  const orderedRows = rows.map((row, index) => ({
+    row,
+    index,
+    date: moment(row.date, "DD MMM YYYY", true).valueOf(),
+  })).sort((left, right) =>
+    nameOrder.compare(String(left.row.employee || ""), String(right.row.employee || "")) ||
+    nameOrder.compare(String(left.row.employeeKey || left.row.employeeId || ""), String(right.row.employeeKey || right.row.employeeId || "")) ||
+    (left.date - right.date || left.index - right.index)
+  ).map(({ row }) => row);
+  const employeeKey = (row) => String(row.employeeKey || row.employeeId || row.employee || "");
+  // The period sum belongs only on the final daily total line for that employee.
+  const lastDayByEmployee = new Map(orderedRows.map((row, index) => [employeeKey(row), index]));
   const hasCalculatedColumns = columns.some((column) =>
-    ["Duration", "Total Working Hours", "Total Break Hours"].includes(column.key));
+    ["Duration", "Total Working Hours", "Total Break Hours", "Total Working Hours (Period)"].includes(column.key));
   return {
     columns,
     headers: columns.map((column) => column.head),
-    lines: rows.flatMap((row, index) => [
+    lines: orderedRows.flatMap((row, index) => [
       { kind: "day", cells: columns.map((column) => column.value(row, index)) },
       ...(row.allSessions || []).map((session) => ({
         kind: "session",
         cells: columns.map((column) => {
           switch (column.key || column.head) {
-            case "Check in": return session.checkIn;
-            case "Check out": return session.checkOut;
+            case "Check in": return referenceReportClock(session.checkIn);
+            case "Check out": return referenceReportClock(session.checkOut);
             case "Duration": return session.duration;
             case "Break Time": return session.breakBefore || "-";
             case "Checkin Camera": return session.checkInCamera;
@@ -846,7 +881,7 @@ export function emailAttendanceTable(rows, selectedColumns = []) {
         }),
       })),
       ...(hasCalculatedColumns
-        ? [{ kind: "total", cells: columns.map((column) => column.total?.(row) ?? "") }]
+        ? [{ kind: "total", cells: columns.map((column) => column.total?.(row, index === lastDayByEmployee.get(employeeKey(row))) ?? "") }]
         : []),
     ]),
   };
