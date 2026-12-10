@@ -16,7 +16,8 @@ import { putMediaV2, deleteMediaV2 } from "../core/v2/adminStorage/mediaStorage.
 import logger from "../utils/logger.js";
 import { capturePlaybackSnapshot } from "./cameraPlaybackSnapshot.service.js";
 
-export const SNAPSHOT_INTERVAL_MS = 30 * 60 * 1000;
+import { SNAPSHOT_INTERVAL_MS, snapshotRetryDelay } from '../utils/cameraSnapshotState.js';
+export { SNAPSHOT_INTERVAL_MS };
 
 async function snapshotStage(stage, operation) {
   try { return await operation(); }
@@ -223,7 +224,9 @@ async function cleanupPending(camera, token) {
 
 export async function refreshCameraSnapshot(camera, token) {
   // Retry failed provider deletions before creating another image.
-  await snapshotStage("cleanup", () => cleanupPending(camera, token));
+  await cleanupPending(camera, token).catch(error => {
+    logger.warn(`Camera ${camera._id} snapshot cleanup deferred: ${snapshotFailureReason(error)}`);
+  });
   const nvr = await NVR.findById(camera.nvrId).lean();
   const admin = await Admin.findOne({ user_id: String(camera.userId) }).select("_id timezone").lean();
   const stream = await resolveStream(camera.userId);
@@ -273,7 +276,9 @@ export async function refreshCameraSnapshot(camera, token) {
   }
   if (!result.matchedCount) { await deleteMediaV2(path); return false; }
   logger.info(`Camera snapshot saved for ${camera._id} at ${capturedAt.toISOString()}`);
-  if (camera.latestSnapshot?.path) await snapshotStage("cleanup", () => cleanupPending({ ...camera, snapshotPendingDelete: [camera.latestSnapshot.path] }, token));
+  if (camera.latestSnapshot?.path) await cleanupPending({ ...camera, snapshotPendingDelete: [camera.latestSnapshot.path] }, token).catch(error => {
+    logger.warn(`Camera ${camera._id} snapshot cleanup deferred: ${snapshotFailureReason(error)}`);
+  });
   return true;
 }
 
@@ -286,34 +291,64 @@ export async function runCameraSnapshotSweep({ force = false, userId } = {}) {
     isAdded: true,
     ...(userId ? { userId: String(userId) } : {}),
     $and: [
-      ...(!force ? [{ $or: [{ snapshotNextAttemptAt: { $exists: false } }, { snapshotNextAttemptAt: { $lte: now } }] }] : []),
-      { $or: [{ snapshotLeaseUntil: { $exists: false } }, { snapshotLeaseUntil: { $lte: now } }] },
+      ...(!force ? [{ $or: [{ snapshotNextAttemptAt: null }, { snapshotNextAttemptAt: { $lte: now } }] }] : []),
+      { $or: [{ snapshotLeaseUntil: null }, { snapshotLeaseUntil: { $lte: now } }] },
     ],
   });
   try {
     const cursor = Channel.find(eligibility(new Date())).select("_id").lean().cursor();
-    for await (const row of cursor) {
+    const active = new Set();
+    const processCamera = async (row) => {
       const now = new Date();
       const token = randomUUID();
       const camera = await Channel.findOneAndUpdate({
         _id: row._id,
         ...eligibility(now),
-      }, { $set: { snapshotLeaseToken: token, snapshotLeaseUntil: new Date(+now + 10 * 60 * 1000), snapshotNextAttemptAt: new Date(+now + SNAPSHOT_INTERVAL_MS) } }, { new: true })
+      }, { $set: { snapshotLeaseToken: token, snapshotLeaseUntil: new Date(+now + 10 * 60 * 1000), snapshotNextAttemptAt: new Date(+now + SNAPSHOT_INTERVAL_MS), snapshotLastAttemptAt: now } }, { new: true })
         .select("+snapshotPendingDelete").lean();
-      if (!camera) { summary.skipped++; continue; }
+      if (!camera) { summary.skipped++; return; }
       summary.attempted++;
       try {
-        if (await refreshCameraSnapshot(camera, token)) summary.saved++;
+        if (await refreshCameraSnapshot(camera, token)) {
+          summary.saved++;
+          await Channel.updateOne({ _id: row._id, snapshotLeaseToken: token }, {
+            $set: { snapshotLastSuccessAt: new Date(), snapshotConsecutiveFailures: 0,
+              snapshotNextAttemptAt: new Date(Date.now() + SNAPSHOT_INTERVAL_MS) },
+            $unset: { snapshotLastError: 1 },
+          }).catch(error => {
+            // The image is already committed. A diagnostics-write failure must
+            // not count it as a failed capture or schedule a duplicate retry.
+            summary.error = snapshotFailureReason(error);
+            logger.warn(`Camera ${row._id} snapshot success bookkeeping failed: ${summary.error}`);
+          });
+        }
         else summary.skipped++;
       }
       catch (error) {
         const failure = { cameraId: String(row._id), name: camera.customName || camera.name, stage: error.snapshotStage || "resolve", reason: snapshotFailureReason(error) };
         summary.failed++;
         summary.failures.push(failure);
+        const failures = (camera.snapshotConsecutiveFailures || 0) + 1;
+        await Channel.updateOne({ _id: row._id, snapshotLeaseToken: token }, {
+          $set: { snapshotConsecutiveFailures: failures,
+            snapshotLastError: { stage: failure.stage, reason: failure.reason, at: new Date() },
+            snapshotNextAttemptAt: new Date(Date.now() + snapshotRetryDelay(failures)) },
+        });
         logger.warn(`Camera snapshot refresh failed for ${row._id} at ${failure.stage}: ${failure.reason}; retaining the last successful image`);
       }
       finally { await Channel.updateOne({ _id: row._id, snapshotLeaseToken: token }, { $unset: { snapshotLeaseUntil: 1, snapshotLeaseToken: 1 } }); }
-    }
+    };
+    try {
+      for await (const row of cursor) {
+        const task = processCamera(row).catch(error => {
+          summary.error = snapshotFailureReason(error);
+          logger.warn(`Camera ${row._id} snapshot bookkeeping failed: ${summary.error}`);
+        });
+        active.add(task);
+        task.finally(() => active.delete(task));
+        if (active.size >= 3) await Promise.race(active);
+      }
+    } finally { await Promise.all(active); }
   } catch (error) {
     summary.error = snapshotFailureReason(error);
     logger.warn(`Camera snapshot sweep failed: ${summary.error}`);
@@ -326,7 +361,11 @@ export function startCameraSnapshotRunner() {
   const enabled = config.has("CAMERA_SNAPSHOTS_ENABLED")
     ? config.get("CAMERA_SNAPSHOTS_ENABLED")
     : true;
-  if (timer || enabled === false || enabled === "false") return;
+  if (timer) return;
+  if (enabled === false || enabled === "false") {
+    logger.warn('Camera snapshot runner disabled by CAMERA_SNAPSHOTS_ENABLED');
+    return;
+  }
   void runCameraSnapshotSweep();
   timer = setInterval(() => void runCameraSnapshotSweep(), 60000);
   timer.unref();

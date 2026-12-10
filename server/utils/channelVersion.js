@@ -3,6 +3,7 @@
 const operationalRoots = new Set([
   "latestSnapshot", "snapshotNextAttemptAt", "snapshotLeaseUntil",
   "snapshotLeaseToken", "snapshotPendingDelete", "createdAt", "updatedAt", "__v",
+  "snapshotLastAttemptAt", "snapshotLastSuccessAt", "snapshotConsecutiveFailures", "snapshotLastError",
 ]);
 
 export function isChannelConfigurationPath(path) {

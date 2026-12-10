@@ -99,10 +99,18 @@ describe("camera snapshots", () => {
   }
   it('forces one tenant sweep while respecting capture leases and continuing after upload failures', async () => {
     sweepRows([{ _id: 'first' }, { _id: 'second' }], [{ ...camera, _id: 'first' }, { ...camera, _id: 'second' }]);
-    putMediaV2.mockRejectedValueOnce(new Error('storage unavailable'));
+    putMediaV2.mockImplementation(async ({ originalName }) => {
+      if (originalName === 'first.jpg') throw new Error('storage unavailable');
+      return '/new.jpg';
+    });
     const result = await runCameraSnapshotSweep({ force: true, userId: '13' });
     expect(result).toMatchObject({ attempted: 2, saved: 1, failed: 1 });
     expect(result.failures[0]).toMatchObject({ cameraId: 'first', stage: 'upload' });
+    const failedWrite = Channel.updateOne.mock.calls.find(([, update]) => update.$set?.snapshotConsecutiveFailures === 1);
+    expect(failedWrite[1].$set.snapshotLastError.stage).toBe('upload');
+    expect(+failedWrite[1].$set.snapshotNextAttemptAt - Date.now()).toBeGreaterThan(50000);
+    expect(+failedWrite[1].$set.snapshotNextAttemptAt - Date.now()).toBeLessThanOrEqual(60000);
+    expect(Channel.updateOne).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ $set: expect.objectContaining({ snapshotConsecutiveFailures: 0, snapshotLastSuccessAt: expect.any(Date) }), $unset: { snapshotLastError: 1 } }));
     const filter = Channel.findOneAndUpdate.mock.calls[0][0];
     expect(filter.userId).toBe('13');
     expect(filter.$and).toHaveLength(1);
@@ -118,6 +126,21 @@ describe("camera snapshots", () => {
     sweepRows([], []);
     await runCameraSnapshotSweep();
     expect(JSON.stringify(Channel.find.mock.calls[0][0])).toContain('snapshotNextAttemptAt');
+  });
+  it('limits work to three cameras and starts the next camera when a failed slot is released', async () => {
+    const rows = ['a', 'b', 'c', 'd'].map(_id => ({ _id }));
+    sweepRows(rows, rows.map(row => ({ ...camera, ...row })));
+    const releases = [];
+    resolveStream.mockImplementation(() => new Promise((_resolve, reject) => {
+      releases.push(() => reject(new Error('stream temporarily unreachable')));
+    }));
+    const result = runCameraSnapshotSweep();
+    await vi.waitFor(() => expect(releases).toHaveLength(3));
+    expect(Channel.findOneAndUpdate).toHaveBeenCalledTimes(3);
+    releases[0]();
+    await vi.waitFor(() => expect(releases).toHaveLength(4));
+    releases.slice(1).forEach(release => release());
+    expect(await result).toMatchObject({ attempted: 4, failed: 4, saved: 0 });
   });
   const brands = ['hikvision', 'dahua', 'prama', 'cpplus', 'camera', 'tiandy', 'securus', 'hanwha', 'honeywell'];
   it.each(brands)('uses the common cloud HLS endpoint for %s device and direct connections', brand => {
@@ -250,10 +273,11 @@ describe("camera snapshots", () => {
     expect(deleteMediaV2).toHaveBeenCalledWith("/new.jpg");
     expect(deleteMediaV2).not.toHaveBeenCalledWith("/old.jpg");
   });
-  it("retries pending deletions before uploading another replacement", async () => {
+  it("continues capturing and saving when pending deletions fail", async () => {
     deleteMediaV2.mockRejectedValue(new Error("provider unavailable"));
-    await expect(refreshCameraSnapshot({ ...camera, snapshotPendingDelete: ["/pending.jpg"] }, "lease")).rejects.toThrow();
-    expect(putMediaV2).not.toHaveBeenCalled();
+    await expect(refreshCameraSnapshot({ ...camera, snapshotPendingDelete: ["/pending.jpg"] }, "lease")).resolves.toBe(true);
+    expect(putMediaV2).toHaveBeenCalledOnce();
+    expect(Channel.updateOne).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ $set: expect.objectContaining({ latestSnapshot: expect.objectContaining({ path: "/new.jpg" }) }) }));
   });
   it("kills a stalled capture after 20 seconds", async () => {
     const started = new Promise(resolve => spawn.mockImplementation(() => { vi.useFakeTimers(); resolve(); return child; }));

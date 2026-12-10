@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('../../../../core/v2/channels/channels.model.js', () => ({ default: { findOne: vi.fn() } }));
-vi.mock('../../../../core/v2/NVR/nvr.model.js', () => ({ default: { findOne: vi.fn() } }));
+vi.mock('../../../../services/cameraSnapshots.service.js', () => ({ captureCameraFrame: vi.fn() }));
+vi.mock('../../../../core/v2/channels/channels.model.js', () => ({ default: { findOne: vi.fn(), find: vi.fn() } }));
+vi.mock('../../../../core/v2/NVR/nvr.model.js', () => ({ default: { findOne: vi.fn(), find: vi.fn() } }));
 vi.mock('../../../../core/v2/admin/admin.model.js', () => ({ default: { findById: vi.fn() } }));
 
+import { captureCameraFrame } from '../../../../services/cameraSnapshots.service.js';
 import Channel from '../../../../core/v2/channels/channels.model.js';
 import NVR from '../../../../core/v2/NVR/nvr.model.js';
 import Admin from '../../../../core/v2/admin/admin.model.js';
@@ -12,17 +14,18 @@ import { getCameraDetails, listCameraDetails } from '../../../../core/v2/channel
 const cameraId = '507f1f77bcf86cd799439011';
 const nvrId = '507f1f77bcf86cd799439012';
 const principal = { adminId: '507f1f77bcf86cd799439013' };
-const lean = value => ({ lean: async () => value });
+const lean = value => { const query = { lean: async () => value, select: () => query }; return query; };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  captureCameraFrame.mockRejectedValue(new Error("capture failed"));
   Admin.findById.mockReturnValue({ select: () => lean({ user_id: 'tenant' }) });
   Channel.findOne.mockReturnValue(lean({ _id: cameraId, nvrId, userId: 'tenant', name: 'Gate', control: 1,
-    latestSnapshot: { path: '/uploads/images/tenant/new.jpg', capturedAt: new Date('2026-10-28T10:00:00Z') } }));
+    latestSnapshot: { path: '/uploads/images/tenant/new.jpg', capturedAt: new Date() } }));
   NVR.findOne.mockReturnValue(lean({ _id: nvrId, nvrName: 'Recorder', location: 'North', brand: 'hikvision' }));
   NVR.find.mockReturnValue({ select: () => lean([{ _id: nvrId, nvrName: 'Recorder', location: 'North' }]) });
   Channel.find.mockReturnValue({ select: () => lean([{ _id: cameraId, nvrId, name: 'Gate', control: 1,
-    latestSnapshot: { path: '/new.jpg', capturedAt: new Date('2026-10-28T10:00:00Z') } }]) });
+    latestSnapshot: { path: '/new.jpg', capturedAt: new Date() } }]) });
 });
 
 describe('camera details', () => {
@@ -33,7 +36,7 @@ describe('camera details', () => {
     expect(NVR.findOne).toHaveBeenCalledWith({ _id: nvrId, userId: 'tenant' });
     expect(result.data.camera).toMatchObject({ name: 'Gate', location: 'North', status: 'running' });
     expect(result.data.nvr.name).toBe('Recorder');
-    expect(result.data.snapshot).toMatchObject({ status: 'available', capturedAt: new Date('2026-10-28T10:00:00Z') });
+    expect(result.data.snapshot).toMatchObject({ status: 'available', stale: false });
     expect(result.data.snapshot.imageUrl).toContain('/uploads/images/tenant/new.jpg');
   });
   it('does not expose a camera to an unauthorized member', async () => {
@@ -84,4 +87,29 @@ describe('camera details', () => {
     Channel.find.mockReturnValue({ select: () => lean([{ _id: cameraId, nvrId, name: 'Gate' }]) });
     expect((await listCameraDetails(principal)).data.nvrs[0].cameras[0].snapshot.status).toBe('unavailable');
   });
+});
+
+
+it('refreshes a seven-day-old snapshot without requiring storage upload and coalesces requests', async () => {
+  const id = '507f1f77bcf86cd799439021';
+  Channel.findOne.mockReturnValue(lean({ _id: id, nvrId, userId: 'tenant', latestSnapshot: { path: '/week-old.jpg', capturedAt: new Date(Date.now() - 7 * 86400000) } }));
+  captureCameraFrame.mockResolvedValue({ buffer: Buffer.from('jpeg'), source: 'live', capturedAt: new Date() });
+  const [first, second] = await Promise.all([getCameraDetails(id, principal), getCameraDetails(id, principal)]);
+  expect(captureCameraFrame).toHaveBeenCalledTimes(1);
+  expect(first.data.snapshot).toMatchObject({ stale: false, source: 'live', imageUrl: 'data:image/jpeg;base64,anBlZw==' });
+  expect(second.data.snapshot.imageUrl).toBe(first.data.snapshot.imageUrl);
+});
+it('retains a stale image on preview failure and exposes worker failure diagnostics', async () => {
+  const id = '507f1f77bcf86cd799439022';
+  Channel.findOne.mockReturnValue(lean({ _id: id, nvrId, userId: 'tenant', latestSnapshot: { path: '/old.jpg', capturedAt: new Date(0) }, snapshotConsecutiveFailures: 3, snapshotLastError: { stage: 'upload', reason: 'private details' } }));
+  const result = await getCameraDetails(id, principal);
+  expect(result.data.snapshot).toMatchObject({ status: 'available', stale: true, refresh: { consecutiveFailures: 3, lastErrorStage: 'upload', previewFailed: true } });
+  expect(JSON.stringify(result)).not.toContain('private details');
+});
+it('retains playback recording metadata on a storage-independent preview', async () => {
+  const id = '507f1f77bcf86cd799439023';
+  Channel.findOne.mockReturnValue(lean({ _id: id, nvrId, userId: 'tenant' }));
+  captureCameraFrame.mockResolvedValue({ buffer: Buffer.from('jpeg'), source: 'playback', capturedAt: new Date(), recordedAt: new Date(0), recordingTimeEstimated: true });
+  const result = await getCameraDetails(id, principal);
+  expect(result.data.snapshot).toMatchObject({ stale: true, recordedAt: new Date(0), recordingTimeEstimated: true });
 });

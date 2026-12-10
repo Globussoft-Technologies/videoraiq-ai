@@ -4,6 +4,48 @@ import Channel from "./channels.model.js";
 import NVR from "../NVR/nvr.model.js";
 import Admin from "../admin/admin.model.js";
 import logger from "../../../utils/logger.js";
+import { snapshotIsStale } from '../../../utils/cameraSnapshotState.js';
+
+// Coalesce concurrent previews and briefly reuse results to avoid spawning a
+// decoder on every request while the storage worker is recovering.
+const previews = new Map();
+async function previewCamera(camera, nvr, principal) {
+  const key = `${camera.userId}:${camera._id}`;
+  const cached = previews.get(key);
+  if (cached && (cached.pending || cached.until > Date.now())) return cached.promise;
+  if (previews.size >= 128) previews.delete(previews.keys().next().value);
+  const promise = (async () => {
+    try {
+      const admin = await Admin.findById(principal.adminId).select('_id timezone').lean();
+      const { captureCameraFrame } = await import('../../../services/cameraSnapshots.service.js');
+      const captured = await captureCameraFrame(camera, nvr, admin);
+      return { snapshot: {
+        path: `data:image/jpeg;base64,${captured.buffer.toString('base64')}`,
+        capturedAt: captured.capturedAt || new Date(), source: captured.source || 'live',
+        recordedAt: captured.recordedAt, recordingTimeEstimated: captured.recordingTimeEstimated,
+      } };
+    } catch (error) {
+      logger.warn(`Camera ${camera._id} snapshot preview failed`);
+      return { failed: true };
+    }
+  })();
+  const entry = { promise, pending: true, until: 0 };
+  previews.set(key, entry);
+  promise.then(() => { entry.pending = false; entry.until = Date.now() + 60000; });
+  return promise;
+}
+
+function refreshState(camera) {
+  const enabled = config.has('CAMERA_SNAPSHOTS_ENABLED') ? config.get('CAMERA_SNAPSHOTS_ENABLED') : true;
+  return {
+    workerConfiguredEnabled: enabled !== false && enabled !== 'false',
+    lastAttemptAt: camera.snapshotLastAttemptAt || null,
+    lastSuccessAt: camera.snapshotLastSuccessAt || null,
+    consecutiveFailures: camera.snapshotConsecutiveFailures || 0,
+    lastErrorStage: camera.snapshotLastError?.stage || null,
+    nextAttemptAt: camera.snapshotNextAttemptAt || null,
+  };
+}
 
 export function snapshotUrl(path) {
   if (!path) return null;
@@ -30,9 +72,12 @@ function cameraData(camera, nvr, snapshotOverride = null) {
     },
     snapshot: url ? {
       status: "available", imageUrl: url, capturedAt: stored.capturedAt || null,
+      stale: snapshotIsStale(stored),
+      refresh: refreshState(camera),
       source: stored.source || null, recordedAt: stored.recordedAt || null,
       recordingTimeEstimated: stored.recordingTimeEstimated ?? null,
-    } : { status: "unavailable", imageUrl: null, capturedAt: null },
+    } : { status: "unavailable", imageUrl: null, capturedAt: null, stale: true,
+      refresh: refreshState(camera) },
   };
 }
 
@@ -74,7 +119,7 @@ export async function listCameraDetails(principal, authorizedChannels = [], filt
       { customName: { $regex: escapeRegex(cameraName), $options: 'i' } },
     ] } : {}),
   };
-  const cameras = await Channel.find(cameraQuery).select('_id nvrId name customName control isAdded channelId localChannelId model ipAddress firmwareVersion department profile detectionStatus createdAt updatedAt latestSnapshot').lean();
+  const cameras = await Channel.find(cameraQuery).select('_id nvrId name customName control isAdded channelId localChannelId model ipAddress firmwareVersion department profile detectionStatus createdAt updatedAt latestSnapshot snapshotLastAttemptAt snapshotLastSuccessAt snapshotConsecutiveFailures snapshotLastError +snapshotNextAttemptAt').lean();
   const grouped = nvrs.map(nvr => ({ ...nvrData(nvr), cameras: cameras
     .filter(camera => String(camera.nvrId) === String(nvr._id))
     .map(camera => cameraData(camera, nvr)) }))
@@ -91,25 +136,19 @@ export async function getCameraDetails(cameraId, principal, authorizedChannels =
   if (principal.memberId && !authorizedChannels.some(id => String(id) === String(cameraId))) {
     return { code: 404, message: "Camera not found" };
   }
-  const camera = await Channel.findOne({ _id: cameraId, userId }).lean();
+  const camera = await Channel.findOne({ _id: cameraId, userId }).select('+snapshotNextAttemptAt').lean();
   if (!camera) return { code: 404, message: "Camera not found" };
   const nvr = camera.nvrId && await NVR.findOne({ _id: camera.nvrId, userId }).lean();
   let snapshotOverride = null;
-  if (!camera.latestSnapshot?.path) {
-    try {
-      const admin = await Admin.findById(principal.adminId).select("_id timezone").lean();
-      const { captureCameraFrame } = await import("../../../services/cameraSnapshots.service.js");
-      const captured = await captureCameraFrame(camera, nvr, admin);
-      snapshotOverride = {
-        path: `data:image/jpeg;base64,${captured.buffer.toString("base64")}`,
-        capturedAt: captured.capturedAt || new Date(),
-        source: captured.source || "live",
-      };
-    } catch (error) {
-      logger.warn(`Camera ${cameraId} snapshot preview failed: ${error?.message || "unknown error"}`);
-    }
+  let previewFailed = false;
+  if (snapshotIsStale(camera.latestSnapshot)) {
+    const preview = await previewCamera(camera, nvr, principal);
+    snapshotOverride = preview.snapshot || null;
+    previewFailed = !!preview.failed;
   }
-  return { code: 200, data: {
+  const data = {
     ...cameraData(camera, nvr, snapshotOverride), nvr: nvr ? nvrData(nvr) : null,
-  } };
+  };
+  data.snapshot.refresh.previewFailed = previewFailed;
+  return { code: 200, data };
 }
