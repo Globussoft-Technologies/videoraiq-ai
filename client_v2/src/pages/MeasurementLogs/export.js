@@ -4,7 +4,7 @@ import autoTable from 'jspdf-autotable';
 import moment from 'moment-timezone';
 import { toast } from 'sonner';
 import { reportLogoOnDark as logoUrl, drawReportLogo, REPORT_BRAND_NAME, drawWaveIqPdfHeader } from '@/lib/reportBranding';
-import { IS_ALLWAVE } from '@/lib/branding';
+import { IS_ALLWAVE, IS_RAPIDCONNECTX } from '@/lib/branding';
 import { STATUS_META } from './data';
 import { groupMeasurementRecords } from './groupRecords';
 import { formatWhen12 } from './formatWhen';
@@ -128,7 +128,7 @@ const exportCSV = (rows) => {
 const exportXLSX = async (rows) => {
   const pad = new Array(HEADERS.length - 1).fill('');
   const aoa = [
-    [IS_ALLWAVE ? REPORT_BRAND_NAME : 'VIDEORAIQ', ...pad],
+    [IS_ALLWAVE || IS_RAPIDCONNECTX ? REPORT_BRAND_NAME : 'VIDEORAIQ', ...pad],
     [REPORT_TITLE, ...pad],
     [summaryNote(rows), ...pad],
     [`Generated on ${generatedAt()}`, ...pad],

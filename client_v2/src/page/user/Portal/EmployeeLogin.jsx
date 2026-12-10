@@ -8,7 +8,8 @@ import logo from "@/assets/logo.svg";
 import KhanbasLogo from "@/components/KhanbasLogo";
 import WaveIqLogo from "@/components/WaveIqLogo";
 import heroShot from "@/assets/21.jpg";
-import { IS_ALLWAVE, IS_KHANBAS as isKhanbas } from "@/lib/branding";
+import { HIDE_BRAND_COPYRIGHT, IS_ALLWAVE, IS_KHANBAS as isKhanbas, IS_RAPIDCONNECTX } from "@/lib/branding";
+import RapidConnectXLogo from "@/components/RapidConnectXLogo";
 import { PInput, PEye, PButton } from "./PortalFields";
 import { userLogin, forgotPassword } from "@/page/user/Users/api/post/Index";
 import AuthLoader from "@/page/user/Users/AuthLoader";
@@ -197,7 +198,9 @@ export default function EmployeeLogin() {
 
         {/* top bar */}
         <div className="relative z-[2] flex items-center justify-between">
-          {IS_ALLWAVE ? (
+          {IS_RAPIDCONNECTX ? (
+            <RapidConnectXLogo onDark decorative />
+          ) : IS_ALLWAVE ? (
             <WaveIqLogo width={156} decorative onDark />
           ) : isKhanbas ? (
             <KhanbasLogo />
@@ -341,7 +344,9 @@ export default function EmployeeLogin() {
             <>
               {/* logo + heading */}
               <div className="flex flex-col items-center text-center mb-6">
-                {IS_ALLWAVE ? (
+                {IS_RAPIDCONNECTX ? (
+                  <div className="mb-4"><RapidConnectXLogo /></div>
+                ) : IS_ALLWAVE ? (
                   <div className="mb-4"><WaveIqLogo /></div>
                 ) : isKhanbas ? (
                   <div className="mb-4"><KhanbasLogo /></div>
@@ -425,7 +430,7 @@ export default function EmployeeLogin() {
                 <ArrowUpRight size={15} />
               </button>
 
-              {!IS_ALLWAVE && (
+              {!HIDE_BRAND_COPYRIGHT && (
                 <p className="text-center mt-[14px] font-['JetBrains_Mono',monospace] text-[10.5px] tracking-[0.08em] text-[#9aa4b8]">
                   {isKhanbas ? "© 2026 · SECURE SESSION" : "© 2026 VIDEORAIQ · SECURE SESSION"}
                 </p>

@@ -4,7 +4,8 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { ArrowLeft, Check, X, Info, Camera as CameraIcon, Upload, ScanFace, Loader } from "lucide-react";
 import logo from "@/assets/logo.svg";
-import { allwaveLogo, BRAND_NAME, IS_ALLWAVE } from "@/lib/branding";
+import { allwaveLogo, BRAND_NAME, IS_ALLWAVE, IS_RAPIDCONNECTX } from "@/lib/branding";
+import RapidConnectXLogo from "@/components/RapidConnectXLogo";
 import heroShot from "@/assets/7.jpg";
 import { PInput, PCombo, PButton } from "./PortalFields";
 import { fetchDepartments, getEmployeeLocations, isEmailExist, createAuthorizedUser, validateRegistrationLink } from "@/pages/RegisterUser/Api";
@@ -465,7 +466,9 @@ export default function EmployeeRegister() {
       <div className="flex-[1.35] min-w-0 flex flex-col items-center px-4 sm:px-8 lg:px-10 py-6 sm:py-12 bg-[linear-gradient(180deg,#fbfcff,#f5f7fc)]">
         {/* Mobile-only brand bar — the hero (which carries the logo) is hidden below lg. */}
         <div className="lg:hidden w-full max-w-[470px] flex items-center gap-2.5 mb-5">
-          <img src={IS_ALLWAVE ? allwaveLogo : logo} alt={IS_ALLWAVE ? BRAND_NAME : "VideoraIQ"} className="h-[26px] w-auto" />
+          {IS_RAPIDCONNECTX ? <RapidConnectXLogo fontSize={16} /> : (
+            <img src={IS_ALLWAVE ? allwaveLogo : logo} alt={IS_ALLWAVE ? BRAND_NAME : "VideoraIQ"} className="h-[26px] w-auto" />
+          )}
           <span className="font-['JetBrains_Mono',monospace] text-[10px] tracking-[0.16em] text-[#64748b]">
             EMPLOYEE PORTAL
           </span>
@@ -793,7 +796,9 @@ export default function EmployeeRegister() {
 
         {/* top brand */}
         <div className="relative z-[2] flex items-center gap-[11px]">
-          <img src={IS_ALLWAVE ? allwaveLogo : logo} alt={IS_ALLWAVE ? BRAND_NAME : "VideoraIQ"} className="h-[34px] w-auto block" />
+          {IS_RAPIDCONNECTX ? <RapidConnectXLogo onDark /> : (
+            <img src={IS_ALLWAVE ? allwaveLogo : logo} alt={IS_ALLWAVE ? BRAND_NAME : "VideoraIQ"} className="h-[34px] w-auto block" />
+          )}
           <span className="font-['JetBrains_Mono',monospace] text-[11px] tracking-[0.16em] text-[#cdd7ef]">EMPLOYEE PORTAL</span>
         </div>
 

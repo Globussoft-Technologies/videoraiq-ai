@@ -7,6 +7,7 @@ import autoTable from 'jspdf-autotable';
 import { toast } from 'sonner';
 import getAccessToken from '@/utils/getAccessToken';
 import { reportLogoOnDark as logoUrl, drawReportLogo, drawWaveIqPdfHeader } from '@/lib/reportBranding';
+import { BRAND_NAME, IS_RAPIDCONNECTX } from '@/lib/branding';
 
 const HOST = import.meta.env.VITE_BACKEND;
 
@@ -163,7 +164,7 @@ const drawReportHeader = async (doc, title, totalRecords) => {
   } catch {
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(10);
-    doc.text('VideorAIQ', 18, 24);
+    doc.text(IS_RAPIDCONNECTX ? BRAND_NAME : 'VideorAIQ', 18, 24);
   }
 
   doc.setDrawColor(70, 91, 178);
@@ -496,7 +497,7 @@ const exportToExcel = async (params) => {
     }
 
     const headerRows = [
-      ['VIDEORAIQ', '', '', '', '', '', '', '', '', '', ''],
+      [IS_RAPIDCONNECTX ? BRAND_NAME : 'VIDEORAIQ', '', '', '', '', '', '', '', '', '', ''],
       [params.displayTitle || 'Car Detection Logs', '', '', '', '', '', '', '', '', '', ''],
       [`Generated on ${moment().format('DD/MM/YYYY HH:mm')}`, '', '', '', `Total records: ${allLogs.length}`, '', '', '', '', '', ''],
       [],

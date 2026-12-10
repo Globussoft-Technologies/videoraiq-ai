@@ -22,7 +22,7 @@ import { shouldHidePlayback } from '../lib/nvrCapabilities';
 import PageLoader from '@/components/PageLoader';
 import MobilePageLoader from '@/components/MobilePageLoader';
 import { hasLiveDemoPlan } from '../utils/jwt';
-import { BRAND_NAME, IS_ALLWAVE } from '../lib/branding';
+import { BRAND_NAME, HIDE_BRAND_COPYRIGHT } from '../lib/branding';
 import { isMobileEmbedded } from '@/utils/mobileEmbed';
 import { usePermissions } from '../context/PermissionContext';
 
@@ -394,7 +394,7 @@ function Shell() {
                 <Outlet context={outletCtx} />
               </Suspense>
             </div>
-            {!IS_ALLWAVE && !embedded && !fixedViewportPage && (
+            {!HIDE_BRAND_COPYRIGHT && !embedded && !fixedViewportPage && (
               <footer
               style={{
                 marginTop: 'auto',

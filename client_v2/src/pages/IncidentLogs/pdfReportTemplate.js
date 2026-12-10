@@ -1,5 +1,5 @@
 import moment from 'moment-timezone';
-import { IS_ALLWAVE } from '@/lib/branding';
+import { IS_ALLWAVE, IS_RAPIDCONNECTX } from '@/lib/branding';
 import { reportLogoOnDark as logoUrl, drawReportLogo, REPORT_BRAND_NAME, drawWaveIqPdfHeader } from '@/lib/reportBranding';
 
 const imageToDataUrl = async (url) => {
@@ -41,7 +41,7 @@ export const drawReportHeader = async (doc, { title, subtitle, generatedAt = mom
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
-    doc.text(IS_ALLWAVE ? REPORT_BRAND_NAME : 'VideoralQ', 18, 24);
+    doc.text(IS_ALLWAVE || IS_RAPIDCONNECTX ? REPORT_BRAND_NAME : 'VideoralQ', 18, 24);
   }
 
   doc.setDrawColor(126, 93, 205);

@@ -4,6 +4,7 @@ import autoTable from 'jspdf-autotable';
 import moment from 'moment-timezone';
 import { toast } from 'sonner';
 import { reportLogoOnDark as logoUrl, drawReportLogo, drawWaveIqPdfHeader } from '@/lib/reportBranding';
+import { BRAND_NAME, IS_RAPIDCONNECTX } from '@/lib/branding';
 import { fetchIncidentLogs } from './Api';
 import { getConfiguredTimezone } from '@/utils/timezone';
 import { STOCK_MODES } from '@/page/user/Configure/DetectionZoneMarking/constants';
@@ -220,7 +221,7 @@ const drawReportHeader = async (doc, title, subtitle) => {
   } catch {
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(10);
-    doc.text('VideorAIQ', 18, 24);
+    doc.text(IS_RAPIDCONNECTX ? BRAND_NAME : 'VideorAIQ', 18, 24);
   }
 
   doc.setDrawColor(70, 91, 178);
@@ -239,7 +240,7 @@ const drawReportHeader = async (doc, title, subtitle) => {
 const excelHeaderBlock = (columnCount, filters, total, config) => {
   const pad = new Array(Math.max(0, columnCount - 1)).fill('');
   return [
-    ['VIDEORAIQ', ...pad],
+    [IS_RAPIDCONNECTX ? BRAND_NAME : 'VIDEORAIQ', ...pad],
     [config.displayTitle || (config.showSackFields ? config.title : 'Loading/Unloading Stock Logs'), ...pad],
     [`${rangeNote(filters)}  |  ${filterNote(filters)}`, ...pad],
     [`Generated on ${moment().format('DD/MM/YYYY hh:mm A')}  |  Total vehicles: ${total}`, ...pad],

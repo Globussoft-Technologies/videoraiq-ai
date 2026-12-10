@@ -1,4 +1,4 @@
-import { IS_ALLWAVE } from '@/lib/branding';
+import { IS_ALLWAVE, IS_RAPIDCONNECTX } from '@/lib/branding';
 import { REPORT_BRAND_NAME, reportLogoOnDark } from '@/lib/reportBranding';
 import { useEffect, useRef, useState } from 'react';
 import { usePackingSort } from './PackingSort';
@@ -53,7 +53,11 @@ function PreviewPanel({ preview, reportType = 'comparison', timezone = 'Asia/Kol
   const sorting = usePackingSort(records, { key: null, direction: 'asc' }, (row, key) => key === 'Date' ? (row[key] === '—' ? null : moment.tz(row[key], 'DD MMM YYYY', timezone).valueOf()) : row[key]);
   const cell = { padding: '10px 12px', borderBottom: '1px solid var(--bd)' };
   return <div style={{ border: '1px solid var(--bd2)', borderRadius: 10, overflow: 'hidden', background: 'var(--bg2)' }}>
-    <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--bd)', background: IS_ALLWAVE ? 'var(--vq-selection-surface)' : 'linear-gradient(135deg, rgba(59,130,246,.1), rgba(168,85,247,.1))' }}>{IS_ALLWAVE && <img src={reportLogoOnDark} alt={REPORT_BRAND_NAME} className="block h-10 w-auto rounded bg-[#123475] px-2" />}<div style={{ fontWeight: 700 }}>Box Packing report preview · {reportTypeLabel[selectedType]}</div><div style={{ marginTop: 3, fontSize: 11, color: 'var(--tx3)' }}>{preview?.period || preview?.label || 'Current report period'} · {records.length} report rows</div></div>
+    <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--bd)', background: IS_ALLWAVE ? 'var(--vq-selection-surface)' : 'linear-gradient(135deg, rgba(59,130,246,.1), rgba(168,85,247,.1))' }}>
+      {(IS_ALLWAVE || IS_RAPIDCONNECTX) && <img src={reportLogoOnDark} alt={REPORT_BRAND_NAME} className="block h-10 w-auto max-w-48 rounded bg-[#123475] px-2 object-contain" />}
+      <div style={{ fontWeight: 700 }}>Box Packing report preview · {reportTypeLabel[selectedType]}</div>
+      <div style={{ marginTop: 3, fontSize: 11, color: 'var(--tx3)' }}>{preview?.period || preview?.label || 'Current report period'} · {records.length} report rows</div>
+    </div>
     {!records.length ? <div style={{ padding: 24, textAlign: 'center', color: 'var(--tx3)', fontSize: 12 }}>No Box Packing records for this period.</div> : <div style={{ maxHeight: 360, overflow: 'auto' }}><table style={{ width: '100%', minWidth: selectedType === 'total' ? 1000 : 640, borderCollapse: 'collapse', textAlign: 'left', fontSize: 12 }}><thead><tr>{columns.map((column) => <th key={column} style={{ ...cell, position: 'sticky', top: 0, background: 'var(--bg1solid)', whiteSpace: 'nowrap', fontSize: 10 }}>{column === 'Snapshot' ? column : sorting.header(column, column.toUpperCase())}</th>)}</tr></thead><tbody>{sorting.rows.map((row, index) => <tr key={index}>{columns.map((column) => <td key={column} style={cell}>{column === 'Snapshot' ? <SnapshotCell value={row.Snapshot ? mediaUrl(row.Snapshot) : ''} label={`Open snapshot for ${row['Box ID']}`} /> : row[column]}</td>)}</tr>)}</tbody></table></div>}
   </div>;
 }

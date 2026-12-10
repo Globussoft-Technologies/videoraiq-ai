@@ -5,7 +5,7 @@
     "title": "EMP Surveillance API's — v2",
     "description": "API Documentation for v2 endpoints"
   },
-  "host": "dev-api.videoraiq.com",
+  "host": "localhost:5001",
   "basePath": "/",
   "schemes": [
     "http",

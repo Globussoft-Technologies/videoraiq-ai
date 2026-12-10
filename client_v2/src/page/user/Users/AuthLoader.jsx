@@ -4,7 +4,8 @@ import logoWhite from "@/assets/videoraiq-logo-white.png";
 import logoColor from "@/assets/videoraiq-logo-color.png";
 import KhanbasLogo from "@/components/KhanbasLogo";
 import WaveIqLogo from "@/components/WaveIqLogo";
-import { IS_ALLWAVE, IS_KHANBAS as isKhanbas } from "@/lib/branding";
+import { IS_ALLWAVE, IS_KHANBAS as isKhanbas, IS_RAPIDCONNECTX } from "@/lib/branding";
+import RapidConnectXLogo from "@/components/RapidConnectXLogo";
 import "./authLoader.css";
 
 // Matches the HTML prototype's boot sequence exactly (VideoraIQ Command.dc.html,
@@ -105,14 +106,14 @@ export default function AuthLoader({ onComplete, pending = false }) {
           <div className="vqauth-core-glow" />
           <div className="vqauth-core-float">
             <div className="vqauth-core" style={isKhanbas ? { background: '#090c10', borderRadius: 16 } : undefined}>
-              {IS_ALLWAVE ? <WaveIqLogo width={110} decorative onDark={!isLight} /> : isKhanbas ? <KhanbasLogo /> : <img src={logo} alt="VideoraIQ" />}
+              {IS_RAPIDCONNECTX ? <RapidConnectXLogo fontSize={12} decorative onDark={!isLight} /> : IS_ALLWAVE ? <WaveIqLogo width={110} decorative onDark={!isLight} /> : isKhanbas ? <KhanbasLogo /> : <img src={logo} alt="VideoraIQ" />}
             </div>
           </div>
         </div>
       </div>
 
       <div className="vqauth-brand">
-        {IS_ALLWAVE ? <WaveIqLogo onDark={!isLight} /> : isKhanbas ? <KhanbasLogo /> : <img src={isLight ? logoColor : logoWhite} alt="VideoraIQ" className="vqauth-brand-logo" />}
+        {IS_RAPIDCONNECTX ? <RapidConnectXLogo onDark={!isLight} /> : IS_ALLWAVE ? <WaveIqLogo onDark={!isLight} /> : isKhanbas ? <KhanbasLogo /> : <img src={isLight ? logoColor : logoWhite} alt="VideoraIQ" className="vqauth-brand-logo" />}
       </div>
 
       <div className="vqauth-progress">

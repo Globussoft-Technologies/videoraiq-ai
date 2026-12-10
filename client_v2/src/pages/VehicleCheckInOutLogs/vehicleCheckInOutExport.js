@@ -4,6 +4,7 @@ import autoTable from 'jspdf-autotable';
 import moment from 'moment-timezone';
 import { toast } from 'sonner';
 import { reportLogoOnDark as logoUrl, drawReportLogo, drawWaveIqPdfHeader } from '@/lib/reportBranding';
+import { BRAND_NAME, IS_RAPIDCONNECTX } from '@/lib/branding';
 import { fetchVehicleCheckInOutLogs } from './Api';
 import { formatUtcInConfiguredTimezone } from '@/utils/timezone';
 
@@ -145,7 +146,7 @@ const drawReportHeader = async (doc, title, subtitle) => {
   } catch {
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(10);
-    doc.text('VideorAIQ', 18, 24);
+    doc.text(IS_RAPIDCONNECTX ? BRAND_NAME : 'VideorAIQ', 18, 24);
   }
 
   doc.setDrawColor(70, 91, 178);
@@ -180,7 +181,7 @@ const exportToExcel = async (filters) => {
     const headerBlock = (columnCount) => {
       const pad = new Array(Math.max(0, columnCount - 1)).fill('');
       return [
-        ['VIDEORAIQ', ...pad],
+        [IS_RAPIDCONNECTX ? BRAND_NAME : 'VIDEORAIQ', ...pad],
         [filters.displayTitle || 'Vehicle Check-In / Check-Out Logs', ...pad],
         [`${rangeNote(filters)}  |  ${custodyNote(filters)}`, ...pad],
         [`Generated on ${generatedAt}  |  Total vehicles: ${rows.length}`, ...pad],

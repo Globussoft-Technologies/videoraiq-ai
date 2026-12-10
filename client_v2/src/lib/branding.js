@@ -2,12 +2,20 @@ import videoraiqIcon from '@/assets/logo.svg';
 import khanbasLogo from '@/assets/khanbas-logo.png';
 import allwaveLogo from '@/assets/waveIQ Tech-Eye Logo with Tagline.png';
 
-export const IS_ALLWAVE = import.meta.env.VITE_ALLWAVE === 'true';
-export const IS_KHANBAS = !IS_ALLWAVE && import.meta.env.VITE_KHANBAS === 'true';
-export const BRAND_NAME = IS_ALLWAVE ? 'waveIQ' : IS_KHANBAS ? 'KHANBAS' : 'VideoraIQ';
+export const IS_RAPIDCONNECTX = import.meta.env.VITE_RAPIDCONNECTX === 'true';
+export const IS_ALLWAVE = !IS_RAPIDCONNECTX && import.meta.env.VITE_ALLWAVE === 'true';
+export const IS_KHANBAS = !IS_RAPIDCONNECTX && !IS_ALLWAVE && import.meta.env.VITE_KHANBAS === 'true';
+export const BRAND_NAME = IS_RAPIDCONNECTX ? 'RAPIDCONNECTX' : IS_ALLWAVE ? 'waveIQ' : IS_KHANBAS ? 'KHANBAS' : 'VideoraIQ';
+export const HIDE_BRAND_COPYRIGHT = IS_ALLWAVE || IS_RAPIDCONNECTX;
 export { allwaveLogo };
 
 export function applyBrowserBranding() {
+  if (IS_RAPIDCONNECTX) {
+    document.title = BRAND_NAME;
+    const favicon = document.querySelector('link[rel="icon"]');
+    if (favicon) favicon.href = 'data:,';
+    return;
+  }
   if (IS_ALLWAVE) document.documentElement.dataset.vqBrand = 'allwave';
   document.title = IS_ALLWAVE || IS_KHANBAS ? BRAND_NAME : 'VideoraIQ 2.0';
   const favicon = document.querySelector('link[rel="icon"]');

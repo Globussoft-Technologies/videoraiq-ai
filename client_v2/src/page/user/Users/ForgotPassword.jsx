@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { Mail, ArrowLeft, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import logo from "@/assets/logo.svg";
+import RapidConnectXLogo from "@/components/RapidConnectXLogo";
+import { IS_RAPIDCONNECTX } from "@/lib/branding";
 import AuthHero from "./AuthHero";
 import { forgotPassword } from "./api/post/Index";
 import { Txt, labelStyle, fieldWrap, errStyle, CtaButton } from "./AuthFields";
@@ -89,11 +91,11 @@ export default function ForgotPassword() {
                   animation: "vqglow 2.4s ease-in-out infinite",
                 }}
               />
-              <img
+              {IS_RAPIDCONNECTX ? <RapidConnectXLogo onDark /> : <img
                 src={logo}
                 alt="VideoraIQ"
                 style={{ position: "relative", width: 66, height: 66, objectFit: "contain", animation: "vqfloatY 3.4s ease-in-out infinite" }}
-              />
+              />}
             </div>
             <h2
               style={{

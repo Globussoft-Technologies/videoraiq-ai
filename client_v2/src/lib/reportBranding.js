@@ -1,16 +1,32 @@
 import whiteLogo from '@/assets/videoraiq-logo-white.png';
 import colorLogo from '@/assets/videoraiq-logo-color.png';
 import darkWaveLogo from '@/assets/waveiq-logo-transparent.png';
-import { allwaveLogo, IS_ALLWAVE } from './branding';
+import { allwaveLogo, BRAND_NAME, IS_ALLWAVE, IS_RAPIDCONNECTX } from './branding';
 
-export const REPORT_BRAND_NAME = IS_ALLWAVE ? 'waveIQ' : 'VideoraIQ';
-export const reportCsvFilename = (filename) => IS_ALLWAVE ? `${REPORT_BRAND_NAME}-${filename}` : filename;
-export const reportLogoOnDark = IS_ALLWAVE ? darkWaveLogo : whiteLogo;
-export const reportLogoOnLight = IS_ALLWAVE ? allwaveLogo : colorLogo;
-export const reportLogoOnPdfGradient = IS_ALLWAVE ? darkWaveLogo : colorLogo;
+const usesCustomReportBrand = IS_ALLWAVE || IS_RAPIDCONNECTX;
+const wordmarkWidth = 480;
+const wordmarkHeight = 84;
+
+function renderReportWordmark(color) {
+  const canvas = document.createElement('canvas');
+  canvas.width = wordmarkWidth;
+  canvas.height = wordmarkHeight;
+  const context = canvas.getContext('2d');
+  context.font = 'bold 60px sans-serif';
+  context.textBaseline = 'middle';
+  context.fillStyle = color;
+  context.fillText(BRAND_NAME, 0, wordmarkHeight / 2, wordmarkWidth);
+  return canvas.toDataURL('image/png');
+}
+
+export const REPORT_BRAND_NAME = usesCustomReportBrand ? BRAND_NAME : 'VideoraIQ';
+export const reportCsvFilename = (filename) => usesCustomReportBrand ? `${REPORT_BRAND_NAME}-${filename}` : filename;
+export const reportLogoOnDark = IS_RAPIDCONNECTX ? renderReportWordmark('#ffffff') : IS_ALLWAVE ? darkWaveLogo : whiteLogo;
+export const reportLogoOnLight = IS_RAPIDCONNECTX ? renderReportWordmark('#101828') : IS_ALLWAVE ? allwaveLogo : colorLogo;
+export const reportLogoOnPdfGradient = usesCustomReportBrand ? reportLogoOnDark : colorLogo;
 
 export function drawReportLogo(doc, data, format, x, y, width, height, ...options) {
-  if (!IS_ALLWAVE) {
+  if (!usesCustomReportBrand) {
     doc.addImage(data, format, x, y, width, height, ...options);
     return;
   }
@@ -21,9 +37,11 @@ export function drawReportLogo(doc, data, format, x, y, width, height, ...option
 }
 
 export function reportLogoDimensions(widthPx, heightPx) {
-  if (!IS_ALLWAVE) return { widthPx, heightPx };
-  const scale = Math.min(widthPx / 1681, heightPx / 936);
-  return { widthPx: Math.round(1681 * scale), heightPx: Math.round(936 * scale) };
+  if (!usesCustomReportBrand) return { widthPx, heightPx };
+  const imageWidth = IS_RAPIDCONNECTX ? wordmarkWidth : 1681;
+  const imageHeight = IS_RAPIDCONNECTX ? wordmarkHeight : 936;
+  const scale = Math.min(widthPx / imageWidth, heightPx / imageHeight);
+  return { widthPx: Math.round(imageWidth * scale), heightPx: Math.round(imageHeight * scale) };
 }
 
 const logoBytes = new Map();

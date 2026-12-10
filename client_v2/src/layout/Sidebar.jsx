@@ -23,7 +23,8 @@ import videoraiqLogoColor from '@/assets/videoraiq-logo-color.png';
 import videoraiqLogoWhite from '@/assets/videoraiq-logo-white.png';
 import khanbasLogo from '@/assets/khanbas-logo.png';
 import WaveIqLogo from '@/components/WaveIqLogo';
-import { IS_ALLWAVE, IS_KHANBAS as isKhanbas } from '@/lib/branding';
+import { IS_ALLWAVE, IS_KHANBAS as isKhanbas, IS_RAPIDCONNECTX } from '@/lib/branding';
+import RapidConnectXLogo from '@/components/RapidConnectXLogo';
 import { useTour } from '@/context/TourContext';
 
 const navItemStyle = (active, collapsed) => ({
@@ -258,7 +259,7 @@ export default function Sidebar({ badges = {}, isMobile = false, mobileOpen = fa
       >
         {!collapsed && (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0 }}>
-            {IS_ALLWAVE ? <WaveIqLogo width={144} onDark={theme === 'dark'} /> : isKhanbas ? (
+            {IS_RAPIDCONNECTX ? <RapidConnectXLogo onDark={theme === 'dark'} fontSize={18} /> : IS_ALLWAVE ? <WaveIqLogo width={144} onDark={theme === 'dark'} /> : isKhanbas ? (
               <div style={{ width: 102, height: 84, overflow: 'hidden' }}>
                 <img
                   src={khanbasLogo}

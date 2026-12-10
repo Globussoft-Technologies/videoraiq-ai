@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { fetchVehicleObstructionLogs } from './Api';
 import { taggedUserName } from '@/helpers/vehicleTagging';
 import { reportLogoOnDark as logoUrl, drawReportLogo, drawWaveIqPdfHeader } from '@/lib/reportBranding';
+import { BRAND_NAME, IS_RAPIDCONNECTX } from '@/lib/branding';
 
 /**
  * One source of truth for the export naming so the PDF title, the Excel sheet
@@ -148,7 +149,7 @@ const drawReportHeader = async (doc, title, totalRecords) => {
   } catch {
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(10);
-    doc.text('VideorAIQ', 18, 24);
+    doc.text(IS_RAPIDCONNECTX ? BRAND_NAME : 'VideorAIQ', 18, 24);
   }
 
   doc.setDrawColor(70, 91, 178);

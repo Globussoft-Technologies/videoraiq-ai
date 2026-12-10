@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import logo from "@/assets/logo.svg";
 import KhanbasLogo from "@/components/KhanbasLogo";
 import WaveIqLogo from "@/components/WaveIqLogo";
-import { IS_ALLWAVE, IS_KHANBAS as isKhanbas } from "@/lib/branding";
+import { IS_ALLWAVE, IS_KHANBAS as isKhanbas, IS_RAPIDCONNECTX } from "@/lib/branding";
+import RapidConnectXLogo from "@/components/RapidConnectXLogo";
 import camShot1 from "@/assets/1.jpg";
 import camShot3 from "@/assets/3.jpg";
 import camShot7 from "@/assets/7.jpg";
@@ -259,7 +260,7 @@ export default function AuthHero({ useDarkLogo = false }) {
           animation: "vqfade .7s ease both",
         }}
       >
-        {IS_ALLWAVE ? <WaveIqLogo width={140} onDark={useDarkLogo} /> : isKhanbas ? <KhanbasLogo /> : <img src={logo} alt="VideoraIQ" style={{ height: 40, width: "auto", display: "block" }} />}
+        {IS_RAPIDCONNECTX ? <RapidConnectXLogo onDark /> : IS_ALLWAVE ? <WaveIqLogo width={140} onDark={useDarkLogo} /> : isKhanbas ? <KhanbasLogo /> : <img src={logo} alt="VideoraIQ" style={{ height: 40, width: "auto", display: "block" }} />}
       </div>
 
       {/* headline */}

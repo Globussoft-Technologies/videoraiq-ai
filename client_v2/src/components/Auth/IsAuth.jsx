@@ -14,14 +14,15 @@ import SubscriptionBlocker from './SubscriptionBlocker';
 import SubscriptionRecoveryNotifier from './SubscriptionRecoveryNotifier';
 import MobilePageLoader from '@/components/MobilePageLoader';
 import { getMobileEmbed, isMobileEmbedded, clearMobileEmbed, verifyMobileEmbedSession } from '@/utils/mobileEmbed';
-import { IS_ALLWAVE } from '@/lib/branding';
+import { IS_ALLWAVE, IS_RAPIDCONNECTX } from '@/lib/branding';
 
 const HOST = import.meta.env.VITE_BACKEND;
 const envValue = (key) => String(import.meta.env[key] || '').trim();
+const usesDashboardLogin = IS_ALLWAVE || IS_RAPIDCONNECTX;
 
 
 const loginRedirectUrl = () => {
-  if (IS_ALLWAVE) return '/admin-login';
+  if (usesDashboardLogin) return '/admin-login';
   const frontendUrl = envValue('VITE_FRONTEND').replace(/\/+$/, '');
 
   if (frontendUrl === 'https://pridehonda.videoraiq.com') {
@@ -41,7 +42,7 @@ const memberUrl = () => envValue('VITE_AMEMBER_MEMBER_URL') || loginRedirectUrl(
 
 const logoutToLoginUrl = () => {
   const loginUrl = loginRedirectUrl();
-  if (IS_ALLWAVE) return loginUrl;
+  if (usesDashboardLogin) return loginUrl;
   try {
     const logoutUrl = new URL(
       memberUrl().replace(/\/(?:member|login)\/?$/, '/logout'),

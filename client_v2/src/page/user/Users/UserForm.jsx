@@ -11,7 +11,8 @@ import { userLoginByPass } from "./api/post/Index";
 import logo from "@/assets/logo.svg";
 import KhanbasLogo from "@/components/KhanbasLogo";
 import WaveIqLogo from "@/components/WaveIqLogo";
-import { BRAND_NAME, IS_ALLWAVE, IS_KHANBAS as isKhanbas } from "@/lib/branding";
+import { BRAND_NAME, IS_ALLWAVE, IS_KHANBAS as isKhanbas, IS_RAPIDCONNECTX } from "@/lib/branding";
+import RapidConnectXLogo from "@/components/RapidConnectXLogo";
 import AuthLoader from "./AuthLoader";
 import AuthHero from "./AuthHero";
 import RegisterForm from "./RegisterForm";
@@ -199,7 +200,9 @@ const LoginForm = () => {
         <div style={{ position: "relative", width: "100%", maxWidth: 392, animation: "vqfade .7s ease both .1s" }}>
           {/* logo + heading */}
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", marginBottom: 26 }}>
-            {IS_ALLWAVE ? (
+            {IS_RAPIDCONNECTX ? (
+              <div style={{ marginBottom: 16 }}><RapidConnectXLogo onDark /></div>
+            ) : IS_ALLWAVE ? (
               <div style={{ marginBottom: 16 }}><WaveIqLogo onDark /></div>
             ) : isKhanbas ? (
               <div style={{ marginBottom: 16 }}><KhanbasLogo /></div>
@@ -262,7 +265,7 @@ const LoginForm = () => {
             <p style={{ fontSize: 13, color: "#98a2bd", margin: "6px 0 0" }}>
               {isLogin
                 ? (isKhanbas ? "Sign in to your command center" : `Sign in to your ${BRAND_NAME} command center`)
-                : `Set up your ${IS_ALLWAVE ? BRAND_NAME : 'VideoraIQ'} surveillance workspace`}
+                : `Set up your ${isKhanbas ? 'VideoraIQ' : BRAND_NAME} surveillance workspace`}
             </p>
           </div>
 
@@ -404,7 +407,7 @@ const LoginForm = () => {
           )}
 
           {/* cross-portal: jump to the employee / user portal login */}
-          {!IS_ALLWAVE && (
+          {!IS_ALLWAVE && !IS_RAPIDCONNECTX && (
             <div style={{ textAlign: "center", marginTop: 18, fontSize: 12.5, color: "#98a2bd" }}>
               Not an admin?{" "}
               <span
@@ -474,7 +477,7 @@ const LoginForm = () => {
                   animation: "vqspin .8s linear infinite",
                 }}
               />
-              {!isKhanbas && <div
+              {!isKhanbas && !IS_RAPIDCONNECTX && <div
                 style={{
                   position: "absolute",
                   inset: 6,
