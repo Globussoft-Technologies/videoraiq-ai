@@ -6,6 +6,7 @@ import { useTheme } from '../theme/ThemeContext';
 import BufferingIndicator from './BufferingIndicator';
 import FullscreenZoomSurface from './FullscreenZoomSurface';
 import PlaybackTimelineBar, { TIMELINE_ZOOM_LEVELS } from './Playback/PlaybackTimelineBar';
+import { nearbyPlaybackPreview, requestPlaybackPreviewWithRetry } from './Playback/playbackPreviewRetry';
 import { createPlaybackTransport } from './Playback/playbackTransport';
 import { bufferedForwardTarget, bufferedSeekOffset, createPlaylistClock, frameRecordingTime, observePlaybackClock, rememberFragmentClock } from './Playback/playbackClock';
 import { fetchIncidents } from '../helpers/incidents';
@@ -84,6 +85,9 @@ export default function PlaybackTimeline({ channel, date = new Date(), initialAt
   // Timeline time-scale zoom level (0 = 24h, ..., 8 = 5m)
   const [timelineZoomLevel, setTimelineZoomLevel] = useState(0);
   const [thumbnailCache, setThumbnailCache] = useState(new Map());
+  // Only exact capture times belong in hover fallbacks. Timeline thumbnails
+  // also contain coarse zoom buckets, which can be minutes from their image.
+  const capturedPreviewFramesRef = useRef(new Map());
   const hoverThumbnailCacheRef = useRef(new Map());
   const generatedThumbnailUrlsRef = useRef(new Set());
 
@@ -162,6 +166,7 @@ export default function PlaybackTimeline({ channel, date = new Date(), initialAt
     generatedThumbnailUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
     generatedThumbnailUrlsRef.current.clear();
     hoverThumbnailCacheRef.current.clear();
+    capturedPreviewFramesRef.current.clear();
     setThumbnailCache(new Map());
     loadedRangeMsRef.current = null;
     recoveryAttemptsRef.current = 0;
@@ -228,42 +233,30 @@ export default function PlaybackTimeline({ channel, date = new Date(), initialAt
   }, []);
 
   const getTimelinePreviewFallback = useCallback((targetMs) => {
-    if (!thumbnailCache || thumbnailCache.size === 0) return null;
-    if (thumbnailCache.has(targetMs)) return thumbnailCache.get(targetMs);
-
-    let closest = null;
-    let distance = Infinity;
-    for (const [key, url] of thumbnailCache.entries()) {
-      const currentDistance = Math.abs(key - targetMs);
-      if (currentDistance < distance) {
-        distance = currentDistance;
-        closest = url;
-      }
-    }
-    return distance <= 5 * 60 * 1000 ? closest : null;
-  }, [thumbnailCache]);
+    return nearbyPlaybackPreview(capturedPreviewFramesRef.current, targetMs);
+  }, []);
 
   const requestHoverPreview = useCallback(async (ms, { signal } = {}) => {
     if (!channelId) return null;
+    if (isFutureSeek(day.getTime(), ms)) return null;
     const bucketMs = Math.floor(Math.max(0, ms) / PLAYBACK_PREVIEW_WINDOW_MS) * PLAYBACK_PREVIEW_WINDOW_MS;
     const cached = hoverThumbnailCacheRef.current.get(bucketMs);
     if (cached) return { url: cached, timeMs: bucketMs };
 
     let blob;
     try {
-      blob = await getPlaybackThumbnail({
+      blob = await requestPlaybackPreviewWithRetry(() => getPlaybackThumbnail({
         channelId,
         time: new Date(day.getTime() + bucketMs),
         playbackUrl: videoUrl,
         playbackStartTime: new Date(day.getTime() + streamStartMsRef.current),
         signal,
-      });
+      }), { signal });
     } catch (error) {
       if (signal?.aborted) throw error;
       const fallback = getTimelinePreviewFallback(bucketMs);
       if (fallback) {
-        hoverThumbnailCacheRef.current.set(bucketMs, fallback);
-        return { url: fallback, timeMs: bucketMs };
+        return fallback;
       }
       throw error;
     }
@@ -286,7 +279,7 @@ export default function PlaybackTimeline({ channel, date = new Date(), initialAt
       return next;
     });
     return { url, timeMs: bucketMs };
-  }, [channelId, day, videoUrl, getTimelinePreviewFallback]);
+  }, [channelId, +day, videoUrl, getTimelinePreviewFallback]);
 
   // Resolve + load a playable segment for the current cursor (debounced)
   const loadAt = useCallback((ms, mutexRetries = 0, incidentStart = false) => {
@@ -656,6 +649,10 @@ export default function PlaybackTimeline({ channel, date = new Date(), initialAt
     (timeMs) => {
       const dataUrl = captureFrame();
       if (!dataUrl) return;
+      capturedPreviewFramesRef.current.set(Math.round(timeMs), dataUrl);
+      while (capturedPreviewFramesRef.current.size > 500) {
+        capturedPreviewFramesRef.current.delete(capturedPreviewFramesRef.current.keys().next().value);
+      }
       const step = currentThumbStepMs;
       const bucket = Math.round(timeMs / step) * step;
 

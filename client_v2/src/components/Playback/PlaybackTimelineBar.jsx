@@ -566,13 +566,16 @@ export default function PlaybackTimelineBar({
       const normalizePreview = (result, fallbackTimeMs) => {
         if (!result) return null;
         if (typeof result === 'string') return { url: result, timeMs: fallbackTimeMs };
-        return result.url ? { url: result.url, timeMs: result.timeMs ?? fallbackTimeMs } : null;
+        return result.url ? { url: result.url, timeMs: result.timeMs ?? fallbackTimeMs, still: !!result.still } : null;
       };
       try {
         let clip = normalizePreview(
           await onPreviewRequest(requestedMs, { signal: controller.signal }),
           requestedMs,
         );
+        if (!clip && !controller.signal.aborted) {
+          setFramePreview({ timeMs: requestedMs, url: '', loading: false, unavailable: true });
+        }
         while (!controller.signal.aborted && clip) {
           setFramePreview({
             timeMs: clip.timeMs,
@@ -585,7 +588,7 @@ export default function PlaybackTimelineBar({
           for (let elapsed = 1; elapsed <= 5; elapsed += 1) {
             await wait(1000);
             if (controller.signal.aborted) return;
-            if (elapsed < 5) {
+            if (elapsed < 5 && !clip.still) {
               setFramePreview((current) => current && ({
                 ...current,
                 timeMs: clip.timeMs + elapsed * 1000,
@@ -594,15 +597,17 @@ export default function PlaybackTimelineBar({
             if (elapsed === 2) {
               nextRequest = onPreviewRequest(clip.timeMs + 5000, {
                 signal: controller.signal,
-              });
+              }).then(value => ({ value }), error => ({ error }));
             }
           }
 
           setFramePreview((current) => current && ({ ...current, loading: true }));
+          const nextResult = nextRequest ? await nextRequest : { value: await onPreviewRequest(clip.timeMs + 5000, {
+            signal: controller.signal,
+          }) };
+          if (nextResult.error) throw nextResult.error;
           const next = normalizePreview(
-            await (nextRequest || onPreviewRequest(clip.timeMs + 5000, {
-              signal: controller.signal,
-            })),
+            nextResult.value,
             clip.timeMs + 5000,
           );
           if (!next) {
