@@ -3,14 +3,16 @@ import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Image, Server, User
 import moment from 'moment-timezone';
 import api, { unwrap } from '@/helpers/client';
 import { useApi } from '@/hooks/useApi';
+import { mediaUrl } from '@/lib/format';
 
 const PAGE_SIZE = 25;
 
 function PersonSnapshot({ url }) {
+  const imageUrl = mediaUrl(url);
   return (
     <span className="movement-person-snapshot" aria-hidden="true">
       <UserRound size={20} />
-      {url && <img key={url} src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={event => { event.currentTarget.hidden = true; }} />}
+      {imageUrl && <img key={imageUrl} src={imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={event => { event.currentTarget.hidden = true; }} />}
     </span>
   );
 }
@@ -43,7 +45,7 @@ function PersonVisits({ person, date, cameraId, live, isToday, open }) {
       <div className="movement-journey-header">
         <h3>Camera journey</h3>
         {data.snapshotUrl && (
-          <a href={data.snapshotUrl} target="_blank" rel="noreferrer" className="movement-snapshot-link">
+          <a href={mediaUrl(data.snapshotUrl)} target="_blank" rel="noreferrer" className="movement-snapshot-link">
             <Image size={15} aria-hidden="true" /> View snapshot
           </a>
         )}
