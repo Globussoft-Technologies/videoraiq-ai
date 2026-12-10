@@ -4,6 +4,7 @@ import moment from "moment-timezone";
 import MovementVisit from "./movement.model.js";
 import AuthorizedUsers from "../authorizedUsers/authorizedUsers.model.js";
 import Channel from "../channels/channels.model.js";
+import NVR from "../NVR/nvr.model.js";
 import Admin from "../admin/admin.model.js";
 import { hasMovementTrackingAllocation } from "../clientConfig/detectionLicense.service.js";
 import Response from "../../../utils/response.js";
@@ -35,7 +36,7 @@ const visitSchema = Joi.object({
 });
 
 const querySchema = Joi.object({
-  userId: objectId.required(),
+  userId: objectId.optional(),
   date: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required(),
   tz: Joi.string().required(),
 });
@@ -159,7 +160,7 @@ export async function movementCameraNames(ids, userId) {
   return Object.fromEntries(cameras.map(camera => [String(camera._id), camera.customName || camera.name]));
 }
 
-/** API 2: GET /api/v2/movement?userId=&date=YYYY-MM-DD&tz=Area/City — for the dashboard. */
+/** API 2: GET /api/v2/movement?date=YYYY-MM-DD&tz=Area/City, optionally filtered by userId. */
 export async function getMovement(req, res, next) {
   try {
     const { value, error } = querySchema.validate(req.query);
@@ -171,30 +172,56 @@ export async function getMovement(req, res, next) {
     const access = await getMovementHistoryAccess(req);
     if (access.error) return res.status(403).json(Response.accessDeniedResp(access.error));
 
-    const employee = await AuthorizedUsers.findOne({ _id: userId, adminId: access.adminId }).select("firstName lastName").lean();
-    if (!employee) return res.status(404).json(Response.userFailResp("Employee not found"));
+    const employee = userId
+      ? await AuthorizedUsers.findOne({ _id: userId, adminId: access.adminId }).select("firstName lastName").lean()
+      : null;
+    if (userId && !employee) return res.status(404).json(Response.userFailResp("Employee not found"));
 
     const match = {
       adminId: access.adminId,
-      userId,
+      ...(userId && { userId }),
       status: { $ne: "cancelled" },
       start: { $lte: moment.tz(date, "YYYY-MM-DD", tz).endOf("day").toDate() },
       end: { $gt: moment.tz(date, "YYYY-MM-DD", tz).startOf("day").toDate() },
     };
     // Members only see visits on the cameras assigned to them.
     if (access.cameraIds) match.cameraId = { $in: access.cameraIds };
-    const visits = await MovementVisit.find(match).sort({ start: 1 }).lean();
+    const matchedVisits = await MovementVisit.find(match).sort({ start: 1 }).lean();
+    const employees = userId || !matchedVisits.length ? [] : await AuthorizedUsers.find({
+      _id: { $in: [...new Set(matchedVisits.map(visit => String(visit.userId)))] },
+      adminId: access.adminId,
+    }).select("firstName lastName").lean();
+    const employeeNames = new Map(employees.map(person => [String(person._id),
+      [person.firstName, person.lastName].filter(Boolean).join(" ")]));
+    const visits = userId ? matchedVisits : matchedVisits.filter(visit => employeeNames.has(String(visit.userId)));
 
     // Show the camera's current name, falling back to the name the AI sent.
-    const names = await movementCameraNames(visits.map(visit => visit.cameraId), access.userId);
+    const [names, nvrs] = await Promise.all([
+      movementCameraNames(visits.map(visit => visit.cameraId), access.userId),
+      NVR.find({ _id: { $in: visits.map(visit => visit.nvrId) }, userId: String(access.userId) })
+        .select("nvrName").lean(),
+    ]);
+    const nvrNames = new Map(nvrs.map(nvr => [String(nvr._id), nvr.nvrName]));
 
-    const personName = [employee.firstName, employee.lastName].filter(Boolean).join(" ") || visits.at(-1)?.personName || "";
+    const personName = employee
+      ? [employee.firstName, employee.lastName].filter(Boolean).join(" ") || visits.at(-1)?.personName || ""
+      : "All employees";
+    const summary = summarizeDay({ visits, names, date, tz });
+    const visitRows = summary.visits.map((visit, index) => ({
+      ...visit,
+      nvrName: nvrNames.get(String(visits[index].nvrId)) || "",
+      ...(!userId && {
+        employeeName: employeeNames.get(String(visits[index].userId)) || visits[index].personName || "Unnamed employee",
+      }),
+    }));
     return res.status(200).json(Response.userSuccessResp("Movement history fetched", {
-      userId,
+      userId: userId || null,
       personName,
       date,
       timezone: tz,
-      ...summarizeDay({ visits, names, date, tz }),
+      ...summary,
+      visits: visitRows,
+      ...(!userId && { currentLocation: null }),
     }));
   } catch (error) {
     return next(error);

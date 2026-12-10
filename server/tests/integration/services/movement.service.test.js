@@ -13,6 +13,7 @@ const { saveVisit, getMovement, summarizeDay, closeStaleVisits, STALE_MS } = awa
 const { default: MovementVisit } = await import("../../../core/v2/movement/movement.model.js");
 const { default: AuthorizedUsers } = await import("../../../core/v2/authorizedUsers/authorizedUsers.model.js");
 const { default: Channel } = await import("../../../core/v2/channels/channels.model.js");
+const { default: NVR } = await import("../../../core/v2/NVR/nvr.model.js");
 const { default: Admin } = await import("../../../core/v2/admin/admin.model.js");
 const { default: Allocation } = await import("../../../core/v2/clientConfig/clientDetectionAllocation.model.js");
 
@@ -142,6 +143,30 @@ const stored = (cameraId, cameraName, start, end, extra = {}) => MovementVisit.c
 });
 
 describe("API 2: movement for one employee and day", () => {
+  it("shows visible employees by default and filters to one when selected", async () => {
+    const secondUserId = id();
+    await AuthorizedUsers.create({ _id: secondUserId, adminId, firstName: "Asha", lastName: "S" });
+    await NVR.create({ _id: nvrId, userId: "movement-client", nvrName: "Main Recorder", brand: "hikvision", location: "Office" });
+    await stored(office, "Office", "2026-12-01T04:00:00Z", "2026-12-01T05:00:00Z");
+    await stored(cafe, "Cafeteria", "2026-12-01T06:00:00Z", "2026-12-01T06:30:00Z", {
+      userId: secondUserId, personName: "Asha",
+    });
+
+    const all = await query({ userId: undefined });
+    expect(all.status).toBe(200);
+    expect(all.body.data.visits.map(visit => visit.employeeName)).toEqual(["Rahul K", "Asha S"]);
+    expect(all.body.data.visits.map(visit => visit.nvrName)).toEqual(["Main Recorder", "Main Recorder"]);
+    expect(all.body.data.currentLocation).toBeNull();
+    expect((await query()).body.data.visits).toHaveLength(1);
+
+    const member = {
+      memberId: id(),
+      permissionConfig: [{ permissionConfig: { logs: { movementLogs: { view: true } } } }],
+      authorizedChannel: { channels: [office] },
+    };
+    expect((await query({ userId: undefined }, member)).body.data.visits.map(visit => visit.employeeName))
+      .toEqual(["Rahul K"]);
+  });
   it("follows the detection allocation even when an older module flag is present", async () => {
     await Admin.collection.updateOne({ _id: new mongoose.Types.ObjectId(adminId) },
       { $set: { "moduleConfig.movementTracking.movementHistory": false } });

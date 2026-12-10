@@ -48,6 +48,7 @@ import {
   buildCsv,
   buildPdf,
   emailAttendanceTable,
+  hideLateAttendanceColumnsFor,
 } from "../attendanceAutoEmailReport/attendanceAutoEmailReport.service.js";
 import { buildAttendanceWorkbook } from "../attendanceAutoEmailReport/attendanceWorkbook.js";
 const ImageView = config.get("ImageView");
@@ -1544,10 +1545,11 @@ class AttendanceService {
       const admin = await requestAdmin(req, () => null);
       const displayTitle = customDetectionName(admin?.detectionDisplayNames, "faceAuthenticationSettings");
       const report = { formats: [format] };
+      const hideLateColumns = await hideLateAttendanceColumnsFor(adminId);
       // Interactive downloads use the branding of the frontend that requested them.
       const allWave = isAllWaveRequest(req);
       if (format === "pdf") {
-        const table = emailAttendanceTable(rows);
+        const table = emailAttendanceTable(rows, [], { hideLateColumns });
         const buffer = await buildPdf({
           report, rows, label, timezone, title: displayTitle,
           columns: table.columns, lines: table.lines, selectedColumns: [], allWave,
@@ -1558,7 +1560,7 @@ class AttendanceService {
       }
 
       if (format === "xlsx") {
-        const table = emailAttendanceTable(rows);
+        const table = emailAttendanceTable(rows, [], { hideLateColumns });
         const buffer = await buildAttendanceWorkbook({
           headers: table.headers, lines: table.lines, label, timezone,
           rowCount: rows.length, displayTitle, highlightCheckTimes: true, allWave,

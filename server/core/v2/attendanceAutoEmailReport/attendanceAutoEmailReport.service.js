@@ -826,7 +826,14 @@ const EMAIL_ATTENDANCE_COLUMNS = [
   { head: "Late By (HH:mm:ss)", width: 62, value: (row) => row.lateMinutes == null ? "-" : formatLateDuration(row.lateMinutes) },
 ];
 
-export function emailAttendanceTable(rows, selectedColumns = []) {
+export async function hideLateAttendanceColumnsFor(adminId, rule = config.has("attendanceReport.hideLateColumnsFor")
+  ? config.get("attendanceReport.hideLateColumnsFor") : null) {
+  if (!rule?.adminId || !rule?.login || String(adminId || "").toLowerCase() !== String(rule.adminId).toLowerCase()) return false;
+  const admin = await Admin.findById(adminId).select("login").lean();
+  return String(admin?.login || "").trim().toLowerCase() === String(rule.login).trim().toLowerCase();
+}
+
+export function emailAttendanceTable(rows, selectedColumns = [], { hideLateColumns = false } = {}) {
   const aliases = {
     "Total Working Hours for the Day": "Total Working Hours",
     "Total Working Hours for the Selected Period": "Total Working Hours (Period)",
@@ -838,9 +845,12 @@ export function emailAttendanceTable(rows, selectedColumns = []) {
   const baseColumns = rows.some((row) => row.status === "Not Checked In")
     ? [...EMAIL_ATTENDANCE_COLUMNS, { head: "Status", width: 65, value: (row) => row.status }]
     : EMAIL_ATTENDANCE_COLUMNS;
-  const columns = selected.size
-    ? baseColumns.filter((column) => selected.has(column.key || column.head))
+  const visibleColumns = hideLateColumns
+    ? baseColumns.filter((column) => column.head !== "Late Check-in" && column.head !== "Late By (HH:mm:ss)")
     : baseColumns;
+  const columns = selected.size
+    ? visibleColumns.filter((column) => selected.has(column.key || column.head))
+    : visibleColumns;
   if (!columns.length) throw new Error("No valid report columns selected");
   applyPeriodTotals(rows);
   // Keep every employee's selected days together, oldest first within the group.
@@ -1004,16 +1014,14 @@ export async function buildPdf({ report, rows, label, timezone, columns: columnS
     const drawTableHeader = (y) => {
       let x = 32;
       document.font("Helvetica-Bold").fontSize(7.5);
-      const headerHeight = columns.some(({ head }) => head.includes("(HH:MM)"))
-        ? Math.max(34, ...columns.map(({ head, width, noWrap }) => noWrap
-          ? 0 : Math.ceil(document.heightOfString(head, { width: width - 8 })) + 10))
-        : 34;
+      const headerHeight = Math.max(34, ...columns.map(({ head, width, noWrap }) => noWrap
+        ? 0 : Math.ceil(document.heightOfString(head, { width: width - 8 })) + 14));
       // Solid dark blue bar with white text — deliberately unlike any data row
       // (white / pale-blue zebra), so the header never blends into the first row.
       document.fillColor("#173b83").rect(x, y, pageWidth, headerHeight).fill();
       document.fillColor("#ffffff");
       for (const { head, width, noWrap } of columns) {
-        document.text(head, x + 4, y + 5, { width: width - 8, height: headerHeight - 8, lineBreak: !noWrap });
+        document.text(head, x + 4, y + 7, { width: width - 8, height: headerHeight - 14, lineBreak: !noWrap });
         x += width;
       }
       return y + headerHeight;
@@ -1588,7 +1596,9 @@ async function prepareIncidentReport(report, options = {}) {
 
 async function prepareAttendanceFiles(attendanceReport, rows, summary, namesOverride = null) {
   applyPeriodTotals(rows);
-  const attendanceTable = emailAttendanceTable(rows, attendanceReport.selectedColumns);
+  const attendanceTable = emailAttendanceTable(rows, attendanceReport.selectedColumns, {
+    hideLateColumns: attendanceReport.hideLateColumns,
+  });
   const wantsPdf = attendanceReport.formats.includes("pdf");
   // CSV is no longer offered in the report email; keep the legacy format
   // accepted by validation so existing schedules can still be edited safely.
@@ -1678,7 +1688,10 @@ export function splitAttendanceByDepartment(target = {}) {
 }
 
 async function prepareAttendanceReport(report, options = {}) {
-  const attendanceReport = reportForContent(report, "attendance");
+  const attendanceReport = {
+    ...reportForContent(report, "attendance"),
+    hideLateColumns: await hideLateAttendanceColumnsFor(report.adminId),
+  };
   const rows = [];
   const target = attendanceReport.target || {};
   const rowsBySelection = new Map();

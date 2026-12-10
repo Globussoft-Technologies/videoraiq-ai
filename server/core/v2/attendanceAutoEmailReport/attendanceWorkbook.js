@@ -119,7 +119,7 @@ export async function buildAttendanceWorkbook({ headers, lines, label, timezone,
 
   const headerRow = sheet.getRow(6);
   headerRow.values = headers;
-  headerRow.height = 34;
+  headerRow.height = headers.includes("Total Working Hours (Day)") ? 48 : 34;
   headerRow.eachCell((cell) => {
     cell.font = { bold: true, size: 9, color: { argb: "FFFFFFFF" } };
     cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: NAVY } };

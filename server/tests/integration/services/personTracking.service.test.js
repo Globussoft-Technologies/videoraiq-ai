@@ -89,6 +89,23 @@ describe("anonymous Person Movement visits", () => {
     expect(await ingest(event({ adminId: otherAdmin }))).toBe(400);
   });
 
+  it("accepts an initially empty snapshot and a later NAS path on the same visit", async () => {
+    const first = event();
+    const nasPath = "/oracle/uploads/images/_person_tracking_2026-12-07_/admin_2026-12-07-0017.jpg";
+    expect(await ingest(first)).toBe(200);
+    expect(await ingest({ ...first, seq: 2, snapshotUrl: nasPath })).toBe(200);
+    expect(await ingest({ ...first, seq: 1, snapshotUrl: snapshotUrl })).toBe(200);
+    expect((await read(getTrackedPeople)).data.people[0].snapshotUrl).toBe(nasPath);
+    expect((await read(getTrackedPerson)).data.snapshotUrl).toBe(nasPath);
+    expect((await Visit.findOne({ visitId: first.visitId })).seq).toBe(2);
+  });
+
+  it("rejects snapshot paths outside the NAS uploads directory", async () => {
+    for (const path of ["/other/photo.jpg", "/oracle/uploads/../secret.jpg", "javascript:alert(1)"]) {
+      expect(await ingest(event({ snapshotUrl: path })), path).toBe(400);
+    }
+  });
+
   it("keeps dates and tenants isolated and respects camera and detection access", async () => {
     await ingest(event({ status: "closed", snapshotUrl }));
     await ingest(event({ cameraId: secondCamera, status: "closed", matchType: "other_camera", cameFromCameraId: cameraId, cameFromCameraName: "Entrance" }));
