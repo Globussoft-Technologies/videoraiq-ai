@@ -467,7 +467,7 @@ class IncidentsService {
       if (hygieneValidation.error) {
         return res.status(400).json(Response.validationFailResp(hygieneValidation.error.message, "Validation Failed!"));
       }
-      const { incidentType, nvrId, channelId, triggerNotification, adminId, liveDemoData } =
+      const { incidentType, nvrId, channelId, triggerNotification, liveDemoData } =
         req.body;
       const isSteelStackOverload = incidentType === "loadingUnloadingStockCountingDetection" &&
         normalizeStockSettingMode(req.body.incidentMode) === STEEL_STACK_STOCK_SETTING_MODE;
@@ -483,12 +483,21 @@ class IncidentsService {
         );
       }
 
-      const isAdminExist = await adminModel.findById(adminId);
+      // DS sometimes posts adminId "" (CastError → 500, incident lost). When
+      // the given admin can't be found, the camera's owner is the admin.
+      let isAdminExist = mongoose.isValidObjectId(req.body.adminId)
+        ? await adminModel.findById(req.body.adminId) : null;
+      if (!isAdminExist && mongoose.isValidObjectId(channelId)) {
+        const camera = await Channel.findById(channelId).select("userId").lean();
+        if (camera?.userId) isAdminExist = await adminModel.findOne({ user_id: String(camera.userId) });
+      }
       if (!isAdminExist) {
         return res.send(
           Response.validationFailResp("Admin not found!", "Validation Failed!"),
         );
       }
+      const adminId = String(isAdminExist._id);
+      req.body.adminId = adminId; // ...req.body saves it on the incident
 
       const userId = isAdminExist.user_id?.toString();
       // nvrId/channelId are optional for live-demo incidents (no real

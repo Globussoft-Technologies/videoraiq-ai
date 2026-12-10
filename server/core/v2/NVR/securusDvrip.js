@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import net from "net";
 import { PassThrough } from "stream";
+import { createSecurusMediaAssembler } from './securusMediaFrames.js';
 
 const DVRIP_PORT = 34567;
 const HEADER_SIZE = 20;
@@ -400,22 +401,6 @@ function buildPlaybackBody(sessionId, recording, action) {
   return body;
 }
 
-function parseMediaFrame(payload) {
-  if (!Buffer.isBuffer(payload) || payload.length < 8 ||
-      payload[0] !== 0 || payload[1] !== 0 || payload[2] !== 1 ||
-      ![0xfc, 0xfd, 0xfe].includes(payload[3])) {
-    return null;
-  }
-  const annexB = payload.indexOf(Buffer.from([0, 0, 0, 1]), 4);
-  if (annexB < 0) return null;
-  let codec = null;
-  // FD/FE carry the extended key-frame header; byte 4 is the codec marker.
-  if (payload[3] === 0xfd || payload[3] === 0xfe) {
-    codec = payload[4] === 0x12 ? "hevc" : "h264";
-  }
-  return { data: payload.subarray(annexB), codec };
-}
-
 async function loginBinary(socket, reader, username, password) {
   socket.write(buildBinaryLogin(username, password));
   const login = await waitForMessage(reader, 1001);
@@ -561,6 +546,7 @@ export async function openSecurusPlaybackSource({
 
         // Each physical file is short. Silence/EOF means advance to the next
         // descriptor from the same recording-index query.
+        const assembler = createSecurusMediaAssembler();
         while (!stopped) {
           let message;
           try {
@@ -570,16 +556,17 @@ export async function openSecurusPlaybackSource({
             throw error;
           }
           if (message.messageId !== MEDIA) continue;
-          const frame = parseMediaFrame(message.payload);
-          if (!frame) continue;
-          if (frame.codec && !settledCodec) {
-            settledCodec = true;
-            resolveCodec(frame.codec);
-          }
-          if (!output.write(frame.data)) {
-            await new Promise((resolve) => output.once("drain", resolve));
+          for (const frame of assembler.push(message.payload)) {
+            if (frame.codec && !settledCodec) {
+              settledCodec = true;
+              resolveCodec(frame.codec);
+            }
+            if (!output.write(frame.data)) {
+              await new Promise((resolve) => output.once("drain", resolve));
+            }
           }
         }
+        if (!stopped) assembler.finish();
         media.destroy();
         media = null;
       }

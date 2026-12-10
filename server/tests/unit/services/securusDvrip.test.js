@@ -201,7 +201,7 @@ describe("Securus DVRIP protocol", () => {
     }
   });
 
-  it("claims the media connection before starting playback", async () => {
+  it.each([false, true])("claims media before playback and preserves frames (fragmented=%s)", async (fragmented) => {
     const sockets = new Set();
     let connectionCount = 0;
     let mediaSocket;
@@ -248,12 +248,18 @@ describe("Securus DVRIP protocol", () => {
             const response = Buffer.alloc(8);
             response.writeUInt32LE(100, 4);
             socket.write(buildDvripPacket(0x96, 1, 1421, response));
-            const mediaPayload = Buffer.from([
-              0x00, 0x00, 0x01, 0xfd, 0x02, 0x00,
-              0x00, 0x00, 0x00, 0x01, 0x67, 0x64, 0x00, 0x2a,
-            ]);
+            const video = Buffer.concat([Buffer.from([0, 0, 0, 1, 0x67, 0x64, 0, 0x2a]), Buffer.alloc(50000, 0x55)]);
+            const mediaHeader = Buffer.alloc(16);
+            mediaHeader.set([0, 0, 1, 0xfd, 2]);
+            mediaHeader.writeUInt32LE(video.length, 12);
+            const mediaPayload = Buffer.concat([mediaHeader, video]);
             protocolOrder.push("media");
-            mediaSocket.write(buildDvripPacket(0x96, 2, 1422, mediaPayload));
+            if (fragmented) {
+              mediaSocket.write(buildDvripPacket(0x96, 2, 1422, mediaPayload.subarray(0, 32768)));
+              mediaSocket.write(buildDvripPacket(0x96, 3, 1422, mediaPayload.subarray(32768)));
+            } else {
+              mediaSocket.write(buildDvripPacket(0x96, 2, 1422, mediaPayload));
+            }
             resolveOrder(protocolOrder);
           }
         }
@@ -279,6 +285,10 @@ describe("Securus DVRIP protocol", () => {
     try {
       await expect(orderChecked).resolves.toEqual(["claim", "start", "media"]);
       await expect(source.codec).resolves.toBe("h264");
+      const { value } = await source.stream[Symbol.asyncIterator]().next();
+      expect(value.length).toBe(50008);
+      expect(value.subarray(0, 8)).toEqual(Buffer.from([0, 0, 0, 1, 0x67, 0x64, 0, 0x2a]));
+      expect(value.subarray(8).equals(Buffer.alloc(50000, 0x55))).toBe(true);
     } finally {
       source.stop();
       sockets.forEach((socket) => socket.destroy());
