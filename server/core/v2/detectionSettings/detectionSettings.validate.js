@@ -138,7 +138,14 @@ class DetectionSettingsValidation {
     if (settingType === "personTrackingNoFaceAuthSettings") {
       const point = Joi.array().items(Joi.number().min(0)).length(2);
       const polygon = Joi.array().items(point).min(3);
+      const theftOptions = {
+        theft_role: Joi.string().valid("off", "billing", "store"),
+        severity: Joi.string().valid("low", "moderate", "high"),
+        trigger_notification: Joi.boolean(),
+      };
       return Joi.object({
+        ...theftOptions,
+        theftByCamera: Joi.object().pattern(/^[\da-f]{24}$/i, Joi.object(theftOptions)),
         referencePoints: Joi.object().pattern(/^[\da-f]{24}$/i, Joi.array().items(polygon)),
       }).unknown(true).validate(settings, { convert: false });
     }

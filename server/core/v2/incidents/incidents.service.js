@@ -1,6 +1,6 @@
 import { sackIncidentSchema } from "../../../services/sackLoading.js";
 import { normalizeUniformIncident } from "../../../services/uniformDetection.js";
-import { machineOpsIncidentSchema } from '../../../services/machineOps.js';
+import { machineOpsIncidentSchema, machinePersonAbsenceIncidentSchema } from '../../../services/machineOps.js';
 import { attachMachineOpsRuntime, getMachineStateTimeTotals } from '../../../services/machineOpsRuntime.js';
 import { getGenderAgeSummary } from "./genderAgeSummary.js";
 import { attachLateArrivalDetails } from "./lateArrivalDetails.js";
@@ -37,6 +37,7 @@ import {
   INDUSTRIAL_INCIDENT_TYPES,
   normalizeStockSettingMode,
   STEEL_STACK_STOCK_SETTING_MODE,
+  SUPPLEMENTAL_INCIDENT_SETTINGS,
   TYPE_MAP,
 } from "../../../constants/detectionTypes.js";
 import { deleteMediaV2 as deleteMedia, mediaExistsV2 as mediaExists } from "../adminStorage/mediaStorage.v2.js";
@@ -99,6 +100,8 @@ import {
   LightingVisibilitySiteConditionsDetectionIncident,
   EmotionDetectionIncident,
   GenderAgeDetectionIncident,
+  MachinePersonAbsenceIncident,
+  PotentialTheftIncident,
   MachineOpsDetectionIncident,
   GenderAgeCountIncident,
 } from "./incidents.model.js";
@@ -159,6 +162,8 @@ const modelMap = {
   lightingVisibilitySiteConditionsDetection: LightingVisibilitySiteConditionsDetectionIncident,
   emotionDetection: EmotionDetectionIncident,
   genderAgeDetection: GenderAgeDetectionIncident,
+  machinePersonAbsence: MachinePersonAbsenceIncident,
+  potentialTheft: PotentialTheftIncident,
   machineOpsDetection: MachineOpsDetectionIncident,
   genderAgeCount: GenderAgeCountIncident,
 };
@@ -207,7 +212,7 @@ import {
 const industrialIncidentTypes = new Set(INDUSTRIAL_INCIDENT_TYPES);
 
 const settingTypeForIncident = (incidentType) =>
-  Object.entries(TYPE_MAP).find(([, mappedType]) => mappedType === incidentType)?.[0]
+  SUPPLEMENTAL_INCIDENT_SETTINGS[incidentType] || Object.entries(TYPE_MAP).find(([, mappedType]) => mappedType === incidentType)?.[0]
   || `${incidentType}Settings`;
 
 const normalizeVehicleObstructionPayload = (body = {}) => {
@@ -434,8 +439,9 @@ class IncidentsService {
         if (validation.error) return res.status(400).json(Response.validationFailResp(validation.error.message, 'Validation Failed!'));
         req.body.channelId ??= req.body.cameraId;
       }
-      if (req.body.incidentType === 'machineOpsDetection') {
-        const validation = machineOpsIncidentSchema.validate(req.body, { convert: false });
+      if (['machineOpsDetection', 'machinePersonAbsence'].includes(req.body.incidentType)) {
+        const schema = req.body.incidentType === 'machinePersonAbsence' ? machinePersonAbsenceIncidentSchema : machineOpsIncidentSchema;
+        const validation = schema.validate(req.body, { convert: false });
         if (validation.error) return res.status(400).json(Response.validationFailResp(validation.error.message, 'Validation Failed!'));
         req.body.channelId ??= req.body.cameraId;
       }
@@ -469,6 +475,11 @@ class IncidentsService {
       }
       const { incidentType, nvrId, channelId, triggerNotification, liveDemoData } =
         req.body;
+      const isPotentialTheft = incidentType === 'potentialTheft';
+      if (isPotentialTheft) {
+        const { error } = incidentsValidate.validatePotentialTheftIncident(req.body);
+        if (error) return res.status(400).json(Response.validationFailResp(error.message, 'Validation Failed!'));
+      }
       const isSteelStackOverload = incidentType === "loadingUnloadingStockCountingDetection" &&
         normalizeStockSettingMode(req.body.incidentMode) === STEEL_STACK_STOCK_SETTING_MODE;
       if (isSteelStackOverload) {
@@ -487,11 +498,12 @@ class IncidentsService {
       // the given admin can't be found, the camera's owner is the admin.
       let isAdminExist = mongoose.isValidObjectId(req.body.adminId)
         ? await adminModel.findById(req.body.adminId) : null;
-      if (!isAdminExist && mongoose.isValidObjectId(channelId)) {
+      if (!isAdminExist && !isPotentialTheft && mongoose.isValidObjectId(channelId)) {
         const camera = await Channel.findById(channelId).select("userId").lean();
         if (camera?.userId) isAdminExist = await adminModel.findOne({ user_id: String(camera.userId) });
       }
       if (!isAdminExist) {
+        if (isPotentialTheft) return res.status(400).json(Response.userFailResp("Admin not found"));
         return res.send(
           Response.validationFailResp("Admin not found!", "Validation Failed!"),
         );
@@ -521,9 +533,22 @@ class IncidentsService {
           .json({ error: `Unknown incident type: ${incidentType}` });
       }
 
-      if ((isSteelStackOverload || [CASH_MOVEMENT_INCIDENT, "genderAgeDetection", "genderAgeCount", "machineOpsDetection", "sackLoadingUnloadingDetection", "personSittingOnCan"].includes(incidentType)) &&
+      if ((isPotentialTheft || isSteelStackOverload || [CASH_MOVEMENT_INCIDENT, "genderAgeDetection", "genderAgeCount", "machineOpsDetection", "machinePersonAbsence", "sackLoadingUnloadingDetection", "personSittingOnCan"].includes(incidentType)) &&
         (!channel || String(channel.userId) !== userId || String(channel.nvrId) !== String(nvrId))) {
         return res.status(400).json(Response.userFailResp("Camera does not belong to this client and NVR"));
+      }
+      if (isPotentialTheft && !channel.detections?.[settingTypeForIncident(incidentType)]?.id) {
+        return res.status(400).json(Response.userFailResp("Person tracking is not configured on this camera"));
+      }
+      if (incidentType === 'machinePersonAbsence') {
+        const rollerSettingId = channel?.detections?.machineOpsDetectionSettings?.id;
+        const rollerSetting = rollerSettingId && await DetectionSetting.findById(rollerSettingId)
+          .select('settings.machine_type').lean();
+        if (rollerSetting?.settings?.machine_type !== 'roller') {
+          return res.status(200).json(Response.userSuccessResp(
+            'Person Absent incidents are disabled for this camera', { accepted: false, ignored: true },
+          ));
+        }
       }
       const incidentSchedule = await resolveIncidentDetectionSchedule(channel, req.body);
       if (incidentSchedule?.active === false) {
@@ -568,7 +593,7 @@ class IncidentsService {
       // Retry deliveries keep their eventId so stock counts and machine
       // state events do not create duplicate incidents or notifications.
       if (
-        ["loadingUnloadingStockCountingDetection", "sackLoadingUnloadingDetection", "machineOpsDetection"].includes(incidentType) &&
+        ["loadingUnloadingStockCountingDetection", "sackLoadingUnloadingDetection", "machineOpsDetection", "machinePersonAbsence"].includes(incidentType) &&
         req.body.eventId
       ) {
         const existingIncident = await Model.findOne({
@@ -637,7 +662,7 @@ class IncidentsService {
         }
       }
 
-      const usesCaptureTime = ['genderAgeDetection', 'personPostureDetection', 'cansStackDetection', 'personSittingOnCan'].includes(incidentType);
+      const usesCaptureTime = isPotentialTheft || ['machinePersonAbsence', 'genderAgeDetection', 'personPostureDetection', 'cansStackDetection', 'personSittingOnCan'].includes(incidentType);
       let currentTime = new Date();
       if (incidentSchedule?.schedule?.mode === "custom") {
         currentTime = incidentSchedule.scheduleTime;
@@ -845,6 +870,7 @@ class IncidentsService {
         ...req.body,
         userId,
         timeOfIncident: currentTime,
+        ...(isPotentialTheft && { playBackTime: req.body.playbackStart ?? req.body.pickupTime }),
       });
 
       if (incidentType === "countPersons" || incidentType === "countVehicles") {
@@ -1139,7 +1165,18 @@ class IncidentsService {
 
 
 
-      const incidentObj = await newIncident.save();
+      let incidentObj;
+      try {
+        if (isPotentialTheft) await Model.init();
+        incidentObj = await newIncident.save();
+      } catch (error) {
+        if (!isPotentialTheft || error.code !== 11000 || !error.keyPattern?.personId) throw error;
+        const existing = await Model.findOne({ adminId, personId: req.body.personId }).lean();
+        if (!existing) throw error;
+        return res.status(200).json(Response.userSuccessResp("Incident already processed", {
+          Incident: existing, duplicate: true,
+        }));
+      }
       let saved = incidentObj.toObject();
 
       // No real channel to enrich from / route alerts through — live-demo
@@ -3852,9 +3889,15 @@ console.log(result,'result');
     }
 
     if (severity) matchStage.severity = severity;
-    const requestedMachineState = machineState || (incidentType === 'machineOpsDetection' ? status : undefined);
-    if (incidentType === 'machineOpsDetection' && requestedMachineState && ['ON', 'OFF'].includes(String(requestedMachineState).toUpperCase())) {
-      matchStage.machineState = String(requestedMachineState).toUpperCase();
+    const isMachineOpsLog = incidentType === 'machineOpsDetection';
+    const machineEventFilter = isMachineOpsLog ? String(machineState || status || '').toUpperCase() : '';
+    const machineLogTypes = { $in: ['machineOpsDetection', 'machinePersonAbsence'] };
+    if (isMachineOpsLog) {
+      if (['ON', 'OFF'].includes(machineEventFilter)) {
+        matchStage.machineState = machineEventFilter;
+      } else {
+        matchStage.incidentType = machineEventFilter === 'PERSON_ABSENT' ? 'machinePersonAbsence' : machineLogTypes;
+      }
     }
     if (resolved !== undefined) matchStage.resolved = resolved === "true";
     if (reportStatus !== undefined) {
@@ -4071,8 +4114,8 @@ console.log(result,'result');
         low: { $sum: { $cond: [{ $eq: [{ $toLower: { $ifNull: ["$severity", ""] } }, "low"] }, 1, 0] } },
         sitting: { $sum: { $cond: [{ $eq: [{ $toLower: { $ifNull: ["$posture", ""] } }, "sitting"] }, 1, 0] } },
         standing: { $sum: { $cond: [{ $eq: [{ $toLower: { $ifNull: ["$posture", ""] } }, "standing"] }, 1, 0] } },
-        machineOn: { $sum: { $cond: [{ $eq: [{ $toUpper: { $ifNull: ["$machineState", ""] } }, "ON"] }, 1, 0] } },
-        machineOff: { $sum: { $cond: [{ $eq: [{ $toUpper: { $ifNull: ["$machineState", ""] } }, "OFF"] }, 1, 0] } },
+        machineOn: { $sum: { $cond: [{ $and: [{ $eq: ["$incidentType", "machineOpsDetection"] }, { $eq: ["$machineState", "ON"] }] }, 1, 0] } },
+        machineOff: { $sum: { $cond: [{ $and: [{ $eq: ["$incidentType", "machineOpsDetection"] }, { $eq: ["$machineState", "OFF"] }] }, 1, 0] } },
       },
     };
     let countResult;
@@ -4124,8 +4167,8 @@ console.log(result,'result');
     // The list count follows machineState; KPI counts follow the other filters.
     // Reuse the list summary when no state is selected.
     let machineSummary = countResult[0];
-    if (incidentType === 'machineOpsDetection' && matchStage.machineState) {
-      const summaryMatch = { ...matchStage };
+    if (isMachineOpsLog && matchStage.incidentType !== machineLogTypes) {
+      const summaryMatch = { ...matchStage, incidentType: machineLogTypes };
       delete summaryMatch.machineState;
       const summaryPipeline = canPageBeforeLookups
         ? [{ $match: summaryMatch }, summaryStage]
@@ -6257,6 +6300,27 @@ console.log(result,'result');
     }
   }
 
+  async getTheftDetectionLogs(req, res, next) {
+    try {
+      const user = req.verified?.userData;
+      const allowed = await getAllowedDetectionTypes({ adminId: user?.adminId, userId: user?.user_id });
+      if (!allowed.has("personTrackingNoFaceAuthSettings")) {
+        return res.status(403).json(Response.accessDeniedResp("Theft Detection is not enabled for your account"));
+      }
+      const incidents = req.verified?.permissionConfig?.[0]?.permissionConfig?.incidents;
+      if (user?.memberId && incidents?.view !== true) {
+        return res.status(403).json(Response.accessDeniedResp("You do not have permission to view Theft Detection Logs"));
+      }
+      return await this._fetchIncidentLogs({
+        req, res, incidentType: "potentialTheft",
+        searchFields: ["personLabel", "personId", "description", "incidentName"],
+        postLookupSearch: true,
+      });
+    } catch (error) {
+      next(new AppError("Failed to fetch Theft Detection Logs", 500));
+    }
+  }
+
   async getMachineOpsDetectionLogs(req, res, next) {
     try {
       const user = req.verified?.userData;
@@ -6266,11 +6330,7 @@ console.log(result,'result');
         const logs = req.verified.permissionConfig?.[0]?.permissionConfig?.logs;
         if (!(logs?.machineOpsLogs?.view ?? logs?.global?.view ?? logs?.view ?? false)) return res.status(403).json(Response.accessDeniedResp('You do not have permission to view Machine Operations Logs'));
       }
-      const requestedMachineState = String(req.query?.machineState || req.query?.status || '').toUpperCase();
-      const extraMatch = ['ON', 'OFF'].includes(requestedMachineState)
-        ? { machineState: requestedMachineState }
-        : {};
-      return await this._fetchIncidentLogs({ req, res, incidentType: 'machineOpsDetection', extraMatch,
+      return await this._fetchIncidentLogs({ req, res, incidentType: 'machineOpsDetection',
         searchFields: ['machineName', 'machineState', 'description', 'incidentName'], postLookupSearch: true });
     } catch (error) { next(new AppError('Failed to fetch machine operations logs', 500)); }
   }

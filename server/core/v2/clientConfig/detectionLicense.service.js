@@ -2,7 +2,7 @@ import adminModel from "../admin/admin.model.js";
 import Channel from "../channels/channels.model.js";
 import allocationModel from "./clientDetectionAllocation.model.js";
 import cameraDetectionModel from "./clientCameraDetection.model.js";
-import { DETECTION_TYPES, TYPE_MAP, isMovementTrackingSetting } from "../../../constants/detectionTypes.js";
+import { DETECTION_TYPES, SUPPLEMENTAL_INCIDENT_SETTINGS, TYPE_MAP, isMovementTrackingSetting } from "../../../constants/detectionTypes.js";
 import logger from "../../../utils/logger.js";
 import pythonService from "../../../services/python.service.js";
 import { redis } from "../../../utils/database.js";
@@ -1063,11 +1063,12 @@ export const filterDetectionTypes = (allowedTypes) =>
  * translation rather than the raw allocation keys.
  */
 export const allowedIncidentTypes = (allowedTypes) =>
-  new Set(
-    [...allowedTypes]
-      .map((settingType) => TYPE_MAP[settingType])
-      .filter(Boolean),
-  );
+  new Set([
+    ...[...allowedTypes].map((settingType) => TYPE_MAP[settingType]).filter(Boolean),
+    ...Object.entries(SUPPLEMENTAL_INCIDENT_SETTINGS)
+      .filter(([, settingType]) => allowedTypes.has(settingType))
+      .map(([incidentType]) => incidentType),
+  ]);
 
 export default {
   isLicensingEnforced,

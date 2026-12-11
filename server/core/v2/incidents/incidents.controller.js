@@ -9,6 +9,10 @@ class IncidentsController {
   async getEmotionDetectionLogs(req, res, next) {
     return incidentsService.getEmotionDetectionLogs(req, res, next);
   }
+  async getTheftDetectionLogs(req, res, next) {
+    return incidentsService.getTheftDetectionLogs(req, res, next);
+  }
+
   async getMachineOpsDetectionLogs(req, res, next) {
     return incidentsService.getMachineOpsDetectionLogs(req, res, next);
   }

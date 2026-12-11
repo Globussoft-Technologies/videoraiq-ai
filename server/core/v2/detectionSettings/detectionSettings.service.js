@@ -1000,6 +1000,9 @@ class DetectionSettingService {
           normalizeStockSettingMode(detectionSetting.settings?.settingMode) === STEEL_STACK_STOCK_SETTING_MODE
         ))) {
           value.settings = { ...(detectionSetting.settings?.toObject?.() || detectionSetting.settings), ...value.settings };
+          if (anonymousTracking && value.settings.theftByCamera && typeof value.settings.theftByCamera === "object" && !Array.isArray(value.settings.theftByCamera)) {
+            value.settings.theftByCamera = { ...detectionSetting.settings?.theftByCamera, ...value.settings.theftByCamera };
+          }
         }
         const newDetectorValidation = DetectionSettingsValidation.validateNewDetectorSettings(settingType, value.settings);
         if (newDetectorValidation.error) return res.status(400).json(Response.userFailResp('Validation Failed', newDetectorValidation.error.message));

@@ -1,3 +1,4 @@
+import { DEFAULT_MACHINE_ABSENCE_THRESHOLD_SEC } from "./machineOps.js";
 import { sackDetector } from "./sackLoading.js";
 import { postureDetectorPayload, cansStackDetectorPayload, personSittingOnCanDetectorPayload } from './postureCanStackPayload.js';
 import { CASH_MOVEMENT_SETTING } from '../constants/cashMovement.js';
@@ -108,6 +109,8 @@ const appendIndustrialDetectors = (
             name,
             machine_type: 'roller',
             machine_name: stockSettings.machine_name,
+            zones: stockSettings.zones ?? [],
+            absence_threshold_sec: stockSettings.absence_threshold_sec ?? DEFAULT_MACHINE_ABSENCE_THRESHOLD_SEC,
             severity: severity ?? 'low',
             trigger_notification: stockSettings.trigger_notification ?? false,
           });
@@ -427,6 +430,12 @@ const pickDetectorThresholds = (detectorName, settings = {}) => {
 };
 
 const ANONYMOUS_TRACKING = "personTrackingNoFaceAuthSettings";
+
+function trackingTheftOptions(settings, cameraId) {
+  const { theft_role, severity = "high", trigger_notification = true } = settings.theftByCamera?.[cameraId] ?? settings;
+  if (theft_role === undefined) return {};
+  return { theft_role, ...(theft_role !== "off" && { severity, trigger_notification }) };
+}
 
 function trackingZones(zones) {
   if (!Array.isArray(zones) || !zones.length) return [];
@@ -778,7 +787,7 @@ class PythonService {
       }
       if (detection_modes?.includes(ANONYMOUS_TRACKING)) {
         const polygons = trackingZones(zones);
-        detectors.push({ name: ANONYMOUS_TRACKING, ...(polygons.length && { zones: polygons }) });
+        detectors.push({ name: ANONYMOUS_TRACKING, ...(polygons.length && { zones: polygons }), ...trackingTheftOptions(confidence_thresholds, camera_id) });
       }
 
       if (detection_modes?.includes("cansStackDetectionSettings")) {
@@ -1121,7 +1130,7 @@ class PythonService {
         detectors.push({ name: "personMovementSettings" });
       }
       if (detection_modes?.includes(ANONYMOUS_TRACKING)) {
-        detectors.push({ name: ANONYMOUS_TRACKING, zones: trackingZones(zones) });
+        detectors.push({ name: ANONYMOUS_TRACKING, zones: trackingZones(zones), ...trackingTheftOptions(confidence_thresholds, camera_id) });
       }
 
       if (["helmet", "vest"].some((mode) => detection_modes?.includes(mode))) {
@@ -1360,7 +1369,7 @@ class PythonService {
       const newPayload = {
         camera_id,
         nvr_id,
-        ...(!trackingOnly && { admin_id }),
+        ...((!trackingOnly || detectors[0].theft_role !== undefined) && { admin_id }),
         detectors: detectorsWithThresholds,
       };
 

@@ -1,12 +1,16 @@
 import Joi from 'joi';
 
-export const isMachinePolygon = value => Array.isArray(value) && value.length >= 3
+const isPolygon = (value, maxAxis, minArea) => Array.isArray(value) && value.length >= 3
   && value.every(point => Array.isArray(point) && point.length === 2
-    && point.every(axis => typeof axis === 'number' && Number.isFinite(axis) && axis >= 0 && axis <= 1))
+    && point.every(axis => typeof axis === 'number' && Number.isFinite(axis) && axis >= 0 && axis <= maxAxis))
   && Math.abs(value.reduce((area, point, i) => {
     const next = value[(i + 1) % value.length];
     return area + point[0] * next[1] - next[0] * point[1];
-  }, 0)) > 1e-10;
+  }, 0)) > minArea;
+
+export const isMachinePolygon = value => isPolygon(value, 1, 1e-10);
+export const isMachineAbsencePolygon = value => isPolygon(value, Infinity, 0);
+export const DEFAULT_MACHINE_ABSENCE_THRESHOLD_SEC = 20;
 
 const polygon = Joi.array().custom((value, helpers) => isMachinePolygon(value) ? value : helpers.message('Zone must be a non-empty polygon with normalized coordinates between 0 and 1'));
 const machines = Joi.array().min(1).unique('machine_id').items(Joi.object({
@@ -19,6 +23,9 @@ export const machineOpsSettingsSchema = Joi.object({
   machine_name: Joi.when('machine_type', {
     is: Joi.valid('roller').required(), then: Joi.string().trim().required(), otherwise: Joi.string().allow(null),
   }),
+  zones: Joi.array().items(Joi.array().custom((value, helpers) =>
+    isMachineAbsencePolygon(value) ? value : helpers.message('Zone must have at least three points and a non-zero area'))),
+  absence_threshold_sec: Joi.number().integer().min(1),
   trigger_notification: Joi.boolean(),
   schedule: Joi.object({ startTime: scheduleTime, endTime: scheduleTime }).and('startTime', 'endTime'),
   machines: Joi.when('machine_type', {
@@ -32,3 +39,9 @@ export const machineOpsIncidentSchema = Joi.object({
   timeOfIncident: Joi.string().isoDate().required(), incidentName: Joi.string().trim().required(),
   description: Joi.string().trim().required(),
 }).unknown(true);
+
+export const machinePersonAbsenceIncidentSchema = machineOpsIncidentSchema.keys({
+  machineState: Joi.string().valid('ON').required(),
+  personCount: Joi.number().valid(0).required(),
+  triggerNotification: Joi.boolean(),
+});

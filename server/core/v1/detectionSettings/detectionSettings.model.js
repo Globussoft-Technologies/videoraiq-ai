@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { isMachinePolygon } from '../../../services/machineOps.js';
+import { isMachineAbsencePolygon, isMachinePolygon } from '../../../services/machineOps.js';
 import { EMOTION_ALERT_GROUPS, EMOTION_DEFAULT_THRESHOLD } from "../../../constants/emotionDetection.js";
 import { HYGIENE_CATEGORIES, HYGIENE_DEFAULTS } from "../../../constants/hygieneDetection.js";
 import { CASH_MOVEMENT_SETTING, CASH_ZONE_ROLES } from "../../../constants/cashMovement.js";
@@ -1341,7 +1341,9 @@ const GenderAgeDetectionSetting = DetectionSetting.discriminator(
 const MachineOpsSchema = SpillsDirtyMessyAreasDetectionSchema.clone();
 MachineOpsSchema.add({
   machine_type: { type: String, enum: ['roller'] },
+  zones: { type: [[[Number]]], default: undefined, validate: zones => zones.every(isMachineAbsencePolygon) },
   machine_name: { type: String, trim: true, required() { return this.machine_type === 'roller'; } },
+  absence_threshold_sec: { type: Number, min: 1, validate: Number.isInteger },
   trigger_notification: Boolean,
   whatsappRecipientIds: { type: [mongoose.Schema.Types.ObjectId], default: undefined },
   schedule: { type: Object, default: undefined },
@@ -1832,6 +1834,10 @@ const PersonTrackingNoFaceAuthSetting = DetectionSetting.discriminator(
     referencePoints: Object,
     videoResolution: [Number],
     person_threshold: confidenceThresholdFields.person_threshold,
+    theft_role: { type: String, enum: ["off", "billing", "store"] },
+    severity: { type: String, enum: ["low", "moderate", "high"] },
+    trigger_notification: Boolean,
+    theftByCamera: Object,
   }) }),
 );
 

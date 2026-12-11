@@ -197,6 +197,11 @@ export const DETECTION_LOG_PERMISSION_KEYS = Object.freeze([
  */
 export const ALERT_FEED_EXCLUDED_TYPES = ["countPersons", "lineCrossing", "countVehicles", "genderAgeCount"];
 
+export const SUPPLEMENTAL_INCIDENT_SETTINGS = Object.freeze({
+  machinePersonAbsence: 'machineOpsDetectionSettings',
+  potentialTheft: 'personTrackingNoFaceAuthSettings',
+});
+
 export const TYPE_MAP = {
   cashMovementSettings: "cashMovement",
   personSittingOnCanDetectionSettings: "personSittingOnCan",

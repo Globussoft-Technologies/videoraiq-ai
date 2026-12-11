@@ -41,6 +41,36 @@ class IncidentsValidator {
     }).unknown(true).validate(body, { convert: false });
   }
 
+  validatePotentialTheftIncident(body) {
+    if (body.incidentType !== 'potentialTheft') return { value: body };
+    const id = Joi.string().hex().length(24);
+    const timestamp = Joi.string().isoDate();
+    return Joi.object({
+      incidentType: Joi.string().valid('potentialTheft').required(),
+      incidentName: Joi.string().valid('Potential Theft').required(),
+      description: Joi.string().required(),
+      timeOfIncident: timestamp.required(),
+      cameraId: id.required(),
+      channelId: id.valid(Joi.ref('cameraId')).required(),
+      nvrId: id.required(),
+      adminId: id.required(),
+      Image: Joi.string().required(),
+      zone: Joi.string().valid('').required(),
+      zoneName: Joi.string().valid('').required(),
+      severity: Joi.string().valid('low', 'moderate', 'high').required(),
+      triggerNotification: Joi.boolean().required(),
+      personId: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}-\d+$/).required(),
+      personLabel: Joi.string().required(),
+      pickupTime: timestamp.required(),
+      exitTime: timestamp.valid(Joi.ref('timeOfIncident')).required(),
+      lastSeenCameraId: id,
+      verification: Joi.string().valid('confirmed').required(),
+      ConfidenceScoreInPercentage: Joi.number().min(0).max(100).required(),
+      playbackStart: timestamp,
+      playbackEnd: timestamp,
+    }).validate(body, { convert: false });
+  }
+
   validatePersonSittingOnCanIncident(body) {
     if (body?.incidentType !== 'personSittingOnCan') return { error: null };
     const objectId = Joi.string().hex().length(24);

@@ -39,14 +39,14 @@ export async function getMachineStateTimeTotals(Incident, scope, start, end) {
   const fields = { nvrId: 1, channelId: 1, machineId: 1, machineState: 1, timeOfIncident: 1 };
   const [previous, events] = await Promise.all([
     Incident.aggregate([
-      { $match: { ...scope, timeOfIncident: { $lt: start } } },
+      { $match: { ...scope, incidentType: 'machineOpsDetection', timeOfIncident: { $lt: start } } },
       { $sort: { timeOfIncident: -1, _id: -1 } },
       { $group: { _id: { nvrId: '$nvrId', channelId: '$channelId', machineId: '$machineId' }, event: { $first: '$$ROOT' } } },
       { $replaceRoot: { newRoot: '$event' } },
       { $project: fields },
     ]),
     Incident.aggregate([
-      { $match: { ...scope, timeOfIncident: { $gte: start, $lt: end } } },
+      { $match: { ...scope, incidentType: 'machineOpsDetection', timeOfIncident: { $gte: start, $lt: end } } },
       { $project: fields },
     ]),
   ]);

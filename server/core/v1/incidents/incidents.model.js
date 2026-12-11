@@ -103,6 +103,31 @@ const MachineOpsDetectionIncident = Incident.discriminator('machineOpsDetection'
   machineState: { type: String, enum: ['ON', 'OFF'], required: true },
 }));
 
+const MachinePersonAbsenceIncident = Incident.discriminator('machinePersonAbsence', new Schema({
+  eventId: { type: String, required: true, index: true },
+  machineId: { type: String, required: true },
+  machineName: { type: String, required: true },
+  machineState: { type: String, enum: ['ON'], required: true },
+  personCount: { type: Number, enum: [0], required: true },
+  triggerNotification: Boolean,
+}));
+
+const potentialTheftSchema = new Schema({
+  adminId: { type: Schema.Types.ObjectId, required: true },
+  zoneName: String,
+  personId: { type: String, required: true },
+  personLabel: String,
+  pickupTime: Date,
+  exitTime: Date,
+  lastSeenCameraId: Schema.Types.ObjectId,
+  verification: { type: String, enum: ['confirmed'] },
+  playbackStart: Date,
+  playbackEnd: Date,
+  triggerNotification: Boolean,
+});
+potentialTheftSchema.index({ adminId: 1, personId: 1 }, { unique: true });
+const PotentialTheftIncident = Incident.discriminator('potentialTheft', potentialTheftSchema);
+
 const GenderAgeDetectionIncident = Incident.discriminator('genderAgeDetection', new Schema({
   incidentName: { type: String, required: true },
   Image: { type: String, required: true },
@@ -1023,6 +1048,8 @@ export  {
   PersonPostureDetectionIncident,
   CansStackDetectionIncident,
   GenderAgeDetectionIncident,
+  MachinePersonAbsenceIncident,
+  PotentialTheftIncident,
   MachineOpsDetectionIncident,
   GenderAgeCountIncident,
   EmotionDetectionIncident,

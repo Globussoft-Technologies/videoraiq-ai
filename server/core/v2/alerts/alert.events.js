@@ -11,6 +11,7 @@ import adminModel from '../admin/admin.model.js';
 import logger from '../../../utils/logger.js';
 import {
   INDUSTRIAL_INCIDENT_TYPES,
+  SUPPLEMENTAL_INCIDENT_SETTINGS,
   TYPE_MAP,
 } from '../../../constants/detectionTypes.js';
 import {
@@ -80,7 +81,7 @@ export const triggerAlertOnIncident = async ({ detectionType, nvrId, channelId, 
       return;
     }
     // Step 3: Find matching detection config based on detectionType
-    const settingType = Object.entries(TYPE_MAP).find(
+    const settingType = SUPPLEMENTAL_INCIDENT_SETTINGS[detectionType] || Object.entries(TYPE_MAP).find(
       ([, incidentType]) => incidentType === detectionType,
     )?.[0] || `${detectionType}Settings`;
     const matchedDetection = channel.detections[settingType];
@@ -91,14 +92,14 @@ export const triggerAlertOnIncident = async ({ detectionType, nvrId, channelId, 
       return;
     }
     const detectionSettings = matchedDetection?.id?.settings || {};
-    const isRoller = detectionType === 'machineOpsDetection' && detectionSettings.machine_type === 'roller';
+    const isRoller = ['machineOpsDetection', 'machinePersonAbsence'].includes(detectionType) && detectionSettings.machine_type === 'roller';
     if (isRoller && detectionSettings.trigger_notification !== true) return;
 
     // Alerts (mail / WhatsApp / Telegram) should show the detection setting's
     // name — what the user configured in the frontend — not the raw
     // incidentName. Override incidentName on the objects passed to the builders.
     const detectionSettingName = matchedDetection?.id?.name;
-    if (detectionSettingName) {
+    if (detectionSettingName && !['machinePersonAbsence', 'potentialTheft'].includes(detectionType)) {
       if (incidentData) incidentData.incidentName = detectionSettingName;
       if (saved) saved.incidentName = detectionSettingName;
     }
@@ -199,7 +200,7 @@ export const triggerAlertOnIncident = async ({ detectionType, nvrId, channelId, 
         } else if (detectionType === "personFallSickDetection") {
           let mailResponse = await MailResponse.personFallSickDetection(emailAddresses, mailIncident, detectionType, nvrData, channelData, adminTz)
         // Camera tampering (stored as blurredCameraDetection) had no email; it uses the generic one.
-        } else if (INDUSTRIAL_INCIDENT_TYPES.includes(detectionType) || detectionType === "blurredCameraDetection") {
+        } else if (INDUSTRIAL_INCIDENT_TYPES.includes(detectionType) || ["machinePersonAbsence", "potentialTheft", "blurredCameraDetection"].includes(detectionType)) {
           let mailResponse = await MailResponse.industrialDetection(emailAddresses, mailIncident, detectionType, nvrData, channelData, adminTz)
         } else if (detectionType === "vehicleObstruction") {
           let mailResponse = await MailResponse.vehicleObstruction(emailAddresses, mailIncident, detectionType, nvrData, channelData, adminTz)

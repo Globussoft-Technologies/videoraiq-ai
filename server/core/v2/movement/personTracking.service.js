@@ -13,6 +13,16 @@ const objectId = Joi.string().hex().length(24);
 const trackingId = Joi.string().pattern(/^\d{4}-\d{2}-\d{2}-\d+$/);
 const utcTime = Joi.date().iso();
 const snapshotPath = /^\/oracle\/uploads\/(?!\.{1,2}(?:\/|$))(?!.*\/\.{1,2}(?:\/|$))[A-Za-z0-9._~/-]+$/;
+const snapshotValue = Joi.string().allow("").max(1000).custom((value, helpers) => {
+  if (snapshotPath.test(value)) return value;
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      new URL(value);
+      return value;
+    } catch { /* fall through to the same contract error */ }
+  }
+  return helpers.error("string.snapshotReference");
+}).messages({ "string.snapshotReference": "{{#label}} must be an empty value, an /oracle/uploads path, or an HTTP(S) URL" });
 const visitSchema = Joi.object({
   visitId: Joi.string().guid().required(),
   seq: Joi.number().integer().min(1).required(),
@@ -29,11 +39,7 @@ const visitSchema = Joi.object({
   cameFromCameraId: objectId.allow("").required(),
   cameFromCameraName: Joi.string().max(200).allow("").required(),
   matchScore: Joi.number().min(0).max(1).required(),
-  snapshotUrl: Joi.alternatives().try(
-    Joi.string().valid(""),
-    Joi.string().pattern(snapshotPath).max(4096),
-    Joi.string().uri({ scheme: ["http", "https"] }).pattern(/^https?:\/\//i).max(4096),
-  ).required(),
+  snapshotUrl: snapshotValue.required(),
 });
 
 const dateField = Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required();

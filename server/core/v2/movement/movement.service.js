@@ -173,7 +173,7 @@ export async function getMovement(req, res, next) {
     if (access.error) return res.status(403).json(Response.accessDeniedResp(access.error));
 
     const employee = userId
-      ? await AuthorizedUsers.findOne({ _id: userId, adminId: access.adminId }).select("firstName lastName").lean()
+      ? await AuthorizedUsers.findOne({ _id: userId, adminId: access.adminId }).select("firstName lastName profilePics").lean()
       : null;
     if (userId && !employee) return res.status(404).json(Response.userFailResp("Employee not found"));
 
@@ -190,9 +190,12 @@ export async function getMovement(req, res, next) {
     const employees = userId || !matchedVisits.length ? [] : await AuthorizedUsers.find({
       _id: { $in: [...new Set(matchedVisits.map(visit => String(visit.userId)))] },
       adminId: access.adminId,
-    }).select("firstName lastName").lean();
+    }).select("firstName lastName profilePics").lean();
     const employeeNames = new Map(employees.map(person => [String(person._id),
       [person.firstName, person.lastName].filter(Boolean).join(" ")]));
+    const profilePhotos = new Map((employee ? [employee] : employees).map(person => [
+      String(person._id), person.profilePics?.find(Boolean),
+    ]));
     const visits = userId ? matchedVisits : matchedVisits.filter(visit => employeeNames.has(String(visit.userId)));
 
     // Show the camera's current name, falling back to the name the AI sent.
@@ -209,6 +212,8 @@ export async function getMovement(req, res, next) {
     const summary = summarizeDay({ visits, names, date, tz });
     const visitRows = summary.visits.map((visit, index) => ({
       ...visit,
+      employeeId: String(visits[index].userId),
+      employeeProfilePhoto: profilePhotos.get(String(visits[index].userId)) || null,
       nvrName: nvrNames.get(String(visits[index].nvrId)) || "",
       ...(!userId && {
         employeeName: employeeNames.get(String(visits[index].userId)) || visits[index].personName || "Unnamed employee",

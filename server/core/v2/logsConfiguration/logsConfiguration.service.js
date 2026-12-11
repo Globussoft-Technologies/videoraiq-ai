@@ -71,6 +71,12 @@ const applyLicenseToLogs = (logs, allowedTypes) => {
   return logs;
 };
 
+const THEFT_DETECTOR = "personTrackingNoFaceAuthSettings";
+function applyTheftLogsVisibility(logs, allowedTypes) {
+  // Keep historical incidents accessible when cameras are paused.
+  logs.theftLogs = allowedTypes.has(THEFT_DETECTOR);
+}
+
 class LogsConfigurationService {
   // Check if any camera has a specific detection enabled
   async isDetectionEnabled(adminId, detectionField) {
@@ -112,7 +118,9 @@ class LogsConfigurationService {
       }
 
       // Licensing wins over both the stored preference and the auto-enable above.
-      applyLicenseToLogs(logs, await getAllowedDetectionTypes({ adminId }));
+      const allowedTypes = await getAllowedDetectionTypes({ adminId });
+      applyLicenseToLogs(logs, allowedTypes);
+      applyTheftLogsVisibility(logs, allowedTypes);
       logs.movementLogs = await hasMovementTrackingAllocation(adminId);
 
       // Broadcast to frontend via socket
@@ -172,7 +180,9 @@ class LogsConfigurationService {
     }
 
     // Licensing wins over both the stored preference and the auto-enable above.
-    applyLicenseToLogs(logs, await getAllowedDetectionTypes({ adminId, userId }));
+    const allowedTypes = await getAllowedDetectionTypes({ adminId, userId });
+    applyLicenseToLogs(logs, allowedTypes);
+    applyTheftLogsVisibility(logs, allowedTypes);
     logs.movementLogs = await hasMovementTrackingAllocation(adminId);
 
     return logs;
@@ -237,6 +247,9 @@ class LogsConfigurationService {
       const effectiveLogs = process.env.NODE_ENV === 'onprem'
         ? await this.resolveLogsForAdmin({ adminId: data.adminId, userId: data.user_id })
         : { ...config.logs, movementLogs: await hasMovementTrackingAllocation(data.adminId) };
+      if (process.env.NODE_ENV !== 'onprem') {
+        applyTheftLogsVisibility(effectiveLogs, await getAllowedDetectionTypes({ adminId: data.adminId }));
+      }
 
       // Emit socket event for real-time update
       await sendPayloadToUser(

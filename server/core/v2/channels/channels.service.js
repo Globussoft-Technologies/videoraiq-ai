@@ -2296,6 +2296,13 @@ class ChannelService {
       if (isMovementTracking && !adminId) {
         return res.status(403).json(Response.accessDeniedResp("A client account is required"));
       }
+      if (enable && isAnonymousTracking) {
+        const zones = channel.detections?.[detectionType]?.id?.settings?.referencePoints?.[String(channel._id)];
+        const polygons = Array.isArray(zones?.[0]?.[0]) ? zones : [zones];
+        if (!polygons.some(polygon => Array.isArray(polygon) && polygon.length >= 3 && Array.isArray(polygon[0]))) {
+          return res.status(400).json(Response.userFailResp("Draw and save a zone before enabling Person Movement Without Face Auth."));
+        }
+      }
       // Licensing gate. Only turning a detection ON can consume a slot, so a
       // disable never reaches this — that is what lets a user free capacity
       // after being refused. Re-enabling on a camera that already holds the

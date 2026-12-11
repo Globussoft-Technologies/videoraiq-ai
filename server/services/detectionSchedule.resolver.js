@@ -1,5 +1,5 @@
 import GlobalSchedule from "../core/v1/globalSchedule/globalSchedule.model.js";
-import { DETECTION_TYPES, TYPE_MAP } from "../constants/detectionTypes.js";
+import { DETECTION_TYPES, SUPPLEMENTAL_INCIDENT_SETTINGS, TYPE_MAP } from "../constants/detectionTypes.js";
 import logger from "../utils/logger.js";
 import {
   isScheduleOpeningNow,
@@ -442,7 +442,7 @@ settingTypeByIncident.set("genderAgeCount", "genderAgeDetectionSettings");
 settingTypeByIncident.set("tableOccupancyDetection", "tableOccupancyDetectionSettings");
 
 export const resolveIncidentDetectionSchedule = async (channel, { incidentType, timeOfIncident }) => {
-  const settingType = settingTypeByIncident.get(incidentType);
+  const settingType = SUPPLEMENTAL_INCIDENT_SETTINGS[incidentType] || settingTypeByIncident.get(incidentType);
   const detection = channel?.detections?.[settingType];
   if (!detection?.id && !detection?.schedule) return null;
 
