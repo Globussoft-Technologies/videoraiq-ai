@@ -519,7 +519,7 @@ export default function DetectionZoneMarking({
     setPoints([]);
   };
 
-  // Clear All only resets the editor canvas; Reset Setting deletes saved config.
+  // For anonymous tracking, clearing the saved zones also stops detection.
   const [showClearConfirm, setShowClearConfirm] = useState(false);
 
   const hasLineContent = linePoints.length > 0 || lineZone.points.length > 0;
@@ -529,7 +529,7 @@ export default function DetectionZoneMarking({
     setShowClearConfirm(true);
   };
 
-  const handleConfirmClearAll = () => {
+  const clearCanvas = () => {
     setCanvasZones([]);
     setPointZoneDraft(null);
     setDraftZones([]);
@@ -541,7 +541,27 @@ export default function DetectionZoneMarking({
     setLinePoints([]);
     setLineZone({ points: [], insideReferencePoint: null });
     setShowClearConfirm(false);
-    toast.success('Drawing cleared. Saved settings are unchanged until you save.');
+  };
+
+  const handleConfirmClearAll = async () => {
+    if (saving || !canSaveZones) return;
+    if (activeType?.settingType !== ANONYMOUS_TRACKING || !activeType.settingId || !zones.length) {
+      clearCanvas();
+      toast.success('Drawing cleared. Saved settings are unchanged until you save.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await removeLastTrackingZones();
+      setZones([]);
+      clearCanvas();
+      toast.success('Saved zones cleared. Draw and save a new zone to enable tracking.');
+    } catch (error) {
+      toast.error(error?.response?.data?.body?.message || 'Could not clear saved tracking zones.');
+    } finally {
+      await onSaved?.();
+      setSaving(false);
+    }
   };
 
   // Quick-start rectangle presets (V1 parity) â€” full-frame / a small fixed
@@ -1072,6 +1092,13 @@ export default function DetectionZoneMarking({
     setZoneDeleteIndex(index);
   };
 
+  const removeLastTrackingZones = async () => {
+    if (camera.detections?.[ANONYMOUS_TRACKING]?.enabled) {
+      await toggleChannelDetection({ channelId: camera._id, detectionType: ANONYMOUS_TRACKING, enable: false });
+    }
+    await persistZones({ nextZones: [] });
+  };
+
   const handleDeleteZone = async () => {
     const index = zoneDeleteIndex;
     if (index === null) return;
@@ -1090,7 +1117,12 @@ export default function DetectionZoneMarking({
       // Check-In / Check-Out needs at least one zone to mean anything â€” deleting
       // the last one resets this camera's detection link (line included)
       // instead of leaving an orphaned line with zero zones behind it.
-      if ((isCheckInOut || isStockCounting || isCashMovement) && nextZones.length === 0) {
+      if (activeType.settingType === ANONYMOUS_TRACKING && nextZones.length === 0) {
+        await removeLastTrackingZones();
+        setZones([]);
+        clearCanvas();
+        toast.success('Zone deleted. Draw and save a new zone to enable tracking.');
+      } else if ((isCheckInOut || isStockCounting || isCashMovement) && nextZones.length === 0) {
         await deleteZoneDetectionSetting(activeType.settingId, camera._id);
         setZones([]);
         setLineZone({ points: [], insideReferencePoint: null });
@@ -2120,11 +2152,15 @@ export default function DetectionZoneMarking({
       <ConfirmDialog
         open={showClearConfirm && !!activeType}
         title="Clear Detection Area"
+        busy={saving}
+        busyLabel="Clearing…"
         confirmLabel="Clear All"
         onCancel={() => setShowClearConfirm(false)}
         onConfirm={handleConfirmClearAll}
       >
-        This clears the canvas only. Saved zones and detection settings stay unchanged until you draw a replacement and save it.
+        {activeType?.settingType === ANONYMOUS_TRACKING && activeType.settingId && zones.length
+          ? 'This removes the saved zones for this camera and turns off person tracking. Save a new zone to enable tracking again.'
+          : 'This clears the canvas only. Saved zones and detection settings stay unchanged until you draw a replacement and save it.'}
       </ConfirmDialog>
 
       <ConfirmDialog
