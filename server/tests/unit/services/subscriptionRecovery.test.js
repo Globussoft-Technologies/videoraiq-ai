@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../../../services/subscriptionReports.js', () => ({ pauseSubscriptionReports: vi.fn(), resumeSubscriptionReports: vi.fn() }));
 
 const mocks = vi.hoisted(() => ({ owner: null, cameras: [], post: vi.fn(), update: vi.fn(),
   channelsUpdate: vi.fn(), channelUpdate: vi.fn(), exists: vi.fn(), desired: vi.fn(), license: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock('../../../utils/adminEndpoints.js', () => ({ resolveAdminEndpoints: asyn
 vi.mock('../../../utils/logger.js', () => ({ default: { error: vi.fn() } }));
 
 import { assertStreamResult, pauseExpiredSubscription, recoverSubscription, queueSubscriptionRecovery, startSubscriptionRecoveryRunner, recoveryErrorMessage } from '../../../services/subscriptionRecovery.js';
+import { pauseSubscriptionReports, resumeSubscriptionReports } from '../../../services/subscriptionReports.js';
 
 const saved = { cameraId: 'camera-a', settingType: 'crowdDetectionSettings', settingId: 'setting-a' };
 const expiry = '2099-01-01T23:59:59.999Z';
@@ -61,6 +63,26 @@ function pending(entries = [saved]) {
 const removals = () => mocks.update.mock.calls.filter(([, update]) => update.$pull);
 
 describe('subscription expiry snapshot and scoped recovery', () => {
+  it('still stops DS pipelines when the report pause write fails', async () => {
+    pauseSubscriptionReports.mockRejectedValueOnce(new Error('report write failed'));
+    await expect(pauseExpiredSubscription('owner')).rejects.toThrow('report write failed');
+    expect(mocks.post.mock.calls.filter(([url]) => url.endsWith('/stop-all'))).toHaveLength(2);
+  });
+  it('does not delay DS stop requests while a report pause write is slow', async () => {
+    let complete;
+    pauseSubscriptionReports.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const pausing = pauseExpiredSubscription('owner');
+    try {
+      await vi.waitFor(() => expect(mocks.post.mock.calls.filter(([url]) => url.endsWith('/stop-all'))).toHaveLength(2));
+    } finally { complete(); await pausing; }
+  });
+  it('keeps report recovery retryable without blocking detector recovery', async () => {
+    pending();
+    resumeSubscriptionReports.mockRejectedValueOnce(new Error('report restore failed'));
+    await expect(recoverSubscription('owner', expiry)).rejects.toThrow('report restore failed');
+    expect(mocks.post.mock.calls.some(([url]) => url.endsWith('/resume-all'))).toBe(true);
+    expect(mocks.update.mock.calls.some(([, update]) => update.$unset?.subscriptionRecovery !== undefined)).toBe(false);
+  });
   it('keeps service error details for HTTP errors, partial failures and skipped starts', () => {
     expect(recoveryErrorMessage({ response: { data: { detail: 'Detection server is at capacity' } } })).toBe('Detection server is at capacity');
     expect(recoveryErrorMessage({ response: { data: { message: 'One failed', failed: [{ error: 'GPU memory exhausted' }] } } })).toBe('GPU memory exhausted');

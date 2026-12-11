@@ -12,6 +12,7 @@ import pythonService from './python.service.js';
 import { aiAuthHeaders } from '../utils/aiAuthHeaders.js';
 import { isLocalXrayTest } from '../core/v2/xray/dev/localTestSafety.js';
 import { detectionServiceErrorMessage } from './detectionServiceResult.js';
+import { pauseSubscriptionReports, resumeSubscriptionReports } from './subscriptionReports.js';
 
 const options = { timeout: 10000 };
 const streamOptions = (admin = false) => {
@@ -176,10 +177,18 @@ export async function pauseExpiredSubscription(adminId, { authoritative = false 
     await Admin.updateOne({ _id: adminId, subscriptionVerifiedUntil: owner.subscriptionVerifiedUntil || null },
       { $set: { subscriptionVerifiedUntil: null } });
     await pauseCameraFlags(owner.user_id);
-    const { detectionUrl, attendanceUrl } = await resolveAdminEndpoints(adminId);
+    await renew();
     const results = await Promise.allSettled([
-      (async () => { await renew(); await post(`${detectionUrl}/stream/stop-all`, { admin_id: String(adminId) }); })(),
-      (async () => { await renew(); await post(`${attendanceUrl}/api/v1/cameras/stop-all`, { admin_id: String(adminId) }); })(),
+      pauseSubscriptionReports(owner),
+      (async () => {
+        const { detectionUrl, attendanceUrl } = await resolveAdminEndpoints(adminId);
+        const stops = await Promise.allSettled([
+          (async () => { await renew(); await post(`${detectionUrl}/stream/stop-all`, { admin_id: String(adminId) }); })(),
+          (async () => { await renew(); await post(`${attendanceUrl}/api/v1/cameras/stop-all`, { admin_id: String(adminId) }); })(),
+        ]);
+        const failure = stops.find(result => result.status === 'rejected');
+        if (failure) throw failure.reason;
+      })(),
     ]);
     const failure = results.find(result => result.status === 'rejected');
     if (failure) throw failure.reason;
@@ -226,6 +235,10 @@ export async function recoverSubscription(adminId, expiresAt) {
       await pauseCameraFlags(owner.user_id);
     }
     await Admin.updateOne({ _id: adminId }, { $set: { 'subscriptionRecovery.expiresAt': expiry } });
+    await renew();
+    let reportRecoveryError;
+    try { await resumeSubscriptionReports(owner); }
+    catch (error) { reportRecoveryError = error; }
     const { detectionUrl, attendanceUrl } = await resolveAdminEndpoints(adminId);
     const license = { admin_id: String(adminId), expiry: expiry.toISOString() };
     // An unavailable attendance service must not prevent object recovery.
@@ -301,6 +314,9 @@ export async function recoverSubscription(adminId, expiresAt) {
         logger.error(`[PLAN_RESUMED] ${adminId}/${entry.cameraId}/${entry.settingType}: ${message}`);
       }
     }
+    // Keep recovery durable if one report collection could not be resumed,
+    // without preventing the independent detection recovery above.
+    if (reportRecoveryError) throw reportRecoveryError;
     if (!remaining) {
       await renew();
       await Channel.updateMany({ userId: String(owner.user_id) }, { $set: { subscriptionPaused: false } });

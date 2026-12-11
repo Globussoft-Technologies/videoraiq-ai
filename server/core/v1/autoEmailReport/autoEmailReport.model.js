@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 const autoReportSchema = new mongoose.Schema({
+    subscriptionPaused: { type: Boolean, default: false },
     reportsTitle: { type: String, required: true },
     adminId: {     
         type: mongoose.Schema.Types.ObjectId,

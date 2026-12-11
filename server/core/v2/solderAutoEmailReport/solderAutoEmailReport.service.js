@@ -1,3 +1,4 @@
+import { assertSubscriptionReportCanSend } from '../../../services/subscriptionReports.js';
 import { attachAllWaveEmailLogo, withRequestedReportBrand, withScheduledReportBrand, isAllWaveRequest, isAllWave, reportBrandName } from '../../../utils/reportBranding.js';
 import { customDetectionName } from "../../../utils/detectionDisplayNames.js";
 import mongoose from 'mongoose';
@@ -217,6 +218,7 @@ class SolderAutoEmailReportService {
       if (sendTest) {
         email = await withRequestedReportBrand(req, () => prepareEmail(report, window, timezone, admin?.detectionDisplayNames));
         email.subject = `[Test] ${email.subject}`;
+        await assertSubscriptionReportCanSend(Report, report);
         const result = await mail.send(email);
         await trackOutboundEmail(email, result, { adminId: report.adminId, category: 'Solder report test' }).catch((e) => logger.error(e));
         return res.json(Response.userSuccessResp('Test email sent.', { recipients: report.recipients }));
@@ -315,7 +317,7 @@ class SolderAutoEmailReportService {
     try {
       // Wait for unique occurrence indexes before the first production tick.
       await ensureScheduleIndexes();
-      const reports = await Report.find({ enabled: true, 'schedule.frequency': { $exists: true } }).lean();
+      const reports = await Report.find({ subscriptionPaused: { $ne: true }, enabled: true, 'schedule.frequency': { $exists: true } }).lean();
       for (const report of reports) {
         try { await this.runReport(report, now); }
         catch (error) { logger.error(`[SOLDER_REPORT] ${report._id}: ${error.message}`); }
@@ -340,7 +342,7 @@ class SolderAutoEmailReportService {
     try {
       email = await withScheduledReportBrand(report, () => prepareEmail(report, window, timezone, admin?.detectionDisplayNames));
       // Check enabled state again immediately before sending; generation can be slow.
-      if (!await Report.exists({ _id: report._id, enabled: true, updatedAt: report.updatedAt })) {
+      if (!await Report.exists({ _id: report._id, subscriptionPaused: { $ne: true }, enabled: true, updatedAt: report.updatedAt })) {
         await Delivery.deleteOne({ _id: delivery._id, token, status: 'preparing' });
         return;
       }
@@ -348,6 +350,7 @@ class SolderAutoEmailReportService {
       if (!claimed.modifiedCount) return;
       // Never auto-resend a 'sending' occurrence: provider acceptance can be ambiguous
       // after a network failure or process crash. Unique occurrence index covers replicas.
+      await assertSubscriptionReportCanSend(Report, report);
       const result = await mail.send(email);
       await Delivery.updateOne({ _id: delivery._id, token }, { $set: { status: 'sent', sentAt: new Date() } });
       await Report.updateOne({ _id: report._id }, { $set: { lastSentAt: new Date(), lastError: null, ...(report.schedule.frequency === 'custom' ? { enabled: false } : {}) } });

@@ -79,6 +79,7 @@ const attendanceAutoEmailReportSchema = new mongoose.Schema(
     selectedColumns: [{ type: String, enum: ATTENDANCE_COLUMNS }],
     selectedBreakColumns: [{ type: String, enum: BREAK_COLUMNS }],
     enabled: { type: Boolean, default: true },
+    subscriptionPaused: { type: Boolean, default: false },
     lastRunKey: { type: String, default: null },
     lastSentAt: { type: Date, default: null },
     lastError: { type: String, default: null },

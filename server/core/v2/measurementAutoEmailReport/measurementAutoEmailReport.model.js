@@ -68,6 +68,7 @@ const measurementAutoEmailReportSchema = new mongoose.Schema(
     includeSnapshots: { type: Boolean, default: true },
     mismatchOnly: { type: Boolean, default: false },
     enabled: { type: Boolean, default: true },
+    subscriptionPaused: { type: Boolean, default: false },
     lastRunKey: { type: String, default: null },
     lastSentAt: { type: Date, default: null },
     lastError: { type: String, default: null },

@@ -1,10 +1,5 @@
 import { isLocalXrayTest } from "../core/v2/xray/dev/localTestSafety.js";
 import Admin from '../core/v1/admin/admin.model.js';
-import AttendanceReport from '../core/v2/attendanceAutoEmailReport/attendanceAutoEmailReport.model.js';
-import MeasurementReport from '../core/v2/measurementAutoEmailReport/measurementAutoEmailReport.model.js';
-import SolderReport from '../core/v2/solderAutoEmailReport/solderAutoEmailReport.model.js';
-import LegacyReport from '../core/v1/autoEmailReport/autoEmailReport.model.js';
-import User from '../core/v1/users/users.model.js';
 import logger from '../utils/logger.js';
 import config from 'config';
 import { subscriptionSnapshotUpdate } from './subscriptionSnapshot.js';
@@ -15,24 +10,7 @@ import { pauseExpiredSubscription, queueSubscriptionRecovery } from './subscript
 // same detectors can recover under their original schedules after renewal.
 export async function expireSubscription(adminId, options = {}) {
   if (isLocalXrayTest() || !adminId) return;
-  let pauseError;
-  let paused;
-  try { paused = await pauseExpiredSubscription(adminId, { authoritative: true, ...options }); }
-  catch (error) { pauseError = error; paused = true; }
-  if (!paused) return; // Another worker owns the transition, or this is a stale JWT.
-  try {
-    const members = await User.find({ adminId }).select('_id').lean();
-    const results = await Promise.allSettled([
-      ...[AttendanceReport, MeasurementReport, SolderReport].map(model =>
-        model.updateMany({ adminId }, { $set: { enabled: false } })),
-      LegacyReport.updateMany({ $or: [{ adminId }, { userId: { $in: members.map(user => user._id) } }] },
-        { $set: { frequency: [], sendTestMail: false } }),
-    ]);
-    const failure = results.find(result => result.status === 'rejected');
-    if (failure) throw failure.reason;
-  } finally {
-    if (pauseError) throw pauseError;
-  }
+  await pauseExpiredSubscription(adminId, { authoritative: true, ...options });
 }
 
 // Login and browser refresh share subscription snapshots and scoped recovery.

@@ -1,3 +1,4 @@
+import { assertSubscriptionReportCanSend } from '../../../services/subscriptionReports.js';
 import { allWaveEmailLogo, attachAllWaveEmailLogo, isAllWave, reportBrandName, withRequestedReportBrand, withScheduledReportBrand, isAllWaveRequest } from '../../../utils/reportBranding.js';
 import { drawEmailReportBanner, loadReportHeaderLogo } from "./pdfHeader.js";
 import PDFDocument from "pdfkit";
@@ -1556,6 +1557,7 @@ async function sendReportEmail(report, details, recipients) {
   sendGridMail.setApiKey(config.get("sendgrid.key"));
   try {
     attachAllWaveEmailLogo(email);
+    await assertSubscriptionReportCanSend(Report, report);
     const sendStatus = await sendGridMail.send(email);
     await trackOutboundEmail(email, sendStatus, { adminId: report.adminId, category });
     await recordDelivery(report, { period: details.label, rowCount: details.rowCount, recipients, files: details.files });
@@ -2041,11 +2043,11 @@ class AttendanceAutoEmailReportService {
     if (runnerBusy) return;
     runnerBusy = true;
     try {
-      const reports = await Report.find({ enabled: true }).select("_id timezone schedule lastRunKey").lean();
+      const reports = await Report.find({ subscriptionPaused: { $ne: true }, enabled: true }).select("_id timezone schedule lastRunKey").lean();
       for (const candidate of reports) {
         const key = dueKey(candidate);
         if (!key || candidate.lastRunKey === key) continue;
-        const report = await Report.findOneAndUpdate({ _id: candidate._id, enabled: true, lastRunKey: { $ne: key } }, { $set: { lastRunKey: key } }, { new: true });
+        const report = await Report.findOneAndUpdate({ _id: candidate._id, subscriptionPaused: { $ne: true }, enabled: true, lastRunKey: { $ne: key } }, { $set: { lastRunKey: key } }, { new: true });
         if (!report) continue;
         try {
           await withScheduledReportBrand(report, () => deliver(report));

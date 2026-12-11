@@ -21,6 +21,7 @@ const schema = new mongoose.Schema({
   recipients: [{ type: String, lowercase: true, trim: true }],
   formats: [{ type: String, enum: ['pdf', 'xlsx'] }],
   enabled: { type: Boolean, default: true },
+  subscriptionPaused: { type: Boolean, default: false },
   // Avoid sending old occurrences immediately when created/re-enabled.
   activeFrom: { type: Date, default: Date.now },
   lastSentAt: { type: Date, default: null },

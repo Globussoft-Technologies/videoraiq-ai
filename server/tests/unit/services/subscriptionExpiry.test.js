@@ -20,17 +20,16 @@ beforeEach(() => {
   mocks.subscriptions.mockResolvedValue({ 3: '2099-01-01' });
 });
 describe('subscription expiry integration', () => {
-  it('snapshots and pauses before disabling reports while preserving saved schedules', async () => {
+  it('delegates the entire expiry transition to the owner-locked pause', async () => {
     await expireSubscription('admin-a');
     expect(mocks.pause).toHaveBeenCalledWith('admin-a', { authoritative: true });
-    expect(mocks.update).toHaveBeenCalledWith({ adminId: 'admin-a' }, { $set: { enabled: false } });
-    expect(mocks.pause.mock.invocationCallOrder[0]).toBeLessThan(mocks.update.mock.invocationCallOrder[0]);
+    expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.remove).not.toHaveBeenCalled();
   });
-  it('preserves a stream-stop error and still attempts report cleanup', async () => {
+  it('propagates an owner-locked pause failure for retry', async () => {
     mocks.pause.mockRejectedValueOnce(new Error('stream offline'));
     await expect(expireSubscription('admin-b')).rejects.toThrow('stream offline');
-    expect(mocks.update).toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
   });
   it('does not disable reports for an ignored stale expired JWT', async () => {
     mocks.pause.mockResolvedValueOnce(undefined);
