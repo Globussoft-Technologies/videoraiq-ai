@@ -9,12 +9,14 @@ export default function ZoneToolbar({
   hasLineContent = false,
   drawing,
   setDrawing,
+  finishZoneOnStop = false,
   videoSize,
   points,
   draftZones,
   zones,
   minPointsToSave,
   saving,
+  allowEmptySave = false,
   canSaveChanges = true,
   canUndo,
   canClearAll,
@@ -26,7 +28,7 @@ export default function ZoneToolbar({
 }) {
   const hasVideo = !!videoSize.w;
   const canSave = canSaveChanges && !!activeType && !saving &&
-    (zones.length > 0 || draftZones.length > 0 || points.length >= minPointsToSave);
+    (allowEmptySave || zones.length > 0 || draftZones.length > 0 || points.length >= minPointsToSave);
 
   const drawLineButton = (
     <button
@@ -93,7 +95,7 @@ export default function ZoneToolbar({
               color: drawing ? '#fff' : 'var(--tx2)', opacity: activeType ? 1 : 0.5,
             }}
           >
-            <Pencil size={14} /> {drawing ? 'Stop Drawing' : 'Start Drawing'}
+            <Pencil size={14} /> {drawing ? (finishZoneOnStop ? 'Finish Zone' : 'Stop Drawing') : 'Start Drawing'}
           </button>
         </>
       )}

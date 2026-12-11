@@ -12,7 +12,8 @@ import { undoAreaDrawing } from './DetectionZoneMarking/drawingDraft';
 import { useApi } from '../../../hooks/useApi';
 import { emptySchedule, buildScheduleFields, formatTime, scheduleError } from './ZoneScheduleFields';
 import { usePermissions } from '@/context/PermissionContext';
-import { updateChannel } from '../../../helpers/configure';
+import { toggleChannelDetection, updateChannel } from '../../../helpers/configure';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import {
   ATTENDANCE_DETECTION_NAME,
   ATTENDANCE_DETECTION_SETTING_TYPE,
@@ -87,6 +88,7 @@ export default function DetectionZoneMarking({
   onZoneSettingsClose,
   hideZoneControls = false,
   canSaveZones = true,
+  onSaveRollerZones,
   machineType,
 }) {
   // Persisted zone/detection-setting deletion (per-zone trash, Reset
@@ -135,10 +137,11 @@ export default function DetectionZoneMarking({
   }, [selectedSettingType, camera?._id]);
 
   const activeType = allTypes.find(t => t.settingType === selectedType) || null;
-  const isMachineOps = activeType?.settingType === MACHINE_OPS_SETTING_TYPE;
-  const savedRoller = isMachineOps && activeType?.setting?.settings?.machine_type === ROLLER_MACHINE_TYPE;
-  const isRoller = (machineType ?? (savedRoller ? ROLLER_MACHINE_TYPE : '')) === ROLLER_MACHINE_TYPE;
-  const isZoneFreeDetection = hideZoneControls || isRoller || isCansStackDetectionType(activeType?.settingType || selectedSettingType);
+  const isMachineOpsType = activeType?.settingType === MACHINE_OPS_SETTING_TYPE;
+  const savedRoller = isMachineOpsType && activeType?.setting?.settings?.machine_type === ROLLER_MACHINE_TYPE;
+  const isRoller = isMachineOpsType && (machineType ?? (savedRoller ? ROLLER_MACHINE_TYPE : '')) === ROLLER_MACHINE_TYPE;
+  const isMachineOps = isMachineOpsType && !isRoller;
+  const isZoneFreeDetection = hideZoneControls || isCansStackDetectionType(activeType?.settingType || selectedSettingType);
   const isAttendanceDetection = isAttendanceDetectionType(activeType?.settingType || activeType?.label);
   const isAttendanceCamera = isAttendanceDetection && ['checkin', 'checkout'].includes(camera?.checkType);
   const attendanceRecipientsDisabled = isAttendanceDetection && (!canEditRecipients || cameraTypeSaving ||
@@ -210,7 +213,7 @@ export default function DetectionZoneMarking({
 
   // Load this type's saved zones whenever the selected detection type changes.
   useEffect(() => {
-    setZones(zonesFor(activeType?.setting, camera._id, activeType?.settingType));
+    setZones(zonesFor(activeType?.setting, camera._id, activeType?.settingType, isRoller));
     setCanvasZones(null);
     setPointZoneDraft(null);
     setDoorAlertModeDraft(activeType?.setting?.settings?.door_alert_mode || 'open');
@@ -230,7 +233,7 @@ export default function DetectionZoneMarking({
     );
     setLaneNameDraft(activeType?.setting?.settings?.zone_name || '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedType, activeType?.setting, camera._id]);
+  }, [selectedType, activeType?.setting, camera._id, isRoller, savedRoller]);
 
   // Trim an in-progress polygon if the max-points cap is lowered below what's already placed.
   useEffect(() => {
@@ -410,7 +413,7 @@ export default function DetectionZoneMarking({
   };
 
   const makeZoneFromPoints = (zonePoints, index = visibleZones.length) => ({
-    name: `${isDoor ? 'Door' : 'Zone'} ${index + 1}`,
+    name: isRoller ? `Person Absence Zone ${index + 1}` : `${isDoor ? 'Door' : 'Zone'} ${index + 1}`,
     ...(isHygiene ? hygieneZoneSettings({}, activeType.setting?.settings) : {}),
     ...(isLighting ? lightingZoneSettings({}, activeType.setting?.settings) : {}),
     ...(isEmotion ? emotionZoneSettings({}, activeType.setting?.settings) : {}),
@@ -565,7 +568,8 @@ export default function DetectionZoneMarking({
   const canUseUndo = !!activeType && !saving && hasDrawableContent;
   const canUseClearAll = canUseUndo;
   const canSaveDrawing = canSaveZones && !!activeType && !saving
-    && (visibleZones.length > 0 || draftZones.length > 0 || points.length >= minPointsToSave);
+    && ((isRoller && canvasZones !== null)
+      || visibleZones.length > 0 || draftZones.length > 0 || points.length >= minPointsToSave);
   const hasUnsavedDrawing = canvasZones !== null || points.length > 0 || draftZones.length > 0
     || (hasAuxiliaryLine && JSON.stringify(lineZone) !== JSON.stringify(lineFor(activeType?.setting)))
     || linePoints.length > 0;
@@ -650,8 +654,25 @@ export default function DetectionZoneMarking({
     return nextErrors;
   };
 
-  const persistZones = async ({ detectionName, priority, nextZones, lineOverride, laneName, doorAlertMode, doorNotification, lighting, specialSettings, settingMode }) => {
+  const persistZones = async ({ detectionName, priority, nextZones, lineOverride, laneName, doorAlertMode, doorNotification, lighting, specialSettings, settingMode, tracking }) => {
+    const savedTheft = activeType.setting?.settings?.theftByCamera?.[camera._id] ?? activeType.setting?.settings;
+    const trackingSettings = tracking?.enabled ? {
+      theftByCamera: {
+        [camera._id]: {
+          theft_role: tracking.role,
+          severity: savedTheft?.severity ?? 'high',
+          trigger_notification: savedTheft?.trigger_notification ?? true,
+        },
+      },
+    } : {};
     if (!canSaveZones) throw new Error('Saving zones is unavailable for this detection.');
+    if (isRoller) {
+      const polygons = nextZones.map(zone => zone.points.map(({ x, y }) => [x, y]));
+      if (onSaveRollerZones) return onSaveRollerZones(polygons);
+      if (!savedRoller || !activeType.settingId) throw new Error('Save Roller settings before saving zones.');
+      await updateZoneDetectionSetting(activeType.settingId, { settings: { zones: polygons } });
+      return;
+    }
     const saveSteelStack = settingMode === undefined ? isSteelStack : settingMode === STEEL_STACK_STOCK_SETTING_MODE;
     if (saveSteelStack) {
       for (const [index, zone] of nextZones.entries()) {
@@ -760,9 +781,11 @@ export default function DetectionZoneMarking({
       await updateZoneDetectionSetting(activeType.settingId, {
         name: savedDetectionName ?? setting.name,
         settingType: savedSettingType,
-        NVRId: cameraNvrId,
-        enabled: setting.enabled,
-        channelId: [camera._id],
+        ...(savedSettingType !== ANONYMOUS_TRACKING && {
+          NVRId: cameraNvrId,
+          enabled: setting.enabled,
+          channelId: [camera._id],
+        }),
         settings: {
           ...storedSettings,
           levelOfImportance: priority ?? setting.settings?.levelOfImportance,
@@ -778,6 +801,7 @@ export default function DetectionZoneMarking({
           ...(auxiliaryLineExtras || {}),
           ...(isStockCounting ? { trigger_notification: setting.settings?.trigger_notification ?? true } : {}),
           ...(doorSettings || {}),
+          ...trackingSettings,
           videoResolution: [videoSize.w, videoSize.h],
         },
       });
@@ -796,7 +820,7 @@ export default function DetectionZoneMarking({
           ),
         ),
       ];
-      await createZoneDetectionSetting({
+      const result = await createZoneDetectionSetting({
         name: savedDetectionName,
         settingType: savedSettingType,
         NVRId: cameraNvrId,
@@ -816,10 +840,16 @@ export default function DetectionZoneMarking({
           ...(auxiliaryLineExtras || {}),
           ...(isStockCounting ? { trigger_notification: true } : {}),
           ...(doorSettings || {}),
+          ...trackingSettings,
           videoResolution: [videoSize.w, videoSize.h],
         },
         alerts: [],
       });
+      if (savedSettingType === ANONYMOUS_TRACKING) {
+        const linked = result?.savedDetectionSettings?.saved?.find(entry => String(entry.channelId) === String(camera._id));
+        if (!linked?.detection?._id) throw new Error('Could not link the tracking area to this camera.');
+        return linked.detection;
+      }
     }
   };
 
@@ -831,11 +861,30 @@ export default function DetectionZoneMarking({
   // Zone Settings panel after the zone already exists.
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [pendingZones, setPendingZones] = useState([]);
+  const [trackingSave, setTrackingSave] = useState(null);
 
   const effectiveLine = linePoints.length >= 3
     ? { points: linePoints.slice(0, 2), insideReferencePoint: linePoints[2] }
     : lineZone;
   const hasLine = effectiveLine.points.length >= 2 && !!effectiveLine.insideReferencePoint;
+
+  const zonesToSave = () => points.length >= minPointsToSave
+    ? [...visibleZones, ...draftZones, makeZoneFromPoints(points, visibleZones.length + draftZones.length)]
+    : [...visibleZones, ...draftZones];
+
+  const toggleAreaDrawing = () => {
+    setLineDrawing(false);
+    if (isRoller && drawing && points.length) {
+      if (points.length < minPointsToSave) {
+        toast.error('Place at least three points to finish this zone.');
+        return;
+      }
+      setDraftZones([...draftZones, makeZoneFromPoints(points, visibleZones.length + draftZones.length)]);
+      setPoints([]);
+      setPointZoneDraft(null);
+    }
+    setDrawing(!drawing);
+  };
 
   const handleOpenSaveModal = () => {
     if (!activeType) return;
@@ -850,10 +899,26 @@ export default function DetectionZoneMarking({
       toast.error('Draw the crossing line and its inside reference point before saving.');
       return;
     }
-    const nextZones = points.length >= minPointsToSave
-      ? [...visibleZones, ...draftZones, makeZoneFromPoints(points, visibleZones.length + draftZones.length)]
-      : [...visibleZones, ...draftZones];
+    const nextZones = zonesToSave();
     if (activeType.settingType === ANONYMOUS_TRACKING) {
+      const stored = activeType.setting?.settings;
+      const savedRole = stored?.theftByCamera?.[camera._id]?.theft_role ?? stored?.theft_role;
+      const hasTheftRole = savedRole === 'billing' || savedRole === 'store';
+      const draft = {
+        enabled: hasTheftRole && camera.detections?.[ANONYMOUS_TRACKING]?.enabled === true,
+        role: hasTheftRole ? savedRole : 'store',
+        zones: nextZones,
+      };
+      if (document.fullscreenElement === stageRef.current && document.fullscreenElement) {
+        void document.exitFullscreen().then(() => setTrackingSave(draft)).catch(() => {
+          toast.error('Exit fullscreen to confirm the tracking area.');
+        });
+      } else {
+        setTrackingSave(draft);
+      }
+      return;
+    }
+    if (isRoller) {
       void handleSubmitSave({
         detectionName: activeType.setting?.name || activeType.label,
         priority: 'moderate',
@@ -869,10 +934,11 @@ export default function DetectionZoneMarking({
     setShowSaveModal(true);
   };
 
-  const handleSubmitSave = async ({ detectionName, priority, zones: editedZones, laneName, doorAlertMode, doorNotification, lighting, specialSettings, settingMode }) => {
+  const handleSubmitSave = async ({ detectionName, priority, zones: editedZones, laneName, doorAlertMode, doorNotification, lighting, specialSettings, settingMode, tracking }) => {
     setSaving(true);
     try {
-      await persistZones({ detectionName, priority, nextZones: editedZones, lineOverride: effectiveLine, laneName, doorAlertMode, doorNotification, lighting, specialSettings, settingMode });
+      const saved = await persistZones({ detectionName, priority, nextZones: editedZones, lineOverride: effectiveLine, laneName, doorAlertMode, doorNotification, lighting, specialSettings, settingMode, tracking });
+      if (saved === false) return;
       if (isDoor) {
         setDoorAlertModeDraft(doorAlertMode);
         setDoorSeverityDraft(priority);
@@ -892,10 +958,25 @@ export default function DetectionZoneMarking({
       presetAreaRef.current = false;
       setDrawing(false);
       setShowSaveModal(false);
-      toast.success(activeType.settingId ? 'Detection settings updated successfully.' : 'Detection area created and saved.');
-      onSaved?.();
+      if (!isRoller || !onSaveRollerZones) {
+        if (tracking && Boolean(camera.detections?.[ANONYMOUS_TRACKING]?.enabled) !== tracking.enabled) {
+          try {
+            await toggleChannelDetection({ channelId: camera._id, detectionType: ANONYMOUS_TRACKING, enable: tracking.enabled });
+          } catch (error) {
+            const body = error?.response?.data?.body;
+            const reason = [body?.message, typeof body?.error === 'string' ? body.error : null].filter(Boolean).join('. ');
+            toast.error(`Area saved, but tracking could not be switched ${tracking.enabled ? 'on' : 'off'}. ${reason || error.message}`);
+            await onSaved?.();
+            return;
+          }
+        }
+        setTrackingSave(null);
+        toast.success(activeType.settingId ? 'Detection settings updated successfully.' : 'Detection area created and saved.');
+        await onSaved?.();
+      }
     } catch (err) {
-      toast.error(err?.response?.data?.body?.message || err.message || 'Failed to save zone.');
+      const body = err?.response?.data?.body;
+      toast.error(typeof body?.error === 'string' ? body.error : body?.message || err.message || 'Failed to save zone.');
     } finally {
       setSaving(false);
     }
@@ -1102,6 +1183,38 @@ export default function DetectionZoneMarking({
   const addRecipient = (id) => { if (id) persistAlerts([...alertIds, id]); };
   const removeRecipient = (id) => persistAlerts(alertIds.filter(x => x !== id));
 
+  const zoneToolbar = !isZoneFreeDetection && !isBlurredCameraDetection && (
+    <ZoneToolbar
+      activeType={activeType}
+      isLineCrossing={isLineCrossing}
+      isCheckInOut={hasAuxiliaryLine}
+      lineDrawing={lineDrawing}
+      onDrawLine={startLineDrawing}
+      drawing={drawing}
+      setDrawing={isRoller ? toggleAreaDrawing : (updater) => {
+        setLineDrawing(false);
+        setDrawing(updater);
+      }}
+      finishZoneOnStop={isRoller}
+      videoSize={videoSize}
+      points={points}
+      draftZones={draftZones}
+      zones={visibleZones}
+      hasLineContent={hasLineContent}
+      minPointsToSave={minPointsToSave}
+      saving={saving}
+      allowEmptySave={isRoller && canvasZones !== null}
+      canSaveChanges={canSaveZones}
+      canUndo={canUseUndo}
+      canClearAll={canUseClearAll}
+      onMaxArea={handleMaxArea}
+      onMinArea={handleMinArea}
+      onUndo={handleUndo}
+      onClearAll={handleClearAllClick}
+      onSave={handleOpenSaveModal}
+    />
+  );
+
   return (
     <div style={{ padding: embedded ? 0 : 22, display: 'flex', flexDirection: 'column', gap: 16 }}>
       {!embedded && (
@@ -1206,7 +1319,7 @@ export default function DetectionZoneMarking({
             <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: -6, marginBottom: 14, fontSize: 10.5, color: activeType.configured ? 'var(--ok)' : 'var(--tx3)' }}>
               {activeType.configured
                 ? <><CheckCircle2 size={12} /> Already configured for this camera</>
-                : 'Not configured yet saving a zone will create it'}
+                : 'Save a zone to configure this detection.'}
             </div>
           )}
 
@@ -1240,7 +1353,7 @@ export default function DetectionZoneMarking({
               <>
                 <img
                   src={snapshotUrl}
-                  alt={isRoller ? 'Last available camera frame' : 'Last available camera frame for zone drawing'}
+                  alt="Last available camera frame for zone drawing"
                   onLoad={event => setVideoSize({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })}
                   onError={() => { setSnapshotFailed(true); setVideoSize({ w: 0, h: 0 }); }}
                   style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'fill', pointerEvents: 'none' }}
@@ -1252,7 +1365,7 @@ export default function DetectionZoneMarking({
                     style={{ position: 'absolute', bottom: 10, left: 10, maxWidth: 'calc(100% - 20px)', zIndex: 3, padding: '7px 9px', borderRadius: 8, background: 'rgba(15,23,42,.4)', backdropFilter: 'blur(3px)', color: '#fff', fontSize: 12, border: '1px solid rgba(255,255,255,.2)' }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span>{isRoller ? 'Live stream unavailable. Showing the last saved snapshot.' : 'Live stream unavailable. Configure zones using this snapshot.'}</span>
+                      <span>Live stream unavailable. Configure zones using this snapshot.</span>
                       <button type="button" aria-label={snapshotNoticeExpanded ? 'Collapse snapshot details' : 'Expand snapshot details'}
                         aria-expanded={snapshotNoticeExpanded} onClick={() => setSnapshotNoticeExpanded(previous => !previous)}
                         style={{ flexShrink: 0, display: 'flex', padding: 3, background: 'transparent', border: 0, color: 'inherit', cursor: 'pointer' }}>
@@ -1264,7 +1377,7 @@ export default function DetectionZoneMarking({
                       </button>
                     </div>
                     {snapshotNoticeExpanded && <div style={{ marginTop: 6, fontSize: 11, lineHeight: 1.5 }}>
-                      {!isRoller && 'This is a saved image, not a live view. You can draw and save detection zones on it.'}
+                      This is a saved image, not a live view. You can draw and save detection zones on it.
                       <div>{camera.latestSnapshot.source === 'playback'
                         ? `Playback frame ${camera.latestSnapshot.recordingTimeEstimated ? 'near' : 'at'} ${shortDateTime(camera.latestSnapshot.recordedAt)} ? Saved ${shortDateTime(camera.latestSnapshot.capturedAt)}`
                         : `Snapshot captured at ${shortDateTime(camera.latestSnapshot.capturedAt)}`}</div>
@@ -1393,10 +1506,10 @@ export default function DetectionZoneMarking({
                       { label: 'Max Area', icon: Maximize2, disabled: !canUseAreaPreset, onClick: handleMaxArea },
                       { label: 'Min Area', icon: Minimize2, disabled: !canUseAreaPreset, onClick: handleMinArea },
                       {
-                        label: drawing ? 'Stop Drawing' : 'Start Drawing',
+                        label: drawing ? (isRoller ? 'Finish Zone' : 'Stop Drawing') : 'Start Drawing',
                         icon: Pencil,
                         disabled: !canUseDrawing,
-                        onClick: () => setDrawing(d => !d),
+                        onClick: isRoller ? toggleAreaDrawing : () => setDrawing(d => !d),
                       },
                       { label: 'Undo', icon: Undo2, disabled: !canUseUndo, onClick: handleUndo },
                       { label: 'Clear All', icon: Trash2, disabled: !canUseClearAll, onClick: handleConfirmClearAll },
@@ -1671,33 +1784,7 @@ export default function DetectionZoneMarking({
             )}
           </div>
 
-          {!isZoneFreeDetection && !isBlurredCameraDetection && <ZoneToolbar
-            activeType={activeType}
-            isLineCrossing={isLineCrossing}
-            isCheckInOut={hasAuxiliaryLine}
-            lineDrawing={lineDrawing}
-            onDrawLine={startLineDrawing}
-            drawing={drawing}
-            setDrawing={(updater) => {
-              setLineDrawing(false);
-              setDrawing(updater);
-            }}
-            videoSize={videoSize}
-            points={points}
-            draftZones={draftZones}
-            zones={visibleZones}
-            hasLineContent={hasLineContent}
-            minPointsToSave={minPointsToSave}
-            saving={saving}
-            canSaveChanges={canSaveZones}
-            canUndo={canUseUndo}
-            canClearAll={canUseClearAll}
-            onMaxArea={handleMaxArea}
-            onMinArea={handleMinArea}
-            onUndo={handleUndo}
-            onClearAll={handleClearAllClick}
-            onSave={handleOpenSaveModal}
-          />}
+          {zoneToolbar}
           {!isZoneFreeDetection && !isBlurredCameraDetection && hasUnsavedDrawing && (
             <div role="status" style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', color: 'var(--tx3)', fontSize: 12 }}>
               <span>Unsaved drawing changes. Saved zone details remain unchanged until Save.</span>
@@ -1729,7 +1816,7 @@ export default function DetectionZoneMarking({
               </div>
             </div>
 
-            {activeType && !isZoneFreeDetection && !isBlurredCameraDetection && (
+            {activeType && !isRoller && !isZoneFreeDetection && !isBlurredCameraDetection && (
               <ZoneSettingsPanel
                 zones={zones}
                 showAlertRules={activeType.settingType !== ANONYMOUS_TRACKING}
@@ -1964,6 +2051,59 @@ export default function DetectionZoneMarking({
                 whatsappApi={whatsappApi}
     />
       )}
+
+      <Dialog open={trackingSave !== null} onOpenChange={open => { if (!open && !saving) setTrackingSave(null); }}>
+        {trackingSave && <DialogContent
+          className="left-1/2 top-1/2 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto border border-[var(--bd)] bg-[var(--bg1solid)] p-6 text-[var(--tx)]"
+        >
+          <DialogTitle className="pr-7 leading-snug">Theft Detection</DialogTitle>
+          <DialogDescription className="text-[var(--tx2)]">
+            {`${trackingSave.zones.length} ${trackingSave.zones.length === 1 ? 'zone' : 'zones'} will be saved. When enabled, tracking is limited to the saved area.`}
+          </DialogDescription>
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--bd)] bg-[var(--bg2)] px-4 py-3">
+            <span className="text-sm font-semibold">Theft alert</span>
+            <button type="button" role="switch" aria-label="Theft alert" aria-checked={trackingSave.enabled}
+              disabled={saving} onClick={() => setTrackingSave({ ...trackingSave, enabled: !trackingSave.enabled })}
+              className="group flex cursor-pointer items-center gap-2 rounded-md text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--blue)] disabled:cursor-not-allowed disabled:opacity-50">
+              <span aria-hidden="true">{trackingSave.enabled ? 'On' : 'Off'}</span>
+              <span aria-hidden="true" className="relative h-5 w-9 rounded-full bg-[var(--toggleoff)] group-aria-checked:bg-[var(--blue)]">
+                <span className="absolute left-0.5 top-0.5 size-4 rounded-full bg-white transition-transform group-aria-checked:translate-x-4" />
+              </span>
+            </button>
+          </div>
+          {trackingSave.enabled && <label className="grid gap-2 text-sm">
+            Theft alert role
+            <select className="h-10 cursor-pointer rounded-lg border border-[var(--bd)] bg-[var(--bg2)] px-3 focus-visible:outline-2 focus-visible:outline-[var(--blue)] disabled:cursor-not-allowed"
+              value={trackingSave.role} disabled={saving}
+              onChange={event => setTrackingSave({ ...trackingSave, role: event.target.value })}>
+              <option value="billing">Billing counter</option>
+              <option value="store">Store floor</option>
+            </select>
+          </label>}
+          {trackingSave.zones.length > 0 && <section aria-label="Zones to save" className="grid gap-2">
+            <h3 className="text-sm font-semibold">Zones</h3>
+            <ul className="grid max-h-48 gap-2 overflow-y-auto">
+              {trackingSave.zones.map((zone, index) => (
+                <li key={index} className="flex items-center justify-between gap-3 rounded-lg border border-[var(--bd)] px-3 py-2.5 text-sm">
+                  <span className="min-w-0 break-words font-medium">{zone.name || `Zone ${index + 1}`}</span>
+                  <span className="shrink-0 text-xs text-[var(--tx2)]">{zone.points.length} points</span>
+                </li>
+              ))}
+            </ul>
+          </section>}
+          <div className="-mx-6 flex justify-end gap-2 border-t border-[var(--bd)] px-6 pt-4 text-xs">
+            <button type="button" className="h-[38px] cursor-pointer rounded-lg border border-[var(--bd)] bg-[var(--bg2)] px-4 font-medium text-[var(--tx2)] disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={saving} onClick={() => setTrackingSave(null)}>Cancel</button>
+            <button type="button" className="h-[38px] cursor-pointer rounded-lg bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] px-4 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={saving} onClick={() => void handleSubmitSave({
+                detectionName: activeType.setting?.name || activeType.label,
+                priority: 'moderate',
+                zones: trackingSave.zones,
+                tracking: trackingSave,
+              })}>{saving ? 'Saving…' : 'Submit'}</button>
+          </div>
+        </DialogContent>}
+      </Dialog>
 
       <ConfirmDialog
         open={showDeleteConfirm && !!activeType}

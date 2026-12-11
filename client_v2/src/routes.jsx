@@ -10,6 +10,7 @@ import { PERSON_POSTURE_CONFIG, PERSON_SITTING_ON_CAN_CONFIG, CANS_STACK_CONFIG,
 
 const CommandCenter = lazy(() => import('./page/user/CommandCenter/CommandCenter'));
 const IncidentCenter = lazy(() => import('./page/user/Incidents/IncidentCenter'));
+const TheftDetectionLogs = lazy(() => import('./pages/TheftDetectionLogs/TheftDetectionLogs'));
 const Analytics = lazy(() => import('./page/user/Analytics/Analytics'));
 const AlertsView = lazy(() => import('./page/user/Alerts/AlertsView'));
 const CameraView = lazy(() => import('./page/user/CameraView/CameraView'));
@@ -139,6 +140,7 @@ export const v2Routes = (
     <Route path="playback" element={guard('playbacks', undefined, <CameraView />)} />
     <Route path="alerts" element={guard('alerts', undefined, <AlertsView />)} />
     <Route path="incidents" element={guard('incidents', undefined, <IncidentCenter />)} />
+    <Route path="logs/theft" element={guard('incidents', undefined, <TheftDetectionLogs />)} />
     <Route path="analytics" element={guard('analytics', undefined, <Analytics />)} />
     <Route path="email-monitoring" element={<EmailMonitoringDashboard />} />
     {/* AI Assistant — reached from the floating launcher rather than a sidebar

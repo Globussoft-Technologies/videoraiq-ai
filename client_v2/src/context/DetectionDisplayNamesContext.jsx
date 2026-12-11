@@ -63,7 +63,9 @@ export function useDetectionLabels() {
       return Object.hasOwn(names, key) ? names[key] : undefined;
     };
     const label = (type, fallback) => override(type) || fallback || detectionLabel(type);
-    const event = (type, outcome, fallback) => override(type) || outcome || fallback || detectionLabel(type);
+    const event = (type, outcome, fallback) => type === 'machinePersonAbsence'
+      ? label(type)
+      : override(type) || outcome || fallback || detectionLabel(type);
     const logPermission = (key, fallback) => names[settingTypeByLogPermission[key]] || fallback;
     return { override, label, event, logPermission };
   }, [names, settingTypeByIncidentType, settingTypeByLogPermission]);

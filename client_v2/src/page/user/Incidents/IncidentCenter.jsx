@@ -1240,7 +1240,7 @@ function IncidentLightbox({ items, index, selectedItem, itemRemoved = false, onI
             }}
           >
             <div className="vq-inc-panel-inner" style={{ position: 'relative', display: 'flex', alignItems: 'flex-start', gap: carModel || compactDetails ? 20 : 40, padding: carModel || compactDetails ? '10px 18px 12px' : '28px 40px', flexWrap: 'wrap', width: carModel ? 'auto' : compactDetails ? 'min(580px, calc(100vw - 100px))' : 'max-content', maxWidth: '100%', ...(compactDetails ? { maxHeight: '36vh', overflowY: 'auto', boxSizing: 'border-box' } : {}) }}>
-              {isMachineOps ? <IncidentSummary item={item} cameraName={cam} titleFallback={det} lightbox /> : <>
+              {(isMachineOps || ['machinePersonAbsence', 'potentialTheft'].includes(item.incidentType)) ? <IncidentSummary item={item} cameraName={cam} titleFallback={det} lightbox /> : <>
               {/* Title block */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: compactDetails ? 2 : 4, minWidth: 0, width: carModel || compactDetails ? '100%' : undefined }}>
                 <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: '.3em', color: '#38bdf8', textTransform: 'uppercase' }}>
@@ -1482,11 +1482,11 @@ function IncidentListRow({
   const image = item.Image ? mediaUrl(item.Image) : '';
   const previewChannel = item.channelData || null;
   const previewChannelId = previewChannel?._id || item.channelId || null;
-  const previewAt = item.timeOfIncident || null;
+  const previewAt = item.incidentType === 'potentialTheft' ? item.playbackStart || item.pickupTime : item.timeOfIncident;
   const canPreview = Boolean(previewChannelId && previewAt);
   const labels = useDetectionLabels();
   const incident = labels.event(item.incidentType || item.displayName, item.incidentName);
-  const isDescriptiveIncident = [CASH_MOVEMENT_INCIDENT, 'sackLoadingUnloadingDetection', 'uniformDetection', 'machineOpsDetection', 'personPostureDetection', 'personSittingOnCan', 'cansStackDetection'].includes(item.incidentType);
+  const isDescriptiveIncident = [CASH_MOVEMENT_INCIDENT, 'sackLoadingUnloadingDetection', 'uniformDetection', 'machineOpsDetection', 'machinePersonAbsence', 'potentialTheft', 'personPostureDetection', 'personSittingOnCan', 'cansStackDetection'].includes(item.incidentType);
   const incidentDescription = item.incidentType === 'machineOpsDetection' ? machineOpsRuntimeText(item) : isDescriptiveIncident ? String(item.description || '').trim() : '';
   const camera = item.channelData?.customName || item.channelData?.name || '--';
   const nvr = item.nvrData?.nvrName || (typeof item.location === 'string' ? item.location : '') || '--';
@@ -1771,7 +1771,7 @@ export default function IncidentCenter() {
   // abandoned jump `item` never changes, so no new <img> mounts and neither
   // onLoad nor onError would ever fire to clear it.
   const [navFailedAt, setNavFailedAt] = useState(0);
-  const [detTypes,   setDetTypes]   = useState(() => new Set());
+  const [detTypes, setDetTypes] = useState(() => new Set());
   const [stockMode, setStockMode] = useState('');
   const [zoneRole, setZoneRole] = useState('');
   const showsStockMode = detTypes.has(STOCK_INCIDENT_TYPE);
@@ -1962,7 +1962,7 @@ export default function IncidentCenter() {
   const listTimeLabel = hasMixedTimes ? `Incident / ${IN_TIME_LABEL}` : hasLateArrivals ? IN_TIME_LABEL : 'Time of Incident';
   const detailColumns = incidentListDetailsFor(visibleTypes, items);
   const showDescriptionColumn = items.some((item) => (
-    [CASH_MOVEMENT_INCIDENT, 'sackLoadingUnloadingDetection', 'uniformDetection', 'machineOpsDetection', 'personPostureDetection', 'personSittingOnCan', 'cansStackDetection'].includes(item?.incidentType)
+    [CASH_MOVEMENT_INCIDENT, 'sackLoadingUnloadingDetection', 'uniformDetection', 'machineOpsDetection', 'machinePersonAbsence', 'potentialTheft', 'personPostureDetection', 'personSittingOnCan', 'cansStackDetection'].includes(item?.incidentType)
     && String(item?.description || '').trim()
   ));
   const listColumns = incidentListColumns(detailColumns, showDescriptionColumn);

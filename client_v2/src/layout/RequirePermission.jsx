@@ -43,7 +43,7 @@ export default function RequirePermission({ permissionKey, permissionSubKey, mod
   const routeItem = NAV_GROUPS.flatMap(group => group.items.flatMap(item => [item, ...(item.children || [])]))
     .find(item => item.path?.toLowerCase() === routePath);
   const onpremAccess = IS_LICENSING_ENABLED && license?.onpremSuperadminEnabled === true;
-  const gatesLogs = routeItem?.logsConfigKey === 'movementLogs' || (onpremAccess && Boolean(routeItem?.logsConfigKey));
+  const gatesLogs = ['movementLogs', 'theftLogs'].includes(routeItem?.logsConfigKey) || (onpremAccess && Boolean(routeItem?.logsConfigKey));
 
   if (loading || (IS_LICENSING_ENABLED && modulesLoading) || (gatesLogs && logsLoading)) return <PageLoader />;
   if (error) return <ErrorState error={error} onRetry={refresh} minH={360} />;
@@ -56,7 +56,10 @@ export default function RequirePermission({ permissionKey, permissionSubKey, mod
   if (isItemVisible(item, permissions) && (!modulePageKey || isModuleAllowed({ moduleKey, modulePageKey }, modules))
     && (!gatesLogs || isItemLogEnabled(routeItem, logs))) return children;
 
-  const fallback = firstVisiblePath(permissions, modules, onpremAccess ? logs : { movementLogs: logs?.movementLogs });
+  const fallback = firstVisiblePath(permissions, modules, onpremAccess ? logs : {
+    movementLogs: logs?.movementLogs,
+    theftLogs: logs?.theftLogs,
+  });
   return fallback
     ? <Navigate to={`/${fallback}`} replace />
     : <ErrorState error={new Error("You don't have permission to access this page.")} minH={360} />;

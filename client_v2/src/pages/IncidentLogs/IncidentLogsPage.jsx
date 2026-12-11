@@ -9,7 +9,7 @@ import GenderFilter from './components/GenderFilter';
 import React, { useEffect, useCallback, useMemo, useReducer, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import moment from 'moment-timezone';
-import { LayoutGrid, List, Loader2, Cog, Power, PowerOff, Truck } from 'lucide-react';
+import { LayoutGrid, List, Loader2, Cog, Power, PowerOff, Truck, UserX } from 'lucide-react';
 import { getConfiguredTimezone } from '@/utils/timezone';
 import { usePermissions } from '@/context/PermissionContext';
 import AccessDenied from '@/components/AccessDenied';
@@ -26,12 +26,13 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/pages/AttendanceLogs/
 
 import { initialState, reducer } from './incidentState';
 // Keep the log renderer and exports on the same revision when staging caches source modules.
-import { buildColumns, renderIncidentCard, StockPlaybackLink } from './incidentColumns?v=machine-ops-logs-3';
-import { handleIncidentExport } from './incidentExport?v=machine-ops-logs-2';
+import { buildColumns, renderIncidentCard, StockPlaybackLink } from './incidentColumns?v=machine-ops-logs-4';
+import { handleIncidentExport } from './incidentExport?v=machine-ops-logs-4';
 import { handleStockCountingExport } from './stockCountingExport';
 import { boxSplitLabel, stockMovementColumns } from './stockMovement';
 import { packingExportValues, packingZones } from './boxPacking';
 import { formatPackingTotalTime } from '@/pages/BoxPackingLogs/boxPackingData';
+import { detectionLabel } from '@/lib/format';
 import { formatMachineTotalTime } from '@/helpers/machineOpsDetection';
 import IncidentFilterPopover from './components/IncidentFilterPopover';
 import {
@@ -120,7 +121,7 @@ const IncidentLogsPage = ({ config }) => {
   const { pathname } = useLocation();
   const logKey = detectionLogKeyForPath(pathname);
   const logSettingType = detectionNames.settingTypeByLogKey[logKey];
-  const displayTitle = detectionLogLabel(detectionNames, logKey, '');
+  const displayTitle = config.exportTitle || detectionLogLabel(detectionNames, logKey, '');
   const [state, dispatch] = useReducer(reducer, initialState);
   const {
     rows: sourceRows,
@@ -217,6 +218,7 @@ const IncidentLogsPage = ({ config }) => {
   // Logs permissions may be flat ({ view, edit }) or nested per sub-section.
   // Resolve in order: section-specific → global → flat.
   const resolveLogPerm = (action) => {
+    if (config.permissionModule) return permissions?.[config.permissionModule]?.[action] === true;
     const logs = permissions?.logs;
     if (!logs) return false;
     if (typeof logs[config.permissionKey]?.[action] === 'boolean') return logs[config.permissionKey][action];
@@ -863,7 +865,7 @@ const IncidentLogsPage = ({ config }) => {
           item={videoPreview}
           channel={videoPreview.channelData}
           channelId={videoPreview.channelId}
-          at={videoPreview.createdAt}
+          at={config.showTheftFields ? videoPreview.playbackStart || videoPreview.pickupTime : videoPreview.createdAt}
           onClose={() => setVideoPreview(null)}
         />
       )}
@@ -936,11 +938,12 @@ const IncidentLogsPage = ({ config }) => {
         ) : config.showGenderAgeFields ? (
           <GenderFilter value={gender} onChange={value => dispatch({ type: 'SET_GENDER', value })} />
         ) : config.showMachineOpsFields ? (
-          <div role="group" aria-label="Machine state" className="flex items-center gap-1 rounded-[10px] border border-[var(--bd)] bg-[var(--bg2)] p-1 h-10">
+          <div role="group" aria-label="Machine event" className="flex items-center gap-1 rounded-[10px] border border-[var(--bd)] bg-[var(--bg2)] p-1 h-10">
             {[
               ['', 'All', Cog],
               ['ON', 'ON', Power],
               ['OFF', 'OFF', PowerOff],
+              ['PERSON_ABSENT', detectionLabel('machinePersonAbsence'), UserX],
             ].map(([value, label, Icon]) => {
               const active = (machineState || '') === value;
               return (

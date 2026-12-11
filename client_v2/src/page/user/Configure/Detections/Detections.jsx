@@ -16,7 +16,7 @@ import { fetchDetectionTypes as fetchIncidentFilterTypes, fetchDetectionLogs, fe
 import { timeOfDay } from '../../../../lib/format';
 import DetectionZoneMarking from '../DetectionZoneMarking';
 import SpecialDetectionSettings from './SpecialDetectionSettings';
-import MachineOpsTypeSettings from './MachineOpsTypeSettings';
+import MachineOpsTypeSettings, { MachineOpsTypePicker } from './MachineOpsTypeSettings';
 import { MACHINE_OPS_SETTING_TYPE, ROLLER_MACHINE_TYPE } from '../../../../helpers/machineOpsDetection?v=roller-export-1';
 import { snapshotForPreview } from '../DetectionZoneMarking/preview';
 import {
@@ -43,9 +43,9 @@ import DetectionLimitDialog from '../../../../components/DetectionLimitDialog';
 import NoDetectionLicense from '../../../../components/NoDetectionLicense';
 import { licenseErrorFrom } from '../../../../helpers/license';
 import { useLicense } from '@/context/LicenseContext';
+import { useLogsConfig } from '@/context/LogsConfigContext';
 import { SUPPORT_CONTACT } from '../../../../helpers/support';
 import { ANONYMOUS_TRACKING, DEFAULT_PERSON_CONFIDENCE, isPersonMovement, TRACKING_MODES } from '@/lib/personMovement';
-import PersonTrackingOptions from './PersonTrackingOptions';
 import './detections.css';
 
 const STATE_TABS = [
@@ -614,6 +614,7 @@ export default function Detections() {
   const [resettingSetting, setResettingSetting] = useState(false);
   const [resettingThresholds, setResettingThresholds] = useState(false);
   const [cameraTypeSaving, setCameraTypeSaving] = useState(false);
+  const [rollerForm, setRollerForm] = useState(null);
   const catalogueRef = useRef(null);
   const incidentRequestIdRef = useRef(0);
   const autoSelectFirstCameraRef = useRef(false);
@@ -626,6 +627,7 @@ export default function Detections() {
   // the page does not fetch the same snapshot a second time; the provider
   // refreshes it on every detection toggle.
   const { license, refresh: refreshLicense } = useLicense();
+  const { refresh: refreshLogs } = useLogsConfig();
   const typesApi = useDetectionCatalog(license);
   useLayoutEffect(() => {
     if (enteredDetections) catalogueRef.current?.scrollIntoView({ block: 'start' });
@@ -777,6 +779,13 @@ export default function Detections() {
   const isTrackingPreview = isTracking && trackingMode !== selectedSettingType;
   const canEditTracking = canEditDetections && !isTrackingPreview;
   const trackingModels = models.filter(model => isPersonMovement(model.settingType || model.id));
+  // Keep one shared tracking card in the catalogue while the selected mode
+  // controls which tracking options are shown in the detail pane.
+  const trackingCardId = isTracking ? selected?.id : trackingModels[0]?.id;
+  const catalogModels = useMemo(
+    () => models.filter(model => !isPersonMovement(model.settingType || model.id) || model.id === trackingCardId),
+    [models, trackingCardId],
+  );
   const previewTrackingModel = isTrackingPreview
     ? trackingModels.find(model => (model.settingType || model.id) === trackingMode)
     : null;
@@ -795,9 +804,10 @@ export default function Detections() {
     active: false,
     minConfidence: null,
   } : selected;
-  const displayedTrackingModel = isTracking ? selected : trackingModels[0];
   const isMachineOps = selectedSettingType === MACHINE_OPS_SETTING_TYPE;
-  const selectedIncidentType = isTracking ? '' : incidentTypeForDetection(selected, incidentFilterTypesApi.data);
+  const showTrackingIncidents = isAnonymousTracking && !isTrackingPreview && Boolean(selected?.active);
+  const selectedIncidentType = showTrackingIncidents ? 'potentialTheft'
+    : isTracking ? '' : incidentTypeForDetection(selected, incidentFilterTypesApi.data);
   // The licence row for the detection currently in focus, so the banner can show
   // that detection's own camera allocation alongside the account-wide licence.
   const selectedLicenseRow = (license?.detections || []).find(
@@ -815,6 +825,7 @@ export default function Detections() {
   const machineTypeKey = `${zoneCamera?._id}:${machineSetting?._id || ''}:${savedMachineType}`;
   const machineType = machineTypeDraft?.key === machineTypeKey ? machineTypeDraft.value : savedMachineType;
   const isRoller = isMachineOps && machineType === ROLLER_MACHINE_TYPE;
+  const showRollerForm = isRoller && rollerForm?.key === machineTypeKey;
   const selectedDetectionSettingId = selectedDetectionEntry?.id && typeof selectedDetectionEntry.id === 'object'
     ? selectedDetectionEntry.id._id
     : null;
@@ -935,19 +946,18 @@ export default function Detections() {
     [incidentItems, selected, zoneCamera],
   );
   const incidentPanelLoading = incidentFilterTypesApi.loading || (Boolean(incidentFilter) && incidentLoading);
-  const activeCount = models.filter((m) => m.active).length;
+  const activeCount = catalogModels.filter((m) => m.active).length;
   const incidentStats = incidentStatsApi.data || {};
   const selectedIncidentCount = incidentFilter
     ? Number(incidentStats.totalAlerts || 0) + Number(incidentStats.incidentsResolved || 0)
     : models.reduce((sum, m) => sum + m.incidents24h, 0);
-  const visibleCategoryCount = new Set(models.map((m) => m.category)).size;
+  const visibleCategoryCount = new Set(catalogModels.map((m) => m.category)).size;
   const loadingValue = typesApi.loading ? '...' : null;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const compactQ = compactSearchText(q);
-    return models.filter((m) => {
-      if (isPersonMovement(m.settingType || m.id) && m.id !== displayedTrackingModel?.id) return false;
+    return catalogModels.filter((m) => {
       if (category !== 'all' && m.category !== category) return false;
       if (stateTab === 'active' && !m.active) return false;
       if (stateTab === 'paused' && m.active) return false;
@@ -978,7 +988,7 @@ export default function Detections() {
             ? 'loading unloading stock counting inventory movement'
             : detectionType === 'blurredCameraDetectionSettings'
             ? 'camera tampering covered blocked blurred camera blur image clarity focus obstruction'
-            : isPersonMovement(detectionType) ? 'person tracking movement face auth without face auth anonymous' : '';
+            : isPersonMovement(detectionType) ? 'person tracking movement face auth without face auth anonymous theft alert billing counter store floor' : '';
         const haystack = [
           m.displayName,
           m.name,
@@ -994,7 +1004,7 @@ export default function Detections() {
       }
       return true;
     });
-  }, [models, displayedTrackingModel?.id, search, category, stateTab]);
+  }, [catalogModels, search, category, stateTab]);
 
   const groups = useMemo(
     () =>
@@ -1297,6 +1307,7 @@ export default function Detections() {
       setLimitBlock(null);
       refreshZoneCamera();
       refreshLicense();
+      if (detectionType === ANONYMOUS_TRACKING) void refreshLogs();
     } catch (err) {
       // A licensing refusal is not a plain failure: the user can free a camera
       // and continue, so open the dialog that lists the cameras holding a slot
@@ -1804,7 +1815,7 @@ export default function Detections() {
       <div className="vq-kpi-row" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 14 }}>
         <StatCard
           label="Detection Models"
-          value={loadingValue ?? models.length}
+          value={loadingValue ?? catalogModels.length}
           sub={typesApi.loading ? 'loading from API' : `across ${visibleCategoryCount || 0} categories`}
         />
         <StatCard label="Active Now" value={loadingValue ?? activeCount} sub="running on live streams" color="var(--ok)" />
@@ -2121,15 +2132,12 @@ export default function Detections() {
                       {group.items.map((model) => (
                         <DetectionCard
                           key={model.id}
-                          model={isTrackingPreview && model.id === selectedId ? {
-                            ...model, active: false, subtitle: TRACKING_MODES.find(mode => mode.value === trackingMode)?.label,
-                          } : model}
+                          model={model}
                           color={group.color}
                           selected={model.id === selected?.id}
                           onSelect={() => selectDetection(model.id)}
                           onToggle={() => toggleModel(model)}
-                          toggleDisabled={!canEditDetections || (isTrackingPreview && model.id === selectedId) ||
-                            detectionToggleLoading === (model.settingType || model.id)}
+                          toggleDisabled={!canEditDetections || detectionToggleLoading === (model.settingType || model.id)}
                           hideToggle={isAttendanceDetectionType(model.settingType || model.id || model.name)}
                         />
                       ))}
@@ -2158,34 +2166,14 @@ export default function Detections() {
                   }}
                 >
                   {zoneCamera && isMachineOps && (!selectedDetectionEntry?.id || machineSetting?.settings) && (
-                    <MachineOpsTypeSettings
-                      key={machineTypeKey}
-                      camera={zoneCamera}
-                      setting={machineSetting}
+                    <MachineOpsTypePicker
                       machineType={machineType}
+                      canEdit={canEditDetections}
                       onTypeChange={(value) => {
                         setMachineTypeDraft({ key: machineTypeKey, value });
+                        setRollerForm(null);
                         setZoneSettingsOpen(false);
                       }}
-                      onSaved={(savedSetting) => {
-                        setMachineTypeDraft((draft) => draft?.key === machineTypeKey ? null : draft);
-                        setZoneCamera((previous) => {
-                          if (previous?._id !== zoneCamera._id) return previous;
-                          const previousEntry = previous.detections?.[MACHINE_OPS_SETTING_TYPE];
-                          return {
-                            ...previous,
-                            detections: {
-                              ...previous.detections,
-                              [MACHINE_OPS_SETTING_TYPE]: {
-                                ...previousEntry,
-                                id: savedSetting,
-                                enabled: previousEntry?.enabled ?? false,
-                              },
-                            },
-                          };
-                        });
-                      }}
-                      canEdit={canEditDetections}
                     />
                   )}
                   {isTracking && (
@@ -2193,7 +2181,7 @@ export default function Detections() {
                       <label className="grid w-fit gap-1 text-xs text-[var(--tx2)]">
                         Tracking mode
                         <select
-                          className="h-9 min-w-44 rounded-lg border border-[var(--bd)] bg-[var(--bg2)] px-3 text-sm"
+                          className="h-9 min-w-44 cursor-pointer rounded-lg border border-[var(--bd)] bg-[var(--bg2)] px-3 text-sm disabled:cursor-not-allowed"
                           style={{ appearance: 'auto' }}
                           value={trackingMode}
                           disabled={Boolean(detectionToggleLoading)}
@@ -2219,7 +2207,7 @@ export default function Detections() {
                       </label>
                       <p className="text-[13px] leading-relaxed text-[var(--tx2)]">
                         {isAnonymousTracking
-                          ? 'Tracks anonymous daily person IDs across this client’s cameras. Draw optional zones to restrict tracking to those areas.'
+                          ? 'Tracks anonymous daily person IDs across this client’s cameras. Draw and save at least one zone before enabling tracking.'
                           : 'Tracks employees across cameras, named from the faces enrolled in face authentication.'}
                         {' Visits appear in Movement History.'}
                       </p>
@@ -2249,15 +2237,51 @@ export default function Detections() {
                       embedded
                       selectedSettingType={trackingMode}
                       hideZoneControls={isCansStackDetection}
-                      canSaveZones={!isAnonymousTracking || canEditTracking}
+                      canSaveZones={isRoller ? canEditDetections : !isAnonymousTracking || canEditTracking}
+                      onSaveRollerZones={isRoller ? (zones) => {
+                        setRollerForm({ key: machineTypeKey, zones });
+                        return false;
+                      } : undefined}
                       machineType={isMachineOps ? machineType : undefined}
-                      onSaved={canEditDetections ? refreshZoneCamera : undefined}
+                      onSaved={canEditDetections ? async () => {
+                        await refreshZoneCamera();
+                        if (isAnonymousTracking) void refreshLogs();
+                      } : undefined}
                       canEditRecipients={canEditDetections && !isAnonymousTracking}
                       cameraTypeSaving={cameraTypeSaving}
                       zoneSettingsOpen={zoneSettingsOpen}
                       onZoneSettingsClose={() => setZoneSettingsOpen(false)}
                     />
                   ) : null}
+                  {zoneCamera && showRollerForm && (
+                    <MachineOpsTypeSettings
+                      zones={rollerForm.zones}
+                      key={machineTypeKey}
+                      camera={zoneCamera}
+                      setting={machineSetting}
+                      onCancel={() => setRollerForm(null)}
+                      onSaved={(savedSetting) => {
+                        setRollerForm(null);
+                        setMachineTypeDraft((draft) => draft?.key === machineTypeKey ? null : draft);
+                        setZoneCamera((previous) => {
+                          if (previous?._id !== zoneCamera._id) return previous;
+                          const previousEntry = previous.detections?.[MACHINE_OPS_SETTING_TYPE];
+                          return {
+                            ...previous,
+                            detections: {
+                              ...previous.detections,
+                              [MACHINE_OPS_SETTING_TYPE]: {
+                                ...previousEntry,
+                                id: savedSetting,
+                                enabled: previousEntry?.enabled ?? false,
+                              },
+                            },
+                          };
+                        });
+                      }}
+                      canEdit={canEditDetections}
+                    />
+                  )}
                   {zoneCamera && isCansStackDetection ? (
                     <SpecialDetectionSettings
                       settingType={selectedSettingType}
@@ -2282,7 +2306,7 @@ export default function Detections() {
                     />
                   ) : null}
                 </div>
-                {(!isTracking || (zoneCamera && (isAnonymousTracking || !isTrackingPreview))) && <DetectionDetailPanel
+                {(!isTracking || (zoneCamera && !isTrackingPreview)) && <DetectionDetailPanel
                   key={`${zoneCamera?._id}:${trackingMode}`}
                   model={detailModel}
                   category={selectedCategory}
@@ -2294,18 +2318,16 @@ export default function Detections() {
                   onSensitivityChange={(value) => patch(selected.id, { sensitivity: value })}
                   onThresholdChange={(key, value) => { if (canEditDetections) updateSelectedThreshold(key, value); }}
                   scheduleOnly={isTracking && !isAnonymousTracking}
-                  thresholdContent={isAnonymousTracking && (
-                    <PersonTrackingOptions
-                      camera={zoneCamera}
-                      setting={isTrackingPreview ? null : settingFromEntry(selectedDetectionEntry)}
-                      canEdit={canEditTracking}
-                      busy={Boolean(detectionToggleLoading) || resettingThresholds}
-                      onSave={refreshZoneCamera}
-                    />
-                  )}
+                  hideThresholds={isAnonymousTracking}
                   recipientUnavailableReason={isAnonymousTracking ? 'Movement History records visits. Alert recipients apply to incident notifications.' : undefined}
                   onPrepareSchedule={isTracking && !isTrackingPreview ? prepareTrackingSchedule : undefined}
-                  onEditZones={(isTracking && !isAnonymousTracking) || isRoller ? undefined : () => setZoneSettingsOpen(true)}
+                  onEditZones={(isTracking && !isAnonymousTracking) || (isRoller && savedMachineType !== ROLLER_MACHINE_TYPE) ? undefined : () => {
+                    if (isRoller) {
+                      if (savedMachineType === ROLLER_MACHINE_TYPE) setRollerForm({ key: machineTypeKey, zones: machineSetting?.settings?.zones || [] });
+                    } else {
+                      setZoneSettingsOpen(true);
+                    }
+                  }}
                   onResetSetting={() => {
                     if (!canEditDetections) return;
                     if (!selectedDetectionSettingId) {
@@ -2328,10 +2350,10 @@ export default function Detections() {
                   onRecipientsChange={(alertIds) => { if (canEditDetections) updateSelectedRecipients(alertIds); }}
                   onScheduleSaved={refreshZoneCamera}
                   canEdit={canEditTracking}
-                  hideToggle={isAttendanceDetectionType(selectedSettingType || selected?.name)}
+                  hideToggle={isTracking || isAttendanceDetectionType(selectedSettingType || selected?.name)}
                 />}
-                {!isTracking && <DetectionIncidents
-                  detectionName={selected.displayName}
+                {(!isTracking || showTrackingIncidents) && <DetectionIncidents
+                  detectionName={showTrackingIncidents ? 'Potential Theft' : selected.displayName}
                   incidents={incidents}
                   loading={incidentPanelLoading}
                   loadingMore={incidentLoadingMore}

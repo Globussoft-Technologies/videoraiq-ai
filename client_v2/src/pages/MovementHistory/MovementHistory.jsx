@@ -1,14 +1,23 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import moment from 'moment-timezone';
-import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Clock3, LayoutGrid, List, Loader2, RefreshCw, ScanFace, Server, Shirt, UserRound, Video, X } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { ChevronDown, Clock3, Download, EyeOff, ShieldCheck, Users, Filter, Loader2, RefreshCw, ScanFace, Search, SearchX, UserRound, Video, X } from 'lucide-react';
 import api, { unwrap } from '@/helpers/client';
 import { getAuthorizedUsers } from '@/api/administer';
 import { useTimezone } from '@/context/TimezoneContext';
+import PresetDateRangePicker from '@/components/PresetDateRangePicker';
 import SingleDatePicker from '@/components/SingleDatePicker';
+import { mediaUrl } from '@/lib/format';
+import PaginationBar from '@/pages/DetectedUsers/components/PaginationBar';
+import AutoRefreshComponent from '@/pages/AttendanceLogs/components/AutoRefreshComponent';
+import MultiSelect from '@/pages/AttendanceLogs/components/MultiSelect';
+import { Popover, PopoverTrigger, PopoverContent } from '@/pages/AttendanceLogs/components/Popover';
 import { ANONYMOUS_TRACKING, FACE_TRACKING, TRACKING_MODES } from '@/lib/personMovement';
-import { formatDuration, hhmm } from './movementHistoryFormat';
-import AnonymousPeople from './AnonymousPeople';
-import './movementHistory.css';
+import { formatDuration } from './movementHistoryFormat';
+import AnonymousPeople, { PersonVisits } from './AnonymousPeople';
+import ImagePreviewModal from '@/pages/ANPRLogs/components/ImagePreviewModal';
+import { useTheme } from '@/theme/ThemeContext';
+import { toast } from 'sonner';
 
 /**
  * Movement History (Person Movement Tracking). Reads visits the AI already
@@ -16,12 +25,45 @@ import './movementHistory.css';
  * tracking. Times come back formatted in the site time zone, so they are shown
  * as-is (parseZone), never re-converted.
  */
-const REFRESH_MS = 60_000; // today only
 const RETENTION_DAYS = 90; // server keeps visits this long (movement.model.js)
 const DEFAULT_PAGE_SIZE = 12;
 
+function mergeMovementDays(days) {
+  const visits = new Map();
+  const cameras = new Map();
+  for (const day of days) {
+    for (const visit of day.visits || []) {
+      const earlier = visits.get(visit.visitId);
+      visits.set(visit.visitId, earlier ? {
+        ...earlier,
+        end: visit.end,
+        durationSec: earlier.durationSec + visit.durationSec,
+        clippedEnd: visit.clippedEnd,
+        status: visit.status,
+      } : visit);
+    }
+    for (const camera of day.timePerCamera || []) {
+      const totalSec = (cameras.get(camera.cameraId)?.totalSec ?? 0) + camera.totalSec;
+      cameras.set(camera.cameraId, { ...camera, totalSec });
+    }
+  }
+  return {
+    ...days.at(-1),
+    visits: [...visits.values()],
+    timePerCamera: [...cameras.values()].sort((a, b) => b.totalSec - a.totalSec),
+    totalTrackedSec: days.reduce((sum, day) => sum + (day.totalTrackedSec ?? 0), 0),
+  };
+}
+
+const CAMERA_COLORS = ['#4f8cff', '#14c28f', '#ff9a3d'];
+const DARK_CAMERA_COLORS = ['#38bdf8', '#10b981', '#f59e0b'];
+const sightingColumns = 'lg:grid-cols-[56px_minmax(0,1.5fr)_minmax(0,1fr)_120px_76px] lg:gap-4';
+const surface = 'border border-[#e4dcfa] bg-white/80 shadow-[0_10px_30px_-14px_#5a32c859] dark:border-[#263653] dark:bg-[#111c35] dark:shadow-[0_10px_30px_-14px_#000]';
+const pill = 'inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-full border px-4 py-2 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500';
+
 export { formatDuration } from './movementHistoryFormat';
 const employeeName = (u) => [u?.firstName, u?.lastName].filter(Boolean).join(' ') || u?.userName || 'Unnamed';
+const initials = (name) => String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
 
 function EmployeePicker({ value, onChange }) {
   const [open, setOpen] = useState(false);
@@ -55,14 +97,14 @@ function EmployeePicker({ value, onChange }) {
 
   return (
     <div className="relative min-w-0" ref={ref}>
-      <span id="movement-employee-label" className="movement-filter-label">Employee</span>
+      <span id="movement-employee-label" className="sr-only">Employee</span>
       <div className="relative">
         <button
           type="button"
           onClick={() => setOpen(!open)}
           aria-labelledby="movement-employee-label movement-employee-value"
           aria-expanded={open}
-          className="movement-employee-button"
+          className="flex h-10 w-full cursor-pointer items-center gap-2 rounded-full border border-[#e4dcfa] bg-white/80 px-3 text-xs dark:border-[#263653] dark:bg-[#111c35]"
         >
           <UserRound size={15} aria-hidden="true" />
           <span id="movement-employee-value" className={`flex-1 truncate text-left ${value ? 'pr-7' : ''}`}>
@@ -83,14 +125,14 @@ function EmployeePicker({ value, onChange }) {
         )}
       </div>
       {open && (
-        <div className="absolute left-0 mt-1 w-full bg-[var(--bg1solid)] border border-[var(--bd)] rounded-md shadow-lg z-50">
+        <div className="absolute left-0 z-50 mt-2 w-[min(19rem,calc(100vw-2rem))] rounded-2xl border border-violet-200 bg-white p-2 shadow-xl dark:border-[#323050] dark:bg-[#111c35]">
           <input
             autoFocus
             type="text"
             placeholder="Search by name or ID..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full px-3 py-2 bg-[var(--bg2)] text-xs border-b border-[var(--bd)] outline-none text-[var(--tx)]"
+            className="mb-2 w-full rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-[var(--tx)] outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:border-violet-400/30 dark:bg-[#20183b]"
           />
           <div className="max-h-60 overflow-y-auto customscrollbar">
             {loading && <div className="px-3 py-2 text-xs text-[var(--tx3)]">Loading...</div>}
@@ -99,11 +141,13 @@ function EmployeePicker({ value, onChange }) {
               <button
                 type="button"
                 key={user._id}
+                aria-pressed={value?._id === user._id}
                 onClick={() => { onChange(user); setOpen(false); }}
-                className="w-full text-left px-3 py-2 text-xs text-[var(--tx)] hover:bg-[var(--bg2)] cursor-pointer flex justify-between gap-2"
+                className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-2 text-left text-xs text-[var(--tx)] hover:bg-violet-50 aria-pressed:bg-violet-100 dark:hover:bg-violet-500/15 dark:aria-pressed:bg-violet-500/25"
               >
-                <span className="truncate">{employeeName(user)}</span>
-                {user.emp_id && <span className="text-[var(--tx3)] shrink-0">{user.emp_id}</span>}
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-violet-100 text-[10px] font-bold text-violet-700 dark:bg-violet-500/20 dark:text-violet-200" aria-hidden="true">{initials(employeeName(user))}</span>
+                <span className="min-w-0 flex-1 break-words"><strong className="block">{employeeName(user)}</strong>{user.emp_id && <span className="block text-[var(--tx2)]">{user.emp_id}</span>}</span>
+                {value?._id === user._id && <span className="text-[11px] font-semibold text-violet-700 dark:text-violet-200">Selected</span>}
               </button>
             ))}
           </div>
@@ -113,164 +157,534 @@ function EmployeePicker({ value, onChange }) {
   );
 }
 
-function SourceIcon({ source }) {
-  const face = source === 'FACE';
-  const Icon = face ? ScanFace : Shirt;
-  const label = face ? 'Identified by face' : 'Identified by appearance';
+
+function snapshotUrls(images, grid = false) {
+  return [...new Set((grid
+    ? [images?.frame, images?.person, images?.face]
+    : [images?.face, images?.person, images?.frame]
+  ).filter(url => typeof url === 'string' && url.trim()).map(url => url.trim()))];
+}
+
+function VisitSnapshot({ images, name, onPreview, grid = false }) {
+  const urls = snapshotUrls(images, grid);
+  return <SnapshotImage key={JSON.stringify(urls)} urls={urls} name={name} onPreview={onPreview} grid={grid} />;
+}
+
+function EmployeeAvatar({ name, urls, onPreview }) {
+  const [index, setIndex] = useState(0);
+  const url = urls[index];
   return (
-    <span title={label} aria-label={label} className="text-[var(--tx3)] inline-flex">
-      <Icon size={14} aria-hidden="true" />
-    </span>
+    <button type="button" disabled={!url} aria-label={url ? `Preview photo for ${name}` : `No photo available for ${name}`} onClick={() => onPreview(url, name)} className="group relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-[14px] bg-gradient-to-br from-[#7c3aed] to-[#b45cf6] text-base font-extrabold text-white ring-1 ring-violet-200 enabled:cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500 lg:size-[50px] dark:from-[#8b5cf6] dark:to-[#6d5df5] dark:ring-violet-400/30">
+      <span aria-hidden="true">{initials(name)}</span>
+      {url && <img key={url} src={url} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 size-full object-cover" onError={() => setIndex(current => current === index ? current + 1 : current)} />}
+      {url && <span aria-hidden="true" className="absolute inset-0 grid place-items-center bg-slate-950/45 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"><Search size={18} /></span>}
+    </button>
   );
 }
 
-// The AI's photo for a visit: face (or person) thumbnail; clicking opens the full camera frame.
-function VisitPhoto({ images }) {
-  const thumb = images?.face || images?.person || images?.frame;
-  if (!thumb) return null;
-  return (
-    <a href={images.frame || thumb} target="_blank" rel="noreferrer" className="movement-visit-photo" title="Open camera frame" aria-label="Open camera frame">
-      <img src={thumb} alt="" loading="lazy" referrerPolicy="no-referrer" onError={event => { event.currentTarget.parentElement.hidden = true; }} />
-    </a>
-  );
-}
+function SnapshotImage({ urls, name, onPreview, grid }) {
+  const [index, setIndex] = useState(0);
+  const url = urls[index];
+  const thumbnailClass = 'relative grid h-9 w-11 place-items-center overflow-hidden rounded-md bg-[var(--bg2)]';
 
-function MovementGridCard({ visit, employee, isToday }) {
-  const image = visit.images?.frame || visit.images?.person || visit.images?.face;
-  const live = isToday && visit.status === 'open';
-  const details = [
-    { label: 'Employee', value: visit.employeeName || employeeName(employee), Icon: UserRound },
-    { label: 'Camera', value: visit.cameraName, Icon: Video },
-    { label: 'NVR', value: visit.nvrName || '—', Icon: Server },
-    { label: 'Identified by', value: visit.source === 'FACE' ? 'Face' : 'Appearance', Icon: visit.source === 'FACE' ? ScanFace : Shirt },
-    { label: 'Start', value: moment.parseZone(visit.start).format('DD MMM YYYY, HH:mm:ss'), Icon: Clock3 },
-    { label: 'End', value: live ? 'Now' : moment.parseZone(visit.end).format('DD MMM YYYY, HH:mm:ss'), Icon: Clock3 },
-    { label: 'Duration', value: formatDuration(visit.durationSec), Icon: Clock3 },
-  ];
-  return (
-    <li className="movement-grid-card">
-      {image ? (
-        <a className="movement-grid-image" href={image} target="_blank" rel="noreferrer" aria-label={`Open movement image for ${details[0].value}`}>
-          <img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" />
-        </a>
-      ) : (
-        <div className="movement-grid-image movement-grid-image-empty"><UserRound size={32} aria-hidden="true" /><span>No image available</span></div>
-      )}
-      <div className="movement-grid-details">
-        {details.map(({ label, value, Icon }) => (
-          <div className="movement-grid-detail" key={label}>
-            <span className="movement-grid-detail-label"><Icon size={14} aria-hidden="true" /> {label}</span>
-            <span className="movement-grid-detail-value">{value}</span>
-          </div>
-        ))}
-        <div className="movement-grid-detail">
-          <span className="movement-grid-detail-label">Status</span>
-          <span className="movement-grid-detail-value">{live ? 'Live' : visit.status === 'cancelled' ? 'Cancelled' : 'Closed'}</span>
-        </div>
-        {(visit.clippedStart || visit.clippedEnd) && <p className="movement-grid-note">
-          {visit.clippedStart ? 'Continued from previous day' : 'Continues next day'}
-        </p>}
+  if (!url) {
+    return grid ? (
+      <div className="grid aspect-video place-content-center gap-2 bg-violet-100 text-center dark:bg-[#172442]">
+        <Video size={26} aria-hidden="true" />
+        <span>{urls.length ? 'Snapshot could not be loaded' : 'No snapshot was saved'}</span>
       </div>
-    </li>
+    ) : <span className={thumbnailClass} title={urls.length ? 'Snapshot could not be loaded' : 'No snapshot was saved'}>{initials(name)}</span>;
+  }
+
+  return (
+    <button type="button" className={`${grid ? 'grid aspect-video w-full place-items-center overflow-hidden' : thumbnailClass} cursor-pointer`} onClick={() => onPreview(url)} aria-label={`Preview capture for ${name}`}>
+      <img key={url} src={url} alt="" loading="lazy" referrerPolicy="no-referrer"
+        className={grid ? undefined : 'absolute inset-0 size-full object-cover'}
+        onError={() => setIndex(current => current === index ? current + 1 : current)} />
+    </button>
   );
 }
 
-const ResultSection = ({ title, children }) => (
-  <section className="movement-result-section">
-    <h3>{title}</h3>
-    {children}
-  </section>
-);
 
 const Message = ({ children }) => (
   <div className="flex flex-col items-center justify-center gap-2 py-16 text-center text-sm text-[var(--tx2)]">{children}</div>
 );
 
 export default function MovementHistory() {
+  const { theme } = useTheme();
   const { timezone } = useTimezone();
-  const [mode, setMode] = useState(FACE_TRACKING);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const personId = searchParams.get('personId') || '';
+  const linkedDate = /^\d{4}-\d{2}-\d{2}-\d+$/.test(personId) && personId.slice(0, 10);
+  const hasLinkedPerson = Boolean(linkedDate && moment(linkedDate, 'YYYY-MM-DD', true).isValid());
+  const demoAnonymous = import.meta.env.DEV && searchParams.get('demo') === 'anonymous';
+  const [selectedMode, setMode] = useState(() => demoAnonymous ? ANONYMOUS_TRACKING : FACE_TRACKING);
+  const mode = hasLinkedPerson ? ANONYMOUS_TRACKING : selectedMode;
+  const clearLinkedPerson = () => {
+    if (!hasLinkedPerson) return;
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.delete('personId');
+      return next;
+    });
+  };
   const [employee, setEmployee] = useState(null);
-  const [viewMode, setViewMode] = useState('grid');
+  const [expandedEmployees, setExpandedEmployees] = useState(() => new Set());
   const [page, setPage] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [cameraFilter, setCameraFilter] = useState([]);
+  const [nvrFilter, setNvrFilter] = useState([]);
   const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_PAGE_SIZE);
-  const [goToPage, setGoToPage] = useState('');
-  const [pickedDate, setPickedDate] = useState(null); // null = today, which follows the site time zone
+  const [dateRange, setDateRange] = useState(null);
+  const [anonymousFilterReset, setAnonymousFilterReset] = useState(0);
+  const [anonymousFiltersActive, setAnonymousFiltersActive] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [result, setResult] = useState({ status: 'idle' });
+  const [preview, setPreview] = useState(null);
+  const [lastViewed, setLastViewed] = useState(null);
+  const lastViewedRow = useRef(null);
+  useEffect(() => {
+    if (lastViewed) lastViewedRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [lastViewed]);
   const requestId = useRef(0);
+  const cachedDays = useRef(null);
+  const [autoRefreshPreference, setAutoRefresh] = useState(null);
+  const [refreshInterval, setRefreshInterval] = useState(60);
 
   const anonymous = mode === ANONYMOUS_TRACKING;
   const displayTimezone = anonymous ? 'Asia/Kolkata' : timezone;
   const today = moment.tz(displayTimezone).format('YYYY-MM-DD');
-  const day = pickedDate && pickedDate <= today ? pickedDate : today;
-  const isToday = day === today;
+  const endDate = hasLinkedPerson ? linkedDate : dateRange?.end || today;
+  const startDate = hasLinkedPerson ? linkedDate : dateRange?.start || endDate;
+  const day = endDate;
+  const isToday = endDate === today;
+  const autoRefresh = autoRefreshPreference ?? isToday;
   const selectedId = anonymous ? null : employee?._id;
-  const resultKey = `${mode}:${selectedId || ''}:${day}:${displayTimezone}`;
-  useEffect(() => { setPage(0); setGoToPage(''); }, [resultKey]);
+  const resultKey = `${mode}:${selectedId || ''}:${startDate}:${endDate}:${displayTimezone}`;
+  useEffect(() => { setPage(0); setCameraFilter([]); setNvrFilter([]); setExpandedEmployees(new Set()); }, [resultKey]);
 
-  const load = useCallback(async ({ quiet = false } = {}) => {
+  const load = useCallback(async ({ quiet = false, latestOnly = false } = {}) => {
     const id = ++requestId.current;
     if (anonymous) return;
     if (!quiet) setResult({ status: 'loading', key: resultKey });
     try {
-      const res = await api.get('/movement', { params: { userId: selectedId || undefined, date: day, tz: displayTimezone } });
-      if (id === requestId.current) setResult({ status: 'ready', key: resultKey, data: unwrap(res) });
+      const reuseHistory = latestOnly && cachedDays.current?.key === resultKey;
+      const days = reuseHistory ? cachedDays.current.days.slice(0, -1) : [];
+      for (let cursor = moment(reuseHistory ? endDate : startDate); cursor.format('YYYY-MM-DD') <= endDate;) {
+        const batch = [];
+        while (batch.length < 5 && cursor.format('YYYY-MM-DD') <= endDate) {
+          batch.push(cursor.format('YYYY-MM-DD'));
+          cursor.add(1, 'day');
+        }
+        days.push(...await Promise.all(batch.map(async date => unwrap(await api.get('/movement', {
+          params: { userId: selectedId || undefined, date, tz: displayTimezone },
+        })))));
+        if (id !== requestId.current) return;
+      }
+      cachedDays.current = { key: resultKey, days };
+      setResult({ status: 'ready', key: resultKey, data: mergeMovementDays(days) });
     } catch (error) {
       if (id !== requestId.current) return;
       const denied = error?.response?.status === 403;
       if (quiet && !denied) return; // a failed background refresh keeps the last data on screen
       setResult({ status: denied ? 'denied' : 'error', key: resultKey });
     }
-  }, [anonymous, selectedId, day, displayTimezone, resultKey]);
+  }, [anonymous, selectedId, startDate, endDate, displayTimezone, resultKey]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    if (anonymous || !isToday) return undefined;
-    const timer = setInterval(() => load({ quiet: true }), REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [anonymous, isToday, load]);
+    if (anonymous || !autoRefresh || refreshInterval <= 0) return undefined;
+    let stopped = false;
+    let timer;
+    const tick = async () => {
+      if (cachedDays.current?.key === resultKey) await load({ quiet: true, latestOnly: isToday });
+      if (!stopped) timer = setTimeout(tick, refreshInterval * 1000);
+    };
+    timer = setTimeout(tick, refreshInterval * 1000);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [anonymous, isToday, autoRefresh, refreshInterval, load, resultKey]);
 
   const status = result.key === resultKey ? result.status : 'loading';
   const data = status === 'ready' ? result.data : null;
-  const zoneLabel = anonymous ? 'IST' : moment.tz(displayTimezone).zoneAbbr();
   const cameras = data?.timePerCamera || [];
-  const maxCameraSec = Math.max(1, ...cameras.map((camera) => camera.totalSec));
-  const visits = data?.visits || [];
-  const pageCount = Math.max(1, Math.ceil(visits.length / rowsPerPage));
+  const allVisits = data?.visits || [];
+  const [cameraSearch, setCameraSearch] = useState('');
+  const employeeTotals = new Map();
+  for (const visit of allVisits) {
+    const key = visit.employeeId || selectedId || visit.employeeName || visit.visitId;
+    const total = employeeTotals.get(key) || {
+      name: visit.employeeName || data?.personName || employeeName(employee),
+      duration: 0,
+      sightings: 0,
+    };
+    total.duration += Number(visit.durationSec) || 0;
+    total.sightings += 1;
+    employeeTotals.set(key, total);
+  }
+  const busiestCamera = cameras.reduce((best, camera) => !best || camera.totalSec > best.totalSec ? camera : best, null);
+  const topEmployee = [...employeeTotals.values()].reduce((best, person) => !best || person.duration > best.duration ? person : best, null);
+  const cameraShare = busiestCamera && data.totalTrackedSec > 0 ? Math.round(busiestCamera.totalSec / data.totalTrackedSec * 100) : 0;
+  const visibleCameras = cameras.filter(camera => (camera.cameraName || '').toLowerCase().includes(cameraSearch.trim().toLowerCase()));
+  const nvrKey = visit => String(visit.nvrId ?? visit.nvrName ?? '');
+  const nvrOptions = new Map(allVisits.filter(visit => nvrKey(visit)).map(visit => [nvrKey(visit), visit.nvrName || nvrKey(visit)]));
+  const nvrVisits = nvrFilter.length ? allVisits.filter(visit => nvrFilter.includes(nvrKey(visit))) : allVisits;
+  const cameraOptions = new Map(nvrVisits.filter(visit => visit.cameraId != null).map(visit => [String(visit.cameraId), visit.cameraName]));
+  const activeFilterCount = nvrFilter.length + cameraFilter.length;
+  const query = searchQuery.trim().toLocaleLowerCase();
+  const hasActiveFilters = startDate !== today || endDate !== today || hasLinkedPerson ||
+    (anonymous ? anonymousFiltersActive || day !== endDate : Boolean(query || employee || activeFilterCount));
+  const visits = nvrVisits.filter(visit => {
+    if (cameraFilter.length && !cameraFilter.includes(String(visit.cameraId))) return false;
+    if (!query) return true;
+    return [
+      visit.employeeName || data?.personName || employeeName(employee),
+      visit.nvrName,
+      visit.cameraName,
+      visit.source === 'FACE' ? 'Face' : 'Appearance',
+    ].some(value => String(value ?? '').toLocaleLowerCase().includes(query));
+  });
+  const isEmpty = !anonymous && status === 'ready' && visits.length === 0;
+  const groupedVisits = new Map();
+  for (const visit of [...visits].sort((a, b) => Date.parse(a.start) - Date.parse(b.start))) {
+    const key = visit.employeeId || selectedId || visit.employeeName || visit.visitId;
+    if (!groupedVisits.has(key)) groupedVisits.set(key, []);
+    groupedVisits.get(key).push(visit);
+  }
+  const firstVisits = [...groupedVisits].map(([employeeKey, sightings]) => ({ ...sightings[0], employeeKey }));
+  const pageCount = Math.max(1, Math.ceil(firstVisits.length / rowsPerPage));
   const visiblePage = Math.min(page, pageCount - 1);
-  const pageVisits = visits.slice(visiblePage * rowsPerPage, (visiblePage + 1) * rowsPerPage);
-  const firstPageButton = Math.max(0, Math.min(visiblePage - 2, pageCount - 5));
-  const pageButtons = Array.from({ length: Math.min(5, pageCount) }, (_, index) => firstPageButton + index);
-  const path = visits.filter((visit, index) => visit.cameraId !== visits[index - 1]?.cameraId);
+  const orderedVisits = firstVisits;
+  const rangeLabel = startDate === endDate ? moment(startDate).format('DD MMM YYYY') : `${moment(startDate).format('DD MMM YYYY')} – ${moment(endDate).format('DD MMM YYYY')}`;
+  const timePattern = startDate === endDate ? 'h:mm:ss A' : 'DD MMM YYYY, h:mm:ss A';
+  const exportLogs = async format => {
+    setExporting(true);
+    try {
+      const headers = ['Employee', 'NVR', 'Camera', 'Detected by', 'Start', 'End', 'Duration', 'Snapshot'];
+      const exportVisits = orderedVisits.flatMap(first => groupedVisits.get(first.employeeKey));
+      const links = exportVisits.map(visit => {
+        for (const url of snapshotUrls(visit.images, true)) {
+          try {
+            const target = new URL(url, window.location.origin);
+            if (target.protocol === 'https:' || target.protocol === 'http:') return target.href;
+          } catch {
+            continue;
+          }
+        }
+        return null;
+      });
+      const rows = exportVisits.map((visit, index) => [
+        visit.employeeName || data?.personName || employeeName(employee),
+        visit.nvrName || '',
+        visit.cameraName || '',
+        visit.source === 'FACE' ? 'Face' : 'Appearance',
+        moment.parseZone(visit.start).format('DD MMM YYYY, h:mm:ss A'),
+        moment.parseZone(visit.end).format('DD MMM YYYY, h:mm:ss A'),
+        formatDuration(visit.durationSec, { showSeconds: true }),
+        links[index] ? 'View snapshot' : 'Unavailable',
+      ]);
+      const filename = `movement-history-${startDate}-to-${endDate}`;
+      const subtitle = `${startDate} to ${endDate} | ${rows.length} sightings | ${displayTimezone}`;
+      if (format === 'Excel') {
+        const module = await import('xlsx-js-style');
+        const XLSX = module.default || module;
+        const workbook = XLSX.utils.book_new();
+        const sheet = XLSX.utils.aoa_to_sheet([['Movement History'], [subtitle], headers, ...rows]);
+        sheet['!merges'] = [0, 1].map(row => ({ s: { r: row, c: 0 }, e: { r: row, c: 7 } }));
+        sheet['!cols'] = [26, 14, 23, 17, 29, 29, 13, 18].map(wch => ({ wch }));
+        sheet['!rows'] = [{ hpt: 28 }, { hpt: 20 }, { hpt: 22 }];
+        sheet['!autofilter'] = { ref: `A3:H${rows.length + 3}` };
+        sheet.A1.s = { font: { bold: true, sz: 18, color: { rgb: 'FFFFFF' } }, fill: { patternType: 'solid', fgColor: { rgb: '31205C' } }, alignment: { vertical: 'center' } };
+        sheet.A2.s = { font: { color: { rgb: '513F76' } }, fill: { patternType: 'solid', fgColor: { rgb: 'F0EAFE' } }, alignment: { vertical: 'center' } };
+        headers.forEach((_, c) => {
+          sheet[XLSX.utils.encode_cell({ r: 2, c })].s = {
+            font: { bold: true, color: { rgb: 'FFFFFF' } },
+            fill: { patternType: 'solid', fgColor: { rgb: '5B38A6' } },
+            alignment: { vertical: 'center' },
+          };
+        });
+        links.forEach((url, index) => {
+          if (!url) return;
+          const cell = sheet[`H${index + 4}`];
+          cell.l = { Target: url, Tooltip: 'Open captured snapshot' };
+          cell.s = { font: { color: { rgb: '4F26A2' }, underline: true } };
+        });
+        XLSX.utils.book_append_sheet(workbook, sheet, 'Movement history');
+        XLSX.writeFile(workbook, `${filename}.xlsx`);
+      } else {
+        const [{ jsPDF }, { default: autoTable }, { drawReportHeader, reportTableOptions }] = await Promise.all([
+          import('jspdf'),
+          import('jspdf-autotable'),
+          import('@/pages/IncidentLogs/pdfReportTemplate'),
+        ]);
+        const doc = new jsPDF({ orientation: 'landscape' });
+        await drawReportHeader(doc, { title: 'Movement History Report', subtitle });
+        const serials = orderedVisits.flatMap((first, index) =>
+          groupedVisits.get(first.employeeKey).map((_, visitIndex) => visitIndex === 0 ? index + 1 : '')
+        );
+        const pdfHeaders = ['S No', ...headers];
+        const snapshotColumn = pdfHeaders.length - 1;
+        autoTable(doc, {
+          ...reportTableOptions,
+          head: [pdfHeaders],
+          body: rows.map((row, index) => [serials[index], ...row]),
+          didParseCell: ({ section, column, row, cell }) => {
+            if (section === 'body' && column.index === snapshotColumn && links[row.index]) {
+              cell.styles.textColor = [79, 38, 162];
+              cell.styles.fontStyle = 'bold';
+            }
+          },
+          didDrawCell: ({ section, column, row, cell }) => {
+            const url = links[row.index];
+            if (section === 'body' && column.index === snapshotColumn && url) doc.link(cell.x, cell.y, cell.width, cell.height, { url });
+          },
+        });
+        doc.save(`${filename}.pdf`);
+      }
+    } catch {
+      toast.error('Could not export movement history.');
+    } finally {
+      setExporting(false);
+    }
+  };
+  const previewVisits = orderedVisits.flatMap(first => groupedVisits.get(first.employeeKey)).flatMap(visit => {
+    const [url] = snapshotUrls(visit.images);
+    return url ? [{ visitId: visit.visitId, url }] : [];
+  });
+  const previewIndex = preview ? previewVisits.findIndex(visit => visit.visitId === preview.visitId) : -1;
+  const movePreview = offset => {
+    const next = previewIndex >= 0 ? previewVisits[previewIndex + offset] : null;
+    if (next) setPreview(next);
+  };
+  const closePreview = () => {
+    if (previewIndex >= 0) {
+      const groupIndex = orderedVisits.findIndex(first =>
+        groupedVisits.get(first.employeeKey).some(visit => visit.visitId === preview.visitId)
+      );
+      if (groupIndex >= 0) {
+        const key = orderedVisits[groupIndex].employeeKey;
+        setExpandedEmployees(current => new Set([...current, key]));
+        setPage(Math.floor(groupIndex / rowsPerPage));
+        setLastViewed({ visitId: preview.visitId, resultKey });
+      }
+    }
+    setPreview(null);
+  };
+  const pageEmployees = orderedVisits.slice(visiblePage * rowsPerPage, (visiblePage + 1) * rowsPerPage);
+  const palette = theme === 'dark' ? DARK_CAMERA_COLORS : CAMERA_COLORS;
+  const cameraColors = new Map(cameras.map((camera, index) => [String(camera.cameraId), palette[index % palette.length]]));
+  const cameraColor = visit => cameraColors.get(String(visit.cameraId)) || palette[0];
+  const bounds = visits.reduce(({ first, last }, visit) => ({
+    first: Math.min(first, Date.parse(visit.start)),
+    last: Math.max(last, Date.parse(visit.end)),
+  }), { first: Infinity, last: -Infinity });
+  const rangeStart = Number.isFinite(bounds.first) ? moment.tz(bounds.first, displayTimezone).startOf('hour').valueOf() : moment.tz(startDate, displayTimezone).valueOf();
+  const rangeEnd = Number.isFinite(bounds.last) ? moment.tz(bounds.last, displayTimezone).startOf('hour').add(1, 'hour').valueOf() : moment.tz(endDate, displayTimezone).add(1, 'day').valueOf();
+  const timelinePercent = value => Math.max(0, Math.min(100, (Date.parse(value) - rangeStart) / (rangeEnd - rangeStart) * 100));
+  const toggleEmployee = key => setExpandedEmployees(current => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
   const currentLocation = data?.currentLocation;
-
   return (
-    <div className="movement-history" data-face-auth={!anonymous}>
-      <div className="movement-history-content">
-        <div className="movement-filters movement-mode-filters" data-anonymous={anonymous}>
-          <label className="min-w-0">
-            <span className="movement-filter-label">Tracking mode</span>
-            <select className="movement-select w-full" value={mode} onChange={event => setMode(event.target.value)}>
-              {TRACKING_MODES.map(({ value, label }) => <option key={value} value={value}>{value === FACE_TRACKING ? 'With Face Auth' : label}</option>)}
-            </select>
-          </label>
-          {!anonymous && <EmployeePicker value={employee} onChange={setEmployee} />}
-          <div className="min-w-0" role="group" aria-labelledby="movement-date-label">
-            <span id="movement-date-label" className="movement-filter-label">Date</span>
-            <SingleDatePicker
+    <div className="flex w-full min-w-0 flex-auto flex-col bg-[linear-gradient(160deg,#f8f5ff,#eceeff_55%,#faf2ff)] p-3 text-sm leading-[1.45] text-[#1b1540] sm:p-5 dark:bg-[linear-gradient(160deg,#1b1450,#0b1220_34%)] dark:text-[#f8fafc]">
+      <div className="flex w-full min-w-0 flex-auto flex-col">
+        {!anonymous && (
+          <section className="mb-[18px] grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Movement summary" aria-busy={status === 'loading'}>
+            {[
+              { label: 'Employees tracked', value: employeeTotals.size, caption: 'Employees detected', Icon: Users, tone: 'from-white to-[#eff6ff] border-blue-100 border-t-blue-400 dark:from-[#111c35] dark:to-[#172b4d] dark:border-[#263653] dark:border-t-sky-500', ink: 'text-blue-800 dark:text-sky-200', tint: 'bg-blue-100 text-blue-700 dark:bg-sky-400/15 dark:text-sky-300' },
+              { label: 'Cameras visited', value: cameras.length, caption: 'Cameras with recorded activity', Icon: Video, tone: 'from-white to-[#fff7ed] border-orange-100 border-t-orange-400 dark:from-[#111c35] dark:to-[#35271f] dark:border-[#263653] dark:border-t-amber-500', ink: 'text-orange-800 dark:text-amber-200', tint: 'bg-orange-100 text-orange-700 dark:bg-amber-400/15 dark:text-amber-300' },
+              { label: 'Busiest camera', value: busiestCamera ? formatDuration(busiestCamera.totalSec, { showSeconds: true }) : '—', caption: busiestCamera ? `${busiestCamera.cameraName} · ${cameraShare}% of tracked time` : 'No camera activity', Icon: Video, tone: 'from-white to-[#ecfdf5] border-emerald-100 border-t-emerald-400 dark:from-[#111c35] dark:to-[#142e30] dark:border-[#263653] dark:border-t-emerald-500', ink: 'text-emerald-800 dark:text-emerald-200', tint: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300' },
+              { label: 'Most time on camera', value: topEmployee ? formatDuration(topEmployee.duration, { showSeconds: true }) : '—', caption: topEmployee ? `${topEmployee.name} · ${topEmployee.sightings} ${topEmployee.sightings === 1 ? 'sighting' : 'sightings'}` : 'No employee sightings', Icon: Clock3, tone: 'from-white to-[#f5f0ff] border-violet-100 border-t-violet-500 dark:from-[#111c35] dark:to-[#281e47] dark:border-[#263653] dark:border-t-violet-500', ink: 'text-violet-800 dark:text-violet-200', tint: 'bg-violet-100 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300' },
+            ].map(({ label, value, caption, Icon, tint, tone, ink }) => (
+              <div key={label} className={`min-w-0 rounded-[20px] border border-t-2 bg-gradient-to-br p-4 shadow-sm ${tone}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <h2 className="pt-1 text-sm font-semibold text-[#6b6590] dark:text-[#94a3b8]">{label}</h2>
+                  <span className={`grid size-[42px] shrink-0 place-items-center rounded-xl ring-1 ring-inset ring-current/10 ${tint}`}><Icon size={20} aria-hidden="true" /></span>
+                </div>
+                <strong className={`block text-[30px] leading-tight font-extrabold tracking-tight tabular-nums ${ink}`}>{status === 'ready' ? value : '—'}</strong>
+                <p className="mt-1 break-words text-xs text-[#6b6590] dark:text-[#94a3b8]">{status === 'ready' ? caption : '\u00a0'}</p>
+                {label === 'Cameras visited' && cameras.length > 0 && (
+                  <Popover onOpenChange={open => { if (!open) setCameraSearch(''); }}>
+                    <PopoverTrigger asChild>
+                      <button type="button" className="mt-2 cursor-pointer text-xs font-bold text-violet-700 hover:underline dark:text-violet-300">View all cameras</button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-[min(20rem,calc(100vw-2rem))] rounded-2xl p-3">
+                      <label className="flex items-center gap-2 rounded-xl border border-[var(--bd)] bg-[var(--bg2)] px-3 transition-colors focus-within:border-violet-400 dark:focus-within:border-violet-300/70">
+                        <Search size={15} aria-hidden="true" />
+                        <input type="search" aria-label="Search cameras" placeholder="Search cameras…" value={cameraSearch} onChange={event => setCameraSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent py-2 text-sm focus:outline-none focus-visible:outline-none focus-visible:ring-0" />
+                      </label>
+                      <ul className="mt-2 max-h-[min(16rem,40vh)] divide-y divide-[var(--bd)] overflow-y-auto overscroll-contain [scrollbar-color:#a78bfa_transparent] [scrollbar-width:thin]" aria-label="Camera durations">
+                        {visibleCameras.map(camera => (
+                          <li key={camera.cameraId} className="flex items-center gap-2 py-2 text-sm">
+                            <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: cameraColor(camera) }} aria-hidden="true" />
+                            <span className="min-w-0 flex-1 break-words">{camera.cameraName}</span>
+                            <strong className="whitespace-nowrap tabular-nums">{formatDuration(camera.totalSec, { showSeconds: true })}</strong>
+                          </li>
+                        ))}
+                      </ul>
+                      {!visibleCameras.length && <p className="px-1 py-3 text-sm text-[var(--tx2)]">No cameras match your search.</p>}
+                    </PopoverContent>
+                  </Popover>
+                )}
+              </div>
+            ))}
+          </section>
+        )}
+        <div className="flex min-w-0 flex-auto flex-col">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-200/70 bg-white/55 p-2.5 dark:border-[#263653] dark:bg-[#111c35]/75">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            {!anonymous && (
+              <div className="flex h-10 w-56 max-w-full items-center gap-2 rounded-full border border-[#e4dcfa] bg-white/80 px-4 focus-within:border-violet-500 dark:border-[#263653] dark:bg-[#111c35]">
+                <Search size={15} className="shrink-0 text-[var(--tx3)]" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={event => { setSearchQuery(event.target.value); setPage(0); }}
+                  aria-label="Search movement logs"
+                  placeholder="Search employee..."
+                  className="w-full min-w-0 bg-transparent text-xs text-[var(--tx)] outline-none placeholder:text-[var(--tx3)]"
+                />
+              </div>
+            )}
+            <fieldset>
+                    <legend className="sr-only">Tracking mode</legend>
+              <div className="inline-flex flex-wrap gap-1 rounded-xl border border-violet-200 bg-white/80 p-1 dark:border-[#263653] dark:bg-[#111c35]">
+                {TRACKING_MODES.map(({ value }) => (
+                  <button key={value} type="button" aria-pressed={mode === value} onClick={() => { clearLinkedPerson(); setMode(value); }} className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-violet-900 transition-colors hover:bg-violet-100 aria-pressed:bg-gradient-to-r aria-pressed:from-[#7c3aed] aria-pressed:to-[#a855f7] aria-pressed:text-white aria-pressed:shadow-sm dark:text-violet-200 dark:hover:bg-violet-500/20">
+                    {value === FACE_TRACKING ? <ShieldCheck size={17} aria-hidden="true" /> : <EyeOff size={17} aria-hidden="true" />}
+                    {value === FACE_TRACKING ? 'With face auth' : 'Without face auth'}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            {!anonymous && <div className="w-52"><EmployeePicker value={employee} onChange={setEmployee} /></div>}
+          <div role="group" aria-labelledby="movement-date-filter-label" className="[&_button:first-child]:rounded-full [&_button:first-child]:border-violet-200 [&_button:first-child]:bg-violet-50 [&_button:first-child]:text-violet-900 [&_button:first-child_svg]:text-violet-500 dark:[&_button:first-child]:border-violet-400/35 dark:[&_button:first-child]:bg-[#22183e] dark:[&_button:first-child]:text-violet-100 dark:[&_button:first-child_svg]:text-violet-300">
+            <span id="movement-date-filter-label" className="sr-only">Date</span>
+            {anonymous ? <SingleDatePicker
               value={day}
               maxDate={today}
               minDate={moment.tz(displayTimezone).subtract(RETENTION_DAYS, 'days').format('YYYY-MM-DD')}
-              onChange={(date) => setPickedDate(date === today ? null : date)}
-            />
+              onChange={date => {
+                clearLinkedPerson();
+                setDateRange({ start: date, end: date });
+              }}
+            /> : <PresetDateRangePicker
+              startDate={startDate}
+              endDate={endDate}
+              maxDate={today}
+              minDate={moment.tz(displayTimezone).subtract(RETENTION_DAYS, 'days').format('YYYY-MM-DD')}
+              onRangeChange={({ start, end }) => {
+                clearLinkedPerson();
+                setMode(mode);
+                setDateRange(start && end ? { start: moment(start).format('YYYY-MM-DD'), end: moment(end).format('YYYY-MM-DD') } : null);
+              }}
+            />}
           </div>
-          <span className="movement-timezone"><Clock3 size={14} aria-hidden="true" /> Times in {zoneLabel}</span>
+            {hasActiveFilters && <button type="button" className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500 dark:border-rose-400/35 dark:bg-rose-950/40 dark:text-rose-200 dark:hover:bg-rose-900/50" onClick={() => {
+              clearLinkedPerson();
+              setMode(mode);
+              setSearchQuery('');
+              setEmployee(null);
+              setDateRange(null);
+              setNvrFilter([]);
+              setCameraFilter([]);
+              setPage(0);
+              setAnonymousFilterReset(current => current + 1);
+            }}><X size={14} aria-hidden="true" /> Clear</button>}
+          </div>
+          <div className="ml-auto flex flex-wrap items-center gap-3">
+            {!anonymous && (
+              <div className="[&>div>div]:rounded-xl [&>div>div]:border-violet-200 [&>div>div]:bg-violet-50 [&_button_svg]:text-violet-600 [&_button:hover]:bg-violet-100 dark:[&>div>div]:border-violet-400/35 dark:[&>div>div]:bg-[#22183e] dark:[&_button_svg]:text-violet-300 dark:[&_button:hover]:bg-violet-500/20">
+                <AutoRefreshComponent isActive={autoRefresh} onActiveChange={setAutoRefresh} refreshInterval={refreshInterval} onIntervalChange={setRefreshInterval} onManualRefresh={() => load()} />
+              </div>
+            )}
+            {!anonymous && ['PDF', 'Excel'].map(format => (
+              <button key={format} type="button" disabled={exporting || !visits.length} onClick={() => exportLogs(format)} className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl px-4 text-xs font-bold text-white shadow-sm transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 ${format === 'PDF' ? 'bg-gradient-to-br from-[#ff6b66] to-[#d94343]' : 'bg-gradient-to-br from-[#008c60] to-[#007348]'}`}>
+                <Download size={15} aria-hidden="true" />{format}
+              </button>
+            ))}
+            {!anonymous && <Popover>
+              <PopoverTrigger asChild>
+                <button type="button" className={`${pill} border-[#b45cf6] bg-white/80 text-[#7a2fdc] hover:bg-violet-100 dark:border-[#6d5df5] dark:bg-[#111c35] dark:text-[#c4b5fd] dark:hover:bg-[#1c2a4d]`}>
+                  <Filter size={15} aria-hidden="true" /> Filters
+                  {activeFilterCount > 0 && <span className="rounded-full bg-[var(--bg1solid)] px-1.5">{activeFilterCount}</span>}
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-[min(20rem,calc(100vw-2rem))] rounded-xl p-4">
+                <div className="mb-4 flex items-center justify-between">
+                  <h2 className="font-semibold text-[var(--tx)]">Filters</h2>
+                  {activeFilterCount > 0 && <button type="button" className="cursor-pointer text-xs font-semibold text-[var(--brand)] hover:underline" onClick={() => { setNvrFilter([]); setCameraFilter([]); setPage(0); }}>Clear filters</button>}
+                </div>
+                <div className="space-y-3">
+                  <MultiSelect
+                    options={[...nvrOptions].map(([id, label]) => ({ id, label }))}
+                    value={nvrFilter}
+                    onChange={ids => { setNvrFilter(ids); setCameraFilter([]); setPage(0); }}
+                    placeholder="All NVRs"
+                    searchPlaceholder="Search NVRs..."
+                    searchable
+                    className="w-full"
+                    maxHeight="max-h-40"
+                    inlineDropdown
+                    msg="No NVRs found"
+                  />
+                  <MultiSelect
+                    options={[...cameraOptions].map(([id, label]) => ({ id, label: label || id }))}
+                    value={cameraFilter}
+                    onChange={ids => { setCameraFilter(ids); setPage(0); }}
+                    placeholder="All cameras"
+                    searchPlaceholder="Search cameras..."
+                    searchable
+                    className="w-full"
+                    maxHeight="max-h-40"
+                    inlineDropdown
+                    msg="No cameras found"
+                  />
+                </div>
+              </PopoverContent>
+            </Popover>}
+          </div>
         </div>
-
-        {anonymous && <AnonymousPeople key={day} date={day} isToday={isToday} />}
+        <div className={anonymous ? 'flex min-w-0 flex-auto flex-col' : `${surface} flex flex-auto flex-col rounded-[22px] p-3 sm:p-[18px]`}>
+        {!anonymous && (
+          <header className="mb-3 flex flex-wrap items-center gap-2.5">
+            <Users size={22} className="text-[#7c3aed] dark:text-[#a78bfa]" aria-hidden="true" />
+            <h2 id="movement-employee-title" className="text-[19px] font-extrabold">Movement log</h2>
+            {status === 'ready' && (
+              <span className="rounded-full bg-[#efe5ff] px-3 py-1 text-xs font-bold text-[#7a2fdc] dark:bg-[#1c2a4d] dark:text-[#c4b5fd]">
+                {visits.length} {visits.length === 1 ? 'sighting' : 'sightings'}
+              </span>
+            )}
+          </header>
+        )}
+        {isEmpty && (
+          <section className="flex min-h-72 flex-auto flex-col items-center justify-center px-4 py-12 text-center" aria-labelledby="movement-empty-title">
+            <div className="mb-4 grid size-16 place-items-center rounded-full border border-[var(--bd)] bg-[var(--bg2)] text-[var(--tx3)]">
+              <SearchX size={26} aria-hidden="true" />
+            </div>
+            <h2 id="movement-empty-title" className="text-lg font-semibold text-[var(--tx)]">No movement found</h2>
+            <p className="mt-1.5 max-w-sm text-sm text-[var(--tx3)]">
+              {query ? 'No sightings match your search. Try a different search term.' : <>No movement was recorded{employee ? ` for ${data.personName || employeeName(employee)}` : ''} for {rangeLabel}. {activeFilterCount ? 'Try changing the NVR or camera filters.' : 'Try selecting another date range.'}</>}
+            </p>
+          </section>
+        )}
+        {hasLinkedPerson && (
+          <section className="mt-3 rounded-[22px] border border-[#e4dcfa] bg-white/80 p-4 dark:border-[#263653] dark:bg-[#111c35]">
+            <button type="button" className="mb-3 text-sm text-[var(--brand)] underline"
+              onClick={() => { setMode(ANONYMOUS_TRACKING); setDateRange({ start: day, end: day }); clearLinkedPerson(); }}>
+              All tracked people
+            </button>
+            <PersonVisits key={personId} person={{ personId }} date={day} isToday={isToday} />
+          </section>
+        )}
+        {anonymous && !hasLinkedPerson && (
+          <AnonymousPeople key={`${day}:${anonymousFilterReset}`} date={day} isToday={day === today} demo={demoAnonymous} onFiltersActiveChange={setAnonymousFiltersActive} />
+        )}
         {!anonymous && status === 'loading' && (
           <Message><Loader2 className="w-7 h-7 text-[var(--brand)] motion-safe:animate-spin" /><span role="status">Loading movement history…</span></Message>
         )}
-
         {!anonymous && status === 'denied' && (
           <Message>You don&apos;t have permission to view this movement history.</Message>
         )}
@@ -288,140 +702,111 @@ export default function MovementHistory() {
           </Message>
         )}
 
-        {!anonymous && status === 'ready' && visits.length === 0 && (
-          <Message>
-            <span>{employee
-              ? `No movement recorded for ${data.personName || employeeName(employee)} on ${moment(day).format('DD MMM YYYY')}.`
-              : `No employee movement recorded on ${moment(day).format('DD MMM YYYY')}.`}</span>
-            <span className="text-xs text-[var(--tx3)]">The person is tracked after being identified at an entrance camera.</span>
-          </Message>
-        )}
 
         {!anonymous && status === 'ready' && visits.length > 0 && (
-          <section className="movement-section movement-results" key={resultKey} aria-labelledby="movement-employee-title">
-            <div className="movement-results-header">
-              <h2 id="movement-employee-title">{employee ? `${data.personName || employeeName(employee)}’s movement` : 'All employees’ movement'}</h2>
-              <div className="movement-view-switch" role="group" aria-label="Movement view">
-                <button type="button" aria-pressed={viewMode === 'grid'} onClick={() => setViewMode('grid')}>
-                  <LayoutGrid size={15} aria-hidden="true" /> Grid
-                </button>
-                <button type="button" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}>
-                  <List size={15} aria-hidden="true" /> List
-                </button>
-              </div>
-            </div>
+          <section className="mt-4 min-w-0" key={resultKey} aria-labelledby="movement-employee-title">
             {employee && isToday && (
-              <div className={`movement-location${currentLocation ? ' movement-location-active' : ''}`}>
+              <div className={`mb-3 inline-flex items-center gap-2 rounded-full bg-[var(--bg2)] px-3 py-1.5 text-xs text-[var(--tx)]`}>
                 {currentLocation ? (
                   <>
-                    <span className="movement-live-dot" aria-hidden="true" />
-                    <span>Currently in: <strong>{currentLocation.cameraName}</strong> (since <time dateTime={currentLocation.since}>{hhmm(currentLocation.since)}</time>)</span>
+                    <span className="size-2 rounded-full bg-emerald-500" aria-hidden="true" />
+                    <span>Currently in: <strong>{currentLocation.cameraName}</strong> (since <time dateTime={currentLocation.since}>{moment.parseZone(currentLocation.since).format('h:mm A')}</time>)</span>
                   </>
                 ) : <span>Not currently seen on any camera</span>}
               </div>
             )}
 
-            <ResultSection title="Movement timeline">
-              {viewMode === 'grid' ? (
-                <>
-                  <ol className="movement-card-grid" aria-label="Movement visits">
-                    {pageVisits.map((visit) => <MovementGridCard key={visit.visitId} visit={visit} employee={employee} isToday={isToday} />)}
-                  </ol>
-                </>
-              ) : <ol className="movement-timeline">
-                {pageVisits.map((visit, index) => {
-                  const stillHere = isToday && visit.status === 'open';
-                  const start = moment.parseZone(visit.start);
-                  const end = moment.parseZone(visit.end);
-                  const timeFormat = !stillHere && start.isSame(end, 'minute') ? 'HH:mm:ss' : 'HH:mm';
-                  return (
-                    <li key={visit.visitId} className="movement-visit" style={{
-                      '--movement-delay': `${Math.min(index, 8) * 32}ms`,
-                    }}>
-                      <span className="movement-visit-time">
-                        <time dateTime={visit.start}>{start.format(timeFormat)}</time> – {stillHere ? 'now' : <time dateTime={visit.end}>{end.format(timeFormat)}</time>}
+            <ul className="mt-3 grid gap-2.5">
+              {pageEmployees.map(first => {
+                const sightings = groupedVisits.get(first.employeeKey);
+                const name = first.employeeName || data.personName || employeeName(employee);
+                const profilePhoto = first.employeeProfilePhoto || employee?.profilePics?.find(Boolean);
+                const avatarUrls = [...new Set([
+                  ...(profilePhoto ? [mediaUrl(profilePhoto)] : []),
+                  ...[...sightings].reverse().flatMap(visit => snapshotUrls(visit.images)),
+                ].filter(Boolean))];
+                const expanded = expandedEmployees.has(first.employeeKey);
+                const duration = sightings.reduce((sum, visit) => sum + visit.durationSec, 0);
+                return (
+                  <li key={first.employeeKey} className={`rounded-2xl border bg-[var(--bg1solid)] ${expanded ? 'border-violet-300 shadow-lg shadow-violet-500/10 dark:border-violet-500/55' : 'border-[var(--bd)]'}`}>
+                    <div className={`flex min-w-0 items-center gap-3 rounded-2xl px-3 sm:px-4 ${expanded ? 'bg-violet-100/65 dark:bg-violet-500/15' : 'hover:bg-[var(--bg2)]'}`}>
+                      <EmployeeAvatar key={JSON.stringify(avatarUrls)} name={name} urls={avatarUrls} onPreview={(url, name) => setPreview({ url, profileName: name })} />
+                    <button type="button" aria-expanded={expanded} onClick={() => toggleEmployee(first.employeeKey)} className="grid min-h-16 min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-xl py-3 text-left focus-visible:outline-2 focus-visible:outline-violet-500 sm:min-h-[76px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto_20px]">
+                      <span className="min-w-0">
+                        <strong className="block break-words text-sm text-[var(--tx)]">{name}</strong>
+                        <span className="block text-xs text-[var(--tx2)]">{sightings.length} {sightings.length === 1 ? 'sighting' : 'sightings'}, first at {moment.parseZone(first.start).format(timePattern)}</span>
                       </span>
-                      <span className="movement-visit-camera">
-                        <VisitPhoto images={visit.images} />
-                        {!employee && <><strong>{visit.employeeName}</strong><span aria-hidden="true">·</span></>}
-                        <strong>{visit.cameraName}</strong>
-                        <SourceIcon source={visit.source} />
-                        {visit.clippedStart && <span className="movement-visit-note">Continued from previous day</span>}
-                        {visit.clippedEnd && <span className="movement-visit-note">Continues next day</span>}
+                      <span className="hidden min-w-0 gap-2 lg:grid" aria-hidden="true">
+                        <span className="relative mx-1.5 block h-2 rounded-full bg-violet-200/65 dark:bg-violet-400/20">
+                          {sightings.map(visit => (
+                            <span key={visit.visitId} title={`${visit.cameraName} · ${moment.parseZone(visit.start).format(timePattern)}`} className="absolute -inset-y-1 w-2.5 rounded-full hover:z-10 hover:brightness-125" style={{ left: `clamp(0px, calc(${timelinePercent(visit.start)}% - 5px), calc(100% - 10px))`, backgroundColor: cameraColor(visit) }} />
+                          ))}
+                        </span>
+                        <span className="flex justify-between gap-2 text-[11px] tabular-nums text-[var(--tx2)]">
+                          {[0, 1 / 3, 2 / 3, 1].map(fraction => <span key={fraction}>{moment.tz(rangeStart + (rangeEnd - rangeStart) * fraction, displayTimezone).format(startDate === endDate ? 'h:mm A' : 'DD MMM, h:mm A')}</span>)}
+                        </span>
                       </span>
-                      <span className="movement-visit-duration">
-                        <strong>{formatDuration(visit.durationSec)}</strong>
-                        {stillHere && <span className="movement-still-here"><span className="movement-live-dot" aria-hidden="true" />Still here</span>}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>}
-              {employee && <ol className="movement-path" aria-label="Camera path">
-                {path.map((visit, index) => (
-                  <li key={visit.visitId}>
-                    {index > 0 && <ArrowRight size={13} aria-hidden="true" />}
-                    <span>{visit.cameraName}</span>
-                  </li>
-                ))}
-              </ol>}
-            </ResultSection>
-
-            <ResultSection title="Time spent per camera">
-              <ul className="movement-camera-times">
-                {cameras.map((camera, index) => (
-                  <li key={camera.cameraId} style={{
-                    '--movement-delay': `${Math.min(index, 8) * 38}ms`,
-                  }}>
-                    <span className="movement-camera-label">{camera.cameraName}</span>
-                    <div className="movement-camera-track" aria-hidden="true">
-                      <div className="movement-camera-bar" style={{ width: `${Math.min(100, camera.totalSec / maxCameraSec * 100)}%` }} />
+                      <span className="text-right text-sm font-extrabold tabular-nums text-[var(--tx)]">{formatDuration(duration, { showSeconds: true })}<span className="block text-xs font-medium text-[var(--tx2)]">on camera</span></span>
+                      <ChevronDown size={18} className={expanded ? 'rotate-180 text-[#8468ff]' : 'text-[var(--tx3)]'} aria-hidden="true" />
+                    </button>
                     </div>
-                    <strong className="movement-camera-duration">{formatDuration(camera.totalSec)}</strong>
+                    {expanded && (
+                      <div className="rounded-b-2xl border-t border-[var(--bd)] bg-violet-50/45 px-3 dark:bg-[#131f39] sm:px-4">
+                      <div className={`hidden items-center border-b border-[var(--bd)] py-2 text-[10px] font-bold tracking-wide text-[var(--tx2)] uppercase lg:grid ${sightingColumns}`} aria-hidden="true">
+                        <span>Image</span><span>Time range</span><span>Camera / NVR</span><span>Detected by</span><span className="text-right">Duration</span>
+                      </div>
+                      <ul className="divide-y divide-[var(--bd)]">
+                        {sightings.map(visit => {
+                          const highlighted = !preview && lastViewed?.resultKey === resultKey && lastViewed.visitId === visit.visitId;
+                          const live = isToday && visit.status === 'open' && moment.parseZone(visit.end).format('YYYY-MM-DD') === today;
+                          return (
+                            <li key={visit.visitId} ref={highlighted ? lastViewedRow : undefined} className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-2.5 text-xs text-[var(--tx)] transition-colors hover:bg-violet-100/60 dark:hover:bg-violet-400/10 ${sightingColumns} ${highlighted ? 'log-row-flash' : ''}`}>
+                              <VisitSnapshot images={visit.images} name={name} onPreview={url => setPreview({ visitId: visit.visitId, url })} />
+                              <span className="font-semibold tabular-nums"><time dateTime={visit.start}>{moment.parseZone(visit.start).format(timePattern)}</time>{' – '}{live ? 'now' : <time dateTime={visit.end}>{moment.parseZone(visit.end).format(timePattern)}</time>}
+                                {(visit.clippedStart || visit.clippedEnd) && <span className="block font-normal text-[var(--tx2)]">{visit.clippedStart ? 'Continued from previous day' : 'Continues next day'}</span>}
+                              </span>
+                              <span className="col-start-2 row-start-2 flex min-w-0 items-center gap-2 lg:col-auto lg:row-auto"><span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: cameraColor(visit) }} aria-hidden="true" /><span className="break-words">{visit.cameraName}{visit.nvrName && <small className="block text-[var(--tx2)]">{visit.nvrName}</small>}</span></span>
+                              <span className={`col-start-3 row-start-2 justify-self-start rounded-full px-2 py-1 font-semibold lg:col-auto lg:row-auto ${visit.source === 'FACE' ? 'bg-[#d3faec] text-[#07684d] dark:bg-emerald-400/15 dark:text-emerald-200' : 'bg-[#ffe0da] text-[#943c2b] dark:bg-orange-400/15 dark:text-orange-200'}`}>{visit.source === 'FACE' ? 'Face match' : 'Appearance'}</span>
+                              <strong className="col-start-3 row-start-1 text-right tabular-nums lg:col-auto lg:row-auto">{formatDuration(visit.durationSec, { showSeconds: true })}</strong>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      </div>
+                    )}
                   </li>
-                ))}
-              </ul>
-              <div className="movement-total">
-                <span>Total tracked: </span>
-                <strong>{formatDuration(data.totalTrackedSec)}</strong>
-              </div>
-            </ResultSection>
-            <div className="movement-results-footer">
-              <span className="movement-total-logs">Total Logs <strong>{visits.length}</strong></span>
-              <nav className="movement-page-buttons" aria-label="Movement pages">
-                <button type="button" aria-label="Previous page" disabled={visiblePage === 0} onClick={() => setPage(visiblePage - 1)}><ChevronLeft size={16} /></button>
-                {pageButtons.map((number) => (
-                  <button type="button" key={number} aria-label={`Page ${number + 1}`} aria-current={number === visiblePage ? 'page' : undefined}
-                    onClick={() => setPage(number)}>{number + 1}</button>
-                ))}
-                <button type="button" aria-label="Next page" disabled={visiblePage >= pageCount - 1} onClick={() => setPage(visiblePage + 1)}><ChevronRight size={16} /></button>
-              </nav>
-              <div className="movement-page-options">
-                <form onSubmit={(event) => {
-                  event.preventDefault();
-                  const target = Number(goToPage);
-                  if (Number.isInteger(target) && target >= 1 && target <= pageCount) {
-                    setPage(target - 1);
-                    setGoToPage('');
-                  }
-                }}>
-                  <label htmlFor="movement-go-to-page">Go to:</label>
-                  <input id="movement-go-to-page" type="number" min="1" max={pageCount} value={goToPage}
-                    onChange={(event) => setGoToPage(event.target.value)} placeholder="Page" />
-                  <button type="submit" disabled={!goToPage}>Go</button>
-                </form>
-                <label htmlFor="movement-rows-per-page">Rows:</label>
-                <select id="movement-rows-per-page" value={rowsPerPage} onChange={(event) => {
-                  setRowsPerPage(Number(event.target.value));
-                  setPage(0);
-                  setGoToPage('');
-                }}>
-                  {[12, 24, 48].map((count) => <option key={count} value={count}>{count}</option>)}
-                </select>
-              </div>
-            </div>
+                );
+              })}
+            </ul>
+
+            <nav aria-label="Movement history pagination" className="mt-4 border-t border-[var(--bd)] pt-3">
+              <PaginationBar
+                page={visiblePage + 1}
+                totalPages={pageCount}
+                onPageChange={nextPage => setPage(nextPage - 1)}
+                limit={rowsPerPage}
+                onLimitChange={limit => { setRowsPerPage(limit); setPage(0); }}
+                totalCount={visits.length}
+                totalLabel="Total logs"
+                rowsOptions={[12, 24, 48]}
+              />
+            </nav>
           </section>
         )}
+        </div>
+        </div>
+        <ImagePreviewModal
+          previewImage={preview?.url}
+          imageKey={preview?.visitId}
+          onClose={closePreview}
+          onPrevious={preview?.profileName ? undefined : () => movePreview(-1)}
+          onNext={preview?.profileName ? undefined : () => movePreview(1)}
+          hasPrevious={previewIndex > 0}
+          hasNext={previewIndex >= 0 && previewIndex < previewVisits.length - 1}
+          position={previewIndex + 1}
+          total={previewIndex >= 0 ? previewVisits.length : 0}
+          imageAlt={preview?.profileName ? `Photo of ${preview.profileName}` : 'Movement history capture'}
+        />
       </div>
     </div>
   );

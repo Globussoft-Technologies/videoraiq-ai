@@ -96,6 +96,8 @@ const CUSTOM_DETECTION_LABELS = {
   emotionDetection: 'Emotion Detection',
   emotionDetectionSettings: 'Emotion Detection',
   genderAgeDetection: 'Gender & Age Detection',
+  machinePersonAbsence: 'Machine Person Absence',
+  potentialTheft: 'Potential Theft',
   machineOpsDetection: 'Machine Operations Detection',
   cashMovement: 'Cash Movement Detection',
   cashMovementSettings: 'Cash Movement Detection',

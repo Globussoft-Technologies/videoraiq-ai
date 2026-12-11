@@ -75,6 +75,7 @@ export function isItemVisible(item, permissions) {
  */
 export function isItemLogEnabled(item, logsConfig) {
   if (!item.logsConfigKey) return true;
+  if (item.logsConfigKey === 'theftLogs') return (logsConfig?.theftLogs ?? logsConfig?.movementLogs) === true;
   if (item.logsConfigKey === 'movementLogs') return logsConfig?.movementLogs === true;
   if (!logsConfig) return true;
   return logsConfig[item.logsConfigKey] !== false;

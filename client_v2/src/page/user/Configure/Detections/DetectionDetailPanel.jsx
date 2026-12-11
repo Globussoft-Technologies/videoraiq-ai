@@ -1196,7 +1196,7 @@ export default function DetectionDetailPanel({
   canEdit = true,
   hideToggle = false,
   scheduleOnly = false,
-  thresholdContent,
+  hideThresholds = false,
   recipientUnavailableReason,
   onPrepareSchedule,
 }) {
@@ -1528,7 +1528,7 @@ export default function DetectionDetailPanel({
           </span>
         </span>
         <span style={{ flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 16 }}>
-          {!scheduleOnly && <button
+          {!scheduleOnly && !hideThresholds && <button
             type="button"
             onClick={() => {
               if (explainThresholdControl('reset')) return;
@@ -1598,8 +1598,7 @@ export default function DetectionDetailPanel({
       )}
 
       {/* Dynamic threshold rows: one slider per key from the API. */}
-      {thresholdContent}
-      {!scheduleOnly && !thresholdContent && usesThresholds && (
+      {!scheduleOnly && !hideThresholds && usesThresholds && (
         <div style={{ display: 'grid', gap: 10, marginTop: 16 }}>
           {thresholdKeys.map((key) => {
             const value = model.thresholds[key] ?? 70;
@@ -1681,7 +1680,7 @@ export default function DetectionDetailPanel({
         />
         <StatBox label="Schedule" value={actualScheduleMode} />
         {!scheduleOnly && <StatBox label="Applied Cameras" value={appliedCameras} />}
-        {!scheduleOnly && <StatBox label="Min Confidence" value={minConfidence} color="#ec4899" />}
+        {!scheduleOnly && !hideThresholds && <StatBox label="Min Confidence" value={minConfidence} color="#ec4899" />}
       </div>
 
       {/* Actions */}

@@ -87,7 +87,7 @@ const fetchAllFilteredIncidents = async (filter) => {
 const mapRow = (item, index, labels) => {
   const type = item?.incidentType || item?.displayName;
   const isDoorDetection = item?.incidentType === 'doorDetection';
-  const isDescriptiveIncident = ['sackLoadingUnloadingDetection', 'uniformDetection', 'machineOpsDetection', 'personPostureDetection', 'personSittingOnCan', 'cansStackDetection'].includes(item?.incidentType);
+  const isDescriptiveIncident = ['sackLoadingUnloadingDetection', 'uniformDetection', 'machineOpsDetection', 'machinePersonAbsence', 'potentialTheft', 'personPostureDetection', 'personSittingOnCan', 'cansStackDetection'].includes(item?.incidentType);
   const isConditionIncident = ['hygieneSanitationFoodSafetyDetection', 'lightingVisibilitySiteConditionsDetection'].includes(item?.incidentType);
   const violations = Array.isArray(item?.violations) ? item.violations.filter(Boolean) : [];
   return {

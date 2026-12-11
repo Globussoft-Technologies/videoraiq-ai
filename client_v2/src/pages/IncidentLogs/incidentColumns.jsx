@@ -1,5 +1,6 @@
 import React from 'react';
 import { cashActivityLabel } from '@/helpers/cashMovement';
+import { detectionLabel } from '@/lib/format';
 import { MACHINE_OPS_LOG_FIELDS, machineOpsRuntimeText } from '../../helpers/machineOpsDetection';
 import { Link } from 'react-router-dom';
 import moment from 'moment-timezone';
@@ -206,6 +207,9 @@ const MachineOpsVideoPreview = ({ row, onVideoPreview, overlay = false }) => {
 };
 
 function MachineOpsDescription({ row }) {
+  if (row.incidentType === 'machinePersonAbsence') {
+    return <><strong className="block">{detectionLabel(row.incidentType)}</strong>{row.description}</>;
+  }
   const runtime = machineOpsRuntimeText(row);
   return runtime ? <span className="whitespace-pre-wrap break-words">{runtime}</span> : null;
 }
@@ -596,7 +600,7 @@ export const renderIncidentCard = (row, config, { onPreview, onVideoPreview }) =
           value={value}
         />;
       })}
-      {machineOpsRuntimeText(row) && <div className="border-t border-[var(--bd)] pt-3 text-left">
+      {(row.incidentType === 'machinePersonAbsence' || machineOpsRuntimeText(row)) && <div className="border-t border-[var(--bd)] pt-3 text-left">
         <div className="mb-1.5 flex items-center gap-2 text-[9.5px] font-semibold uppercase tracking-wider text-[var(--tx)]">
           <FileText className="h-4 w-4 shrink-0 text-[var(--tx2)]" />
           Description
@@ -820,6 +824,18 @@ export const renderIncidentCard = (row, config, { onPreview, onVideoPreview }) =
           <IncidentCardRow icon={MapPin} label="Zone" value={row.zone || '--'} />
           <IncidentCardRow icon={Activity} label="Description" value={row.description || '--'}
             valueStyle={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }} />
+        </>}
+        {config.showTheftFields && <>
+          <IncidentCardRow icon={Users} label="Person" value={row.personLabel || row.personId || '--'} />
+          <IncidentCardRow icon={Activity} label="Pickup" value={row.pickupTime ? formatTime(row.pickupTime) : '--'} />
+          <IncidentCardRow icon={Activity} label="Exit" value={row.exitTime ? formatTime(row.exitTime) : '--'} />
+          <div className="flex flex-wrap items-center gap-3 border-t border-[var(--bd)] pt-2 text-xs">
+            {row.channelId && (row.playbackStart || row.pickupTime) && (
+              <button type="button" className="cursor-pointer rounded-md border border-[var(--bd)] px-2 py-1"
+                onClick={() => onVideoPreview(row)}>Playback</button>
+            )}
+            {row.personId && <Link className="underline" to={`/logs/movement-history?personId=${encodeURIComponent(row.personId)}`}>View movement</Link>}
+          </div>
         </>}
         {config.showDescription && (
           <IncidentCardRow

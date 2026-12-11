@@ -10,7 +10,7 @@ import { scheduleFromConfig } from '../ZoneScheduleFields';
 import { HYGIENE_SETTING_TYPE, hygieneZoneSettings } from '../../../../helpers/hygieneDetection';
 import { LIGHTING_SETTING_TYPE, lightingZoneSettings } from '../../../../helpers/lightingDetection';
 import { EMOTION_SETTING_TYPE, emotionZoneSettings } from '../../../../helpers/emotionDetection';
-import { MACHINE_OPS_SETTING_TYPE, machineOpsZoneSettings, machineOpsSharedZones } from '../../../../helpers/machineOpsDetection?v=shared-zones-2';
+import { MACHINE_OPS_SETTING_TYPE, ROLLER_MACHINE_TYPE, machineOpsZoneSettings, machineOpsSharedZones } from '../../../../helpers/machineOpsDetection?v=shared-zones-2';
 import { GENDER_AGE_SETTING_TYPE, genderAgeZoneSettings } from '../../../../helpers/genderAgeDetection';
 import { CASH_MOVEMENT_SETTING } from '../../../../helpers/cashMovement';
 
@@ -40,7 +40,13 @@ export function lineFor(setting) {
   return { points, insideReferencePoint };
 }
 
-export function zonesFor(setting, cameraId, settingType) {
+export function zonesFor(setting, cameraId, settingType, isRoller = setting?.settings?.machine_type === ROLLER_MACHINE_TYPE) {
+  if (settingType === MACHINE_OPS_SETTING_TYPE && isRoller) {
+    return (setting?.settings?.zones || []).map((polygon, index) => ({
+      name: `Person Absence Zone ${index + 1}`,
+      points: polygon.map(([x, y]) => ({ x, y })),
+    }));
+  }
   const raw = setting?.settings?.referencePoints?.[cameraId];
   const configs = setting?.settings?.zone_configs || [];
   const telegramChatId = setting?.settings?.telegramChatId || '';

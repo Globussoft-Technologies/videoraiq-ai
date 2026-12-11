@@ -15,8 +15,14 @@ import { doorDurationLabel, doorStatusLabel, isDoorResolved } from './doorIncide
 import { boxSplitLabel } from './stockMovement';
 import { BOX_PACKING_FIELDS, packingExportValues } from './boxPacking';
 import { drawReportHeader, reportSubtitle, reportTableOptions } from './pdfReportTemplate';
-import { mediaUrl } from '@/lib/format';
+import { detectionLabel, mediaUrl } from '@/lib/format';
 import { fetchIncidents } from '@/helpers/incidents';
+
+const THEFT_EXPORT_FIELDS = [
+  { key: 'personLabel', label: 'Person' },
+  { key: 'pickupTime', label: 'Pickup Time' },
+  { key: 'exitTime', label: 'Exit Time' },
+];
 
 const exportSeverityLabel = (severity) => (
   String(severity || '--').toLowerCase() === 'moderate' ? 'Medium' : severity || '--'
@@ -148,6 +154,7 @@ const loadExportRows = async (config, params) => {
     channelIds,
     severity,
     status,
+    machineState: config.showMachineOpsFields ? params.machineState : undefined,
     doorStatus: config.showDoorFields ? doorStatus : undefined,
     search: searchInput,
     vehicleNumber,
@@ -193,7 +200,18 @@ const loadExportRows = async (config, params) => {
       list = [];
     }
   }
-  if (!list.length) {
+  if (config.showMachineOpsFields) {
+    const limit = 500;
+    let totalCount;
+    do {
+      const response = await fetchIncidentLogs({ ...query, skip: list.length, limit });
+      const page = response?.data?.body?.data;
+      const rows = page?.data || [];
+      if (!rows.length) break;
+      list.push(...rows);
+      totalCount = page.totalCount ?? list.length;
+    } while (list.length < totalCount);
+  } else if (!list.length) {
     list = config.showDoorFields && doorStatus
       ? await fetchDoorStatusLogs({ ...query, doorStatus })
       : (await fetchIncidentLogs(query))?.data?.body?.data?.data || [];
@@ -243,6 +261,11 @@ const loadExportRows = async (config, params) => {
         : '--',
       incidentDate: incidentDate?.isValid() ? incidentDate.format('DD MMM YYYY') : '--',
       incidentTime: incidentDate?.isValid() ? incidentDate.format('hh:mm:ss A') : '--',
+      ...(config.showTheftFields && {
+        personLabel: item.personLabel || item.personId || '--',
+        pickupTime: item.pickupTime ? moment.utc(item.pickupTime).tz(timezone).format('DD/MM/YYYY hh:mm A') : '--',
+        exitTime: item.exitTime ? moment.utc(item.exitTime).tz(timezone).format('DD/MM/YYYY hh:mm A') : '--',
+      }),
       severity: (config.showLightingFields || config.showHygieneFields || config.showDoorFields) && String(item.severity || item.riskLevel || '').toLowerCase() === 'moderate' ? 'Medium' : item.severity || item.riskLevel || item.alertSeverity || '--',
       incidentImageUrl: resolveIncidentImageUrl(item.Image),
       fireCount: item.fireCount ?? '--',
@@ -250,7 +273,9 @@ const loadExportRows = async (config, params) => {
       count: item.count ?? '--',
       alertThreshold: item.alertThreshold ?? '--',
       isFallDetected: item.isFallDetected === true || item.isFallDetected === 'true' ? 'Yes' : 'No',
-      description: item.description || '--',
+      description: config.showMachineOpsFields && item.incidentType === 'machinePersonAbsence'
+        ? [detectionLabel(item.incidentType), item.description].filter(Boolean).join('\n')
+        : item.description || '--',
       posture: item.posture || '--',
       zone: zoneName,
       ...(config.showCashMovementFields ? { activityType: cashActivityLabel(item.activityType) } : {}),
@@ -323,6 +348,7 @@ const buildExportColumns = (config) => {
     { key: 'channelName', label: 'Camera Name' }
   );
   if (config.showDescription) cols.push({ key: 'description', label: 'Description' });
+  if (config.showTheftFields) cols.push(...THEFT_EXPORT_FIELDS);
   if (config.showCashMovementFields) cols.push({ key: 'zone', label: 'Zone Name' }, { key: 'activityType', label: 'Activity Type' });
   if (config.showPostureFields) cols.push({ key: 'posture', label: 'Posture' });
   if (config.showCansStackFields) cols.push(
@@ -584,6 +610,7 @@ const exportToGridPDF = async (config, params) => {
       ['Description', 'description'],
     );
     else if (config.showDescription) details.push(['Description', 'description']);
+    if (config.showTheftFields) details.push(...THEFT_EXPORT_FIELDS.map(({ label, key }) => [label, key]));
     if (config.showCashMovementFields) details.push(['Zone Name', 'zone'], ['Activity Type', 'activityType']);
     if (config.showPostureFields) details.push(['Posture', 'posture']);
     if (config.showCansStackFields) details.push(['Observed Layers', 'observedLayers']);

@@ -1,5 +1,6 @@
 ﻿import { Toggle } from '../../../../components/primitives';
 
+
 /**
  * One detection model tile in the catalogue grid: coloured category dot, name,
  * sub-type and enable toggle. Clicking the body selects
@@ -14,6 +15,7 @@ export default function DetectionCard({ model, color, selected, onSelect, onTogg
       tabIndex={0}
       onClick={onSelect}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           onSelect();

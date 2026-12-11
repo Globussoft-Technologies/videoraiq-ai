@@ -19,7 +19,7 @@ export default function HomeRedirect() {
 
   if (loading || modulesLoading) return <PageLoader />;
 
-  const movementLogs = { movementLogs: logs?.movementLogs };
+  const detectionLogs = { movementLogs: logs?.movementLogs, theftLogs: logs?.theftLogs };
   for (const group of NAV_GROUPS) {
     if (group.hidden || !isClientNavGroupVisible(group)) continue;
     for (const item of group.items) {
@@ -27,12 +27,12 @@ export default function HomeRedirect() {
       if (isItemVisible(item, permissions)) {
         const child = item.children?.find((entry) => (
           isClientNavItemVisible(entry) && isModuleAllowed(entry, modules) && isItemVisible(entry, permissions)
-          && isItemLogEnabled(entry, movementLogs)
+          && isItemLogEnabled(entry, detectionLogs)
         ));
         const target = item.children?.length ? child : item;
         if (!target?.path) continue;
-        if (target.logsConfigKey === 'movementLogs' && logsLoading) return <PageLoader />;
-        if (isItemLogEnabled(target, movementLogs)) return <Navigate to={target.path} replace />;
+        if (['movementLogs', 'theftLogs'].includes(target.logsConfigKey) && logsLoading) return <PageLoader />;
+        if (isItemLogEnabled(target, detectionLogs)) return <Navigate to={target.path} replace />;
       }
     }
   }

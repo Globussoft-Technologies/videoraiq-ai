@@ -399,15 +399,16 @@ export default function IncidentCard({ item, onClick, onRefresh, onResolvedChang
   const isConditionIncident = ['hygieneSanitationFoodSafetyDetection', 'lightingVisibilitySiteConditionsDetection'].includes(item.incidentType);
   const isLateArrival = item.incidentType === 'lateArrival';
   const st       = statusOf({ ...item, resolved: localResolved });
-  const isMachineOps = item.incidentType === 'machineOpsDetection';
-  const cam      = item.channelData?.customName || item.channelData?.name || item.cameraName || '';
+  const isPotentialTheft = item.incidentType === 'potentialTheft';
+  const usesIncidentSummary = isPotentialTheft || ['machineOpsDetection', 'machinePersonAbsence'].includes(item.incidentType);
+  const cam      = item.channelData?.customName || item.channelData?.name || item.cameraName || item.channelName || '';
 
   // Preview the recorded moment in place. channelData is the whole channel
   // document (the incidents aggregation $lookup does not project it down), so
   // the ids the playback API needs are all on it.
   const previewChannel = item.channelData || null;
   const previewChannelId = previewChannel?._id || item.channelId || null;
-  const previewAt = item.timeOfIncident || null;
+  const previewAt = isPotentialTheft ? item.playbackStart || item.pickupTime : item.timeOfIncident;
   const canPreview = Boolean(previewChannelId && previewAt);
   const site     = item.nvrData?.nvrName  || item.location  || '';
   const conf     = item.confidence ?? item.accuracy ?? item.score;
@@ -439,6 +440,7 @@ export default function IncidentCard({ item, onClick, onRefresh, onResolvedChang
     'sackLoadingUnloadingDetection',
     'uniformDetection',
     'machineOpsDetection',
+    'machinePersonAbsence',
     'personPostureDetection',
     'personSittingOnCan',
     'cansStackDetection',
@@ -671,7 +673,7 @@ export default function IncidentCard({ item, onClick, onRefresh, onResolvedChang
 
         {/* Info row */}
         <div style={{ padding: item.incidentType === 'boxPackingDetection' ? '12px 14px' : '11px 13px 12px', display: 'flex', flexDirection: 'column', gap: isConditionIncident ? 10 : item.incidentType === 'boxPackingDetection' ? 8 : 5, minWidth: 0, flex: 1 }}>
-          {isMachineOps ? <IncidentSummary item={item} cameraName={cam} titleFallback={det} /> : <>
+          {usesIncidentSummary ? <IncidentSummary item={item} cameraName={cam} titleFallback={det} /> : <>
           {isCarModel ? (
             <>
               {/* Title + Tag User on one row */}
@@ -821,8 +823,8 @@ export default function IncidentCard({ item, onClick, onRefresh, onResolvedChang
           <IncidentReportMessage item={item} compact />
           {isConditionIncident && <div style={{ display: 'flex', gap: 6, minWidth: 0, fontSize: 11, color: 'var(--tx2)' }}><span style={{ fontWeight: 700, flexShrink: 0 }}>Zone Name:</span><span style={{ overflowWrap: 'anywhere', minWidth: 0 }}>{item.zoneName || item.zone || '--'}</span></div>}
           </>}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: isMachineOps ? 'flex-end' : 'space-between', gap: 8, minWidth: 0, ...(isConditionIncident || item.incidentType === 'boxPackingDetection' ? { marginTop: isConditionIncident ? 'auto' : 0, paddingTop: 8, borderTop: '1px solid var(--bd)' } : {}) }}>
-            {!isMachineOps && <>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: usesIncidentSummary ? 'flex-end' : 'space-between', gap: 8, minWidth: 0, ...(isConditionIncident || item.incidentType === 'boxPackingDetection' ? { marginTop: isConditionIncident ? 'auto' : 0, paddingTop: 8, borderTop: '1px solid var(--bd)' } : {}) }}>
+            {!usesIncidentSummary && <>
             {isCarModel ? (
               <span style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0, flex: '1 1 auto' }}>
                 <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: 'var(--tx3)', flexShrink: 0 }}>Camera</span>
@@ -843,7 +845,7 @@ export default function IncidentCard({ item, onClick, onRefresh, onResolvedChang
               <button
                 type="button"
                 onClick={e => { e.stopPropagation(); setPreviewOpen(true); }}
-                title={`Play the recorded moment — ${shortDateTime(item.timeOfIncident)}`}
+                title={`Play the recorded moment — ${shortDateTime(previewAt)}`}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -861,7 +863,7 @@ export default function IncidentCard({ item, onClick, onRefresh, onResolvedChang
                 }}
               >
                 <PlayCircle size={12} />
-                Preview
+                {isPotentialTheft ? 'Playback' : 'Preview'}
               </button>
             )}
             <span style={{ display: 'flex', alignItems: 'center', gap: 4, flex: '0 0 auto', fontSize: 10.5, color: st.color, fontWeight: 600 }}>

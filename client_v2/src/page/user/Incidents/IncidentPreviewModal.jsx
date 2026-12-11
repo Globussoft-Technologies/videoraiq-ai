@@ -147,8 +147,12 @@ export default function IncidentPreviewModal({ item, channel, channelId, at, onC
 
     (async () => {
       try {
-        const settings = await getIncidentPreviewSettings();
+        const defaults = await getIncidentPreviewSettings();
         if (cancelled) return;
+        const playbackSpan = (Date.parse(item?.playbackEnd) - incidentAt.getTime()) / 1000;
+        const settings = item?.incidentType === 'potentialTheft' && item.playbackStart
+          ? { ...defaults, beforeSeconds: 0, afterSeconds: playbackSpan > 0 ? playbackSpan : defaults.afterSeconds }
+          : defaults;
         setWindow(settings);
 
         const startTime = new Date(incidentAt.getTime() - settings.beforeSeconds * 1000);

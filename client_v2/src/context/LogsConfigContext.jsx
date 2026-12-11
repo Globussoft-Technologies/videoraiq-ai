@@ -24,7 +24,7 @@ const LogsConfigContext = createContext({ logs: null, loading: true, refresh: ()
 
 function effectiveLogs(data) {
   if (!data || typeof data !== 'object') return null;
-  return IS_LICENSING_ENABLED ? data : { movementLogs: data.movementLogs };
+  return IS_LICENSING_ENABLED ? data : { movementLogs: data.movementLogs, theftLogs: data.theftLogs };
 }
 
 export const LogsConfigProvider = ({ children }) => {
