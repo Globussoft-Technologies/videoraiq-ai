@@ -15,6 +15,7 @@ const EmployeeLogin = lazy(() => import('@/page/user/Portal/EmployeeLogin'));
 const EmployeeRegister = lazy(() => import('@/page/user/Portal/EmployeeRegister'));
 const VerifyRecipient = lazy(() => import('@/page/user/Administer/VerifyRecipient'));
 const InventoryImagePage = lazy(() => import('@/page/user/AgentUI/InventoryImagePage'));
+const FallbackDesigns = lazy(() => import('@/pages/FallbackDesigns/FallbackDesigns'));
 
 function LoginRoute() {
   return <LoginForm />;
@@ -33,6 +34,7 @@ export const router = createBrowserRouter(
   createRoutesFromElements(
     <Route element={<Suspense fallback={<PageLoader />}><Outlet /></Suspense>}>
       <Route path="/admin-login" element={<LoginRoute />} />
+      <Route path="/design/fallback-pages/:variant?" element={<FallbackDesigns />} />
       <Route path="/videora-superadmin/*" element={<OnpremSuperadmin />} />
       <Route path="/videora-admin/*" element={<OnpremSuperadmin />} />
       <Route path="/mobile-sso" element={<MobileSso />} />

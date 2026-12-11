@@ -46,6 +46,7 @@ import { useLicense } from '@/context/LicenseContext';
 import { useLogsConfig } from '@/context/LogsConfigContext';
 import { SUPPORT_CONTACT } from '../../../../helpers/support';
 import { ANONYMOUS_TRACKING, DEFAULT_PERSON_CONFIDENCE, isPersonMovement, TRACKING_MODES } from '@/lib/personMovement';
+import { detectionEnabled, mergeCameraDetectionStatus } from '../../../../helpers/cameraDetectionStatus';
 import './detections.css';
 
 const STATE_TABS = [
@@ -477,6 +478,7 @@ function mergeDetectionSetting(camera, nvr, settingType, settingsResult) {
     ),
     checkType: camera?.checkType ?? linkedCamera?.checkType,
     attendanceEmailRecipients: camera?.attendanceEmailRecipients ?? linkedCamera?.attendanceEmailRecipients,
+    detections: { ...linkedCamera?.detections, ...camera?.detections },
   };
   const setting = getDetectionSetting(item);
   if (!setting?._id) {
@@ -513,8 +515,7 @@ function mergeDetectionSetting(camera, nvr, settingType, settingsResult) {
     ? baseEntry
     : (typeof cameraEntry === 'object' ? cameraEntry : {});
   const baseEnabled = typeof baseEntry === 'object' ? baseEntry.enabled : baseEntry;
-  const cameraEnabled = typeof cameraEntry === 'object' ? cameraEntry.enabled : cameraEntry;
-  const existingEnabled = baseEnabled ?? cameraEnabled;
+  const existingEnabled = detectionEnabled(cameraEntry, baseEnabled);
   const settingEnabled = setting?.active ?? setting?.enabled;
   return {
     ...base,
@@ -617,6 +618,7 @@ export default function Detections() {
   const [rollerForm, setRollerForm] = useState(null);
   const catalogueRef = useRef(null);
   const incidentRequestIdRef = useRef(0);
+  const cameraReadVersionRef = useRef(0);
   const autoSelectFirstCameraRef = useRef(false);
   const suppressCameraParamExitRef = useRef(false);
   // Set when the camera list is opened via an Engines-column chip or deep-link param
@@ -703,7 +705,7 @@ export default function Detections() {
         const thresholds = { ...apiThresholds, ...editedThresholds };
         const firstThreshold = Object.values(thresholds)[0];
         const scheduleMode = scheduleModeFrom(uiData.schedule);
-        const active = typeof edited.active === 'boolean' ? edited.active : cameraScopedActive;
+        const active = cameraScopedActive;
         const trackingMode = TRACKING_MODES.find(mode => mode.value === settingType);
         return {
           ...m,
@@ -1199,6 +1201,7 @@ export default function Detections() {
       );
       return;
     }
+    cameraReadVersionRef.current += 1;
     setDetectionToggleLoading(detectionType);
     try {
       // If turning on and camera does not have this detection setting in DB yet:
@@ -1301,7 +1304,6 @@ export default function Detections() {
       }
 
       await toggleChannelDetection({ channelId: zoneCamera._id, detectionType, enable });
-      patch(model.id, { active: enable });
       setCameraDetectionEnabled(detectionType, enable);
       toast.success(`${model.displayName} ${enable ? 'enabled' : 'disabled'}.`);
       setLimitBlock(null);
@@ -1334,6 +1336,7 @@ export default function Detections() {
       return;
     }
 
+    cameraReadVersionRef.current += 1;
     setResettingSetting(true);
     try {
       await deleteDetectionSetting(selectedDetectionSettingId, zoneCamera._id);
@@ -1350,7 +1353,6 @@ export default function Detections() {
         };
         return { ...prev, detections: nextDetections };
       });
-      patch(selected.id, { active: false });
       toast.success('Detection settings reset successfully.');
       refreshZoneCamera();
     } catch (err) {
@@ -1634,11 +1636,14 @@ export default function Detections() {
 
   const refreshZoneCamera = async () => {
     if (!zoneCameraNvrId) return;
+    const version = ++cameraReadVersionRef.current;
     try {
       const list = await getCamerasByNvr(zoneCameraNvrId);
       const fresh = (list || []).find((camera) => String(camera._id) === String(zoneCamera._id));
       const hydratedCamera = await fetchCameraWithZones(fresh || zoneCamera, zoneCamera.nvrId, selectedSettingType);
-      if (hydratedCamera) setZoneCamera(current => current?._id === zoneCamera._id ? hydratedCamera : current);
+      if (hydratedCamera && version === cameraReadVersionRef.current) {
+        setZoneCamera(current => current?._id === zoneCamera._id ? hydratedCamera : current);
+      }
     } catch {
       // The editor already applied the successful local update; skip noisy background refresh errors.
     }
@@ -1717,7 +1722,44 @@ export default function Detections() {
     // refreshZoneCamera intentionally stays inline with the latest zoneCamera/
     // selectedSettingType for this render, same as handleCameraFilterChange above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [socket, user?.adminId, zoneCamera?._id]);
+  }, [socket, user?.adminId, zoneCamera?._id, selectedSettingType]);
+
+  // Renewal and changes from another session may have no schedule event.
+  // Reconcile only running flags, preserving zone/threshold editor drafts.
+  useEffect(() => {
+    if (!enteredDetections || !zoneCamera?._id || !zoneCameraNvrId || detectionToggleLoading || resettingSetting) return undefined;
+    let cancelled = false;
+    let pending = false;
+    const refreshStatus = async () => {
+      if (cancelled || pending || document.hidden) return;
+      pending = true;
+      const version = cameraReadVersionRef.current;
+      try {
+        const cameras = await getCamerasByNvr(zoneCameraNvrId);
+        const fresh = cameras?.find(camera => String(camera._id) === String(zoneCamera._id));
+        if (!cancelled && version === cameraReadVersionRef.current && fresh) {
+          setZoneCamera(current => mergeCameraDetectionStatus(current, fresh));
+        }
+      } catch {
+        // Keep the last known state on transient network failures.
+      } finally {
+        pending = false;
+      }
+    };
+    const timer = setInterval(refreshStatus, 15000);
+    window.addEventListener('focus', refreshStatus);
+    document.addEventListener('visibilitychange', refreshStatus);
+    window.addEventListener('vq-detection-toggle-change', refreshStatus);
+    socket?.on('connect', refreshStatus);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener('focus', refreshStatus);
+      document.removeEventListener('visibilitychange', refreshStatus);
+      window.removeEventListener('vq-detection-toggle-change', refreshStatus);
+      socket?.off('connect', refreshStatus);
+    };
+  }, [enteredDetections, zoneCamera?._id, zoneCameraNvrId, detectionToggleLoading, resettingSetting, socket]);
 
   const handleZoneCameraTypeChange = async (checkType) => {
     if (!canEditDetections) return;
@@ -1741,12 +1783,13 @@ export default function Detections() {
   useEffect(() => {
     if (!zoneCamera?._id || !zoneCameraNvrId || !selectedSettingType) return undefined;
     let cancelled = false;
+    const version = ++cameraReadVersionRef.current;
     (async () => {
       try {
         const list = await getCamerasByNvr(zoneCameraNvrId);
         const fresh = (list || []).find((camera) => String(camera._id) === String(zoneCamera._id));
         const hydratedCamera = await fetchCameraWithZones(fresh || zoneCamera, zoneCamera.nvrId, selectedSettingType);
-        if (!cancelled && hydratedCamera) setZoneCamera(hydratedCamera);
+        if (!cancelled && version === cameraReadVersionRef.current && hydratedCamera) setZoneCamera(hydratedCamera);
       } catch {
         // Keep the currently selected camera mounted if a background refresh fails.
       }
