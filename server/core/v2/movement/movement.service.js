@@ -154,7 +154,12 @@ export async function getMovementHistoryAccess(req) {
 export async function movementCameraNames(ids, userId) {
   const cameraIds = [...new Set(ids.map(String).filter(mongoose.isValidObjectId))];
   const cameras = cameraIds.length
-    ? await Channel.find({ _id: { $in: cameraIds }, ...(userId && { userId: String(userId) }) })
+    // The movement rows have already been scoped to the requesting account
+    // (and to authorized channel IDs for members) by getMovement/person
+    // tracking. Resolve the display name by camera ID directly so a legacy
+    // owner value mismatch cannot force the UI to show an ObjectId instead of
+    // the camera's configured name.
+    ? await Channel.find({ _id: { $in: cameraIds } })
       .setOptions({ includeInactive: true }).select("name customName").lean()
     : [];
   return Object.fromEntries(cameras.map(camera => [String(camera._id), camera.customName || camera.name]));

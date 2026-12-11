@@ -3,6 +3,7 @@ import moment from 'moment-timezone';
 import { useSearchParams } from 'react-router-dom';
 import { ChevronDown, Clock3, Download, EyeOff, ShieldCheck, Users, Filter, Loader2, RefreshCw, ScanFace, Search, SearchX, UserRound, Video, X } from 'lucide-react';
 import api, { unwrap } from '@/helpers/client';
+import { getEveryChannel } from '@/helpers/monitoring';
 import { getAuthorizedUsers } from '@/api/administer';
 import { useTimezone } from '@/context/TimezoneContext';
 import PresetDateRangePicker from '@/components/PresetDateRangePicker';
@@ -27,6 +28,45 @@ import { toast } from 'sonner';
  */
 const RETENTION_DAYS = 90; // server keeps visits this long (movement.model.js)
 const DEFAULT_PAGE_SIZE = 12;
+
+const knownCameraName = value => {
+  const name = String(value ?? '').trim();
+  return /^(?:unknown|camera unavailable|(?:camera )?[a-f0-9]{24})$/i.test(name) ? '' : name;
+};
+
+async function resolveCameraNames(days) {
+  const names = new Map();
+  const missing = new Set();
+  for (const day of days) {
+    for (const camera of [...(day.visits || []), ...(day.timePerCamera || [])]) {
+      const name = knownCameraName(camera.cameraName);
+      if (name) names.set(camera.cameraId, name);
+      else if (camera.cameraId) missing.add(camera.cameraId);
+    }
+  }
+  const unresolved = [...missing].filter(id => !names.has(id));
+  for (let offset = 0; offset < unresolved.length; offset += 50) {
+    try {
+      const channels = await getEveryChannel({ camera: unresolved.slice(offset, offset + 50) });
+      for (const channel of channels) {
+        const name = knownCameraName(channel.customName) || knownCameraName(channel.name);
+        if (name) names.set(String(channel._id), name);
+      }
+    } catch {
+      // Movement history remains available if the inventory request fails.
+    }
+  }
+  const withName = camera => ({
+    ...camera,
+    cameraName: knownCameraName(camera.cameraName) || names.get(camera.cameraId) || 'unknown',
+  });
+  return days.map(day => ({
+    ...day,
+    visits: (day.visits || []).map(withName),
+    timePerCamera: (day.timePerCamera || []).map(withName),
+    currentLocation: day.currentLocation && withName(day.currentLocation),
+  }));
+}
 
 function mergeMovementDays(days) {
   const visits = new Map();
@@ -57,13 +97,38 @@ function mergeMovementDays(days) {
 
 const CAMERA_COLORS = ['#4f8cff', '#14c28f', '#ff9a3d'];
 const DARK_CAMERA_COLORS = ['#38bdf8', '#10b981', '#f59e0b'];
-const sightingColumns = 'lg:grid-cols-[56px_minmax(0,1.5fr)_minmax(0,1fr)_120px_76px] lg:gap-4';
+const sightingColumns = 'lg:grid-cols-[56px_minmax(0,1.5fr)_minmax(0,1fr)_76px] lg:gap-4';
 const surface = 'border border-[#e4dcfa] bg-white/80 shadow-[0_10px_30px_-14px_#5a32c859] dark:border-[#263653] dark:bg-[#111c35] dark:shadow-[0_10px_30px_-14px_#000]';
 const pill = 'inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-full border px-4 py-2 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500';
 
 export { formatDuration } from './movementHistoryFormat';
 const employeeName = (u) => [u?.firstName, u?.lastName].filter(Boolean).join(' ') || u?.userName || 'Unnamed';
 const initials = (name) => String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+
+function CameraJourneyDay({ day, transitions, children }) {
+  const [page, setPage] = useState(0);
+  const pageSize = 25;
+  const lastPage = Math.ceil(transitions.length / pageSize) - 1;
+  const current = Math.min(page, lastPage);
+  const start = current * pageSize;
+  return (
+    <details className="rounded-md border border-violet-200 p-2 dark:border-violet-400/25">
+      <summary className="cursor-pointer text-xs font-semibold">
+        {moment(day, 'YYYY-MM-DD').format('DD MMM YYYY')} · {transitions.length} camera stops
+      </summary>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {transitions.slice(start, start + pageSize).map(children)}
+      </div>
+      {lastPage > 0 && (
+        <div className="mt-2 flex items-center gap-3 text-xs">
+          <button type="button" disabled={current === 0} onClick={() => setPage(current - 1)} className="cursor-pointer rounded border border-[var(--bd)] px-2 py-1 disabled:opacity-40">Previous</button>
+          <span aria-live="polite">{start + 1}–{Math.min(start + pageSize, transitions.length)} of {transitions.length}</span>
+          <button type="button" disabled={current === lastPage} onClick={() => setPage(current + 1)} className="cursor-pointer rounded border border-[var(--bd)] px-2 py-1 disabled:opacity-40">Next</button>
+        </div>
+      )}
+    </details>
+  );
+}
 
 function EmployeePicker({ value, onChange }) {
   const [open, setOpen] = useState(false);
@@ -230,6 +295,7 @@ export default function MovementHistory() {
   };
   const [employee, setEmployee] = useState(null);
   const [expandedEmployees, setExpandedEmployees] = useState(() => new Set());
+  const [collapsedCameraEmployees, setCollapsedCameraEmployees] = useState(() => new Set());
   const [page, setPage] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [cameraFilter, setCameraFilter] = useState([]);
@@ -261,7 +327,7 @@ export default function MovementHistory() {
   const autoRefresh = autoRefreshPreference ?? isToday;
   const selectedId = anonymous ? null : employee?._id;
   const resultKey = `${mode}:${selectedId || ''}:${startDate}:${endDate}:${displayTimezone}`;
-  useEffect(() => { setPage(0); setCameraFilter([]); setNvrFilter([]); setExpandedEmployees(new Set()); }, [resultKey]);
+  useEffect(() => { setPage(0); setCameraFilter([]); setNvrFilter([]); setExpandedEmployees(new Set()); setCollapsedCameraEmployees(new Set()); }, [resultKey]);
 
   const load = useCallback(async ({ quiet = false, latestOnly = false } = {}) => {
     const id = ++requestId.current;
@@ -281,8 +347,10 @@ export default function MovementHistory() {
         })))));
         if (id !== requestId.current) return;
       }
-      cachedDays.current = { key: resultKey, days };
-      setResult({ status: 'ready', key: resultKey, data: mergeMovementDays(days) });
+      const namedDays = await resolveCameraNames(days);
+      if (id !== requestId.current) return;
+      cachedDays.current = { key: resultKey, days: namedDays };
+      setResult({ status: 'ready', key: resultKey, data: mergeMovementDays(namedDays) });
     } catch (error) {
       if (id !== requestId.current) return;
       const denied = error?.response?.status === 403;
@@ -359,7 +427,7 @@ export default function MovementHistory() {
   const exportLogs = async format => {
     setExporting(true);
     try {
-      const headers = ['Employee', 'NVR', 'Camera', 'Detected by', 'Start', 'End', 'Duration', 'Snapshot'];
+      const headers = ['Employee', 'NVR', 'Camera', 'Start', 'End', 'Duration', 'Snapshot'];
       const exportVisits = orderedVisits.flatMap(first => groupedVisits.get(first.employeeKey));
       const links = exportVisits.map(visit => {
         for (const url of snapshotUrls(visit.images, true)) {
@@ -376,7 +444,6 @@ export default function MovementHistory() {
         visit.employeeName || data?.personName || employeeName(employee),
         visit.nvrName || '',
         visit.cameraName || '',
-        visit.source === 'FACE' ? 'Face' : 'Appearance',
         moment.parseZone(visit.start).format('DD MMM YYYY, h:mm:ss A'),
         moment.parseZone(visit.end).format('DD MMM YYYY, h:mm:ss A'),
         formatDuration(visit.durationSec, { showSeconds: true }),
@@ -389,10 +456,11 @@ export default function MovementHistory() {
         const XLSX = module.default || module;
         const workbook = XLSX.utils.book_new();
         const sheet = XLSX.utils.aoa_to_sheet([['Movement History'], [subtitle], headers, ...rows]);
-        sheet['!merges'] = [0, 1].map(row => ({ s: { r: row, c: 0 }, e: { r: row, c: 7 } }));
-        sheet['!cols'] = [26, 14, 23, 17, 29, 29, 13, 18].map(wch => ({ wch }));
+        const snapshotColumn = headers.length - 1;
+        sheet['!merges'] = [0, 1].map(row => ({ s: { r: row, c: 0 }, e: { r: row, c: snapshotColumn } }));
+        sheet['!cols'] = [26, 14, 23, 29, 29, 13, 18].map(wch => ({ wch }));
         sheet['!rows'] = [{ hpt: 28 }, { hpt: 20 }, { hpt: 22 }];
-        sheet['!autofilter'] = { ref: `A3:H${rows.length + 3}` };
+        sheet['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 2, c: 0 }, e: { r: rows.length + 2, c: snapshotColumn } }) };
         sheet.A1.s = { font: { bold: true, sz: 18, color: { rgb: 'FFFFFF' } }, fill: { patternType: 'solid', fgColor: { rgb: '31205C' } }, alignment: { vertical: 'center' } };
         sheet.A2.s = { font: { color: { rgb: '513F76' } }, fill: { patternType: 'solid', fgColor: { rgb: 'F0EAFE' } }, alignment: { vertical: 'center' } };
         headers.forEach((_, c) => {
@@ -404,7 +472,7 @@ export default function MovementHistory() {
         });
         links.forEach((url, index) => {
           if (!url) return;
-          const cell = sheet[`H${index + 4}`];
+          const cell = sheet[XLSX.utils.encode_cell({ r: index + 3, c: snapshotColumn })];
           cell.l = { Target: url, Tooltip: 'Open captured snapshot' };
           cell.s = { font: { color: { rgb: '4F26A2' }, underline: true } };
         });
@@ -481,6 +549,12 @@ export default function MovementHistory() {
   const rangeEnd = Number.isFinite(bounds.last) ? moment.tz(bounds.last, displayTimezone).startOf('hour').add(1, 'hour').valueOf() : moment.tz(endDate, displayTimezone).add(1, 'day').valueOf();
   const timelinePercent = value => Math.max(0, Math.min(100, (Date.parse(value) - rangeStart) / (rangeEnd - rangeStart) * 100));
   const toggleEmployee = key => setExpandedEmployees(current => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
+  const toggleCameraActivity = key => setCollapsedCameraEmployees(current => {
     const next = new Set(current);
     if (next.has(key)) next.delete(key);
     else next.add(key);
@@ -727,6 +801,38 @@ export default function MovementHistory() {
                 ].filter(Boolean))];
                 const expanded = expandedEmployees.has(first.employeeKey);
                 const duration = sightings.reduce((sum, visit) => sum + visit.durationSec, 0);
+                const cameraTotals = new Map();
+                const cameraJourney = [];
+                sightings.forEach(visit => {
+                  const cameraId = String(visit.cameraId ?? visit.cameraName ?? 'unknown');
+                  const cameraName = visit.cameraName;
+                  const current = cameraTotals.get(cameraId) || { cameraId, cameraName, totalSec: 0 };
+                  current.totalSec += Number(visit.durationSec) || 0;
+                  cameraTotals.set(cameraId, current);
+                  const day = visit.start.slice(0, 10);
+                  const previous = cameraJourney.at(-1);
+                  if (previous?.cameraId !== cameraId || previous.day !== day) {
+                    cameraJourney.push({ cameraId, cameraName, day, start: visit.start });
+                  }
+                });
+                const journeyByDay = new Map();
+                for (const stop of cameraJourney) {
+                  if (!journeyByDay.has(stop.day)) journeyByDay.set(stop.day, []);
+                  journeyByDay.get(stop.day).push(stop);
+                }
+                const renderCameraStop = (camera, index) => (
+                  <React.Fragment key={`${camera.cameraId}-${index}`}>
+                    {index > 0 && <span className="text-violet-400" aria-hidden="true">→</span>}
+                    <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-violet-200 bg-white px-2 py-1 text-[11px] font-semibold text-violet-800 dark:border-violet-400/25 dark:bg-[#111c35] dark:text-violet-200" title={camera.cameraName}>
+                      <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: cameraColor(camera) }} aria-hidden="true" />
+                      {camera.cameraName}
+                      <time className="font-normal" dateTime={camera.start}>{moment.parseZone(camera.start).format('h:mm:ss A')}</time>
+                    </span>
+                  </React.Fragment>
+                );
+                const timePerCamera = [...cameraTotals.values()].sort((a, b) => b.totalSec - a.totalSec);
+                const longestCameraSeconds = timePerCamera[0]?.totalSec || 1;
+                const cameraActivityCollapsed = collapsedCameraEmployees.has(first.employeeKey);
                 return (
                   <li key={first.employeeKey} className={`rounded-2xl border bg-[var(--bg1solid)] ${expanded ? 'border-violet-300 shadow-lg shadow-violet-500/10 dark:border-violet-500/55' : 'border-[var(--bd)]'}`}>
                     <div className={`flex min-w-0 items-center gap-3 rounded-2xl px-3 sm:px-4 ${expanded ? 'bg-violet-100/65 dark:bg-violet-500/15' : 'hover:bg-[var(--bg2)]'}`}>
@@ -752,8 +858,68 @@ export default function MovementHistory() {
                     </div>
                     {expanded && (
                       <div className="rounded-b-2xl border-t border-[var(--bd)] bg-violet-50/45 px-3 dark:bg-[#131f39] sm:px-4">
+                      {timePerCamera.length > 0 && (
+                        <section className="my-3 rounded-xl border border-violet-200/80 bg-white/70 p-3.5 shadow-sm dark:border-violet-400/20 dark:bg-[#172442]/70" aria-label={`Time spent per camera for ${name}`}>
+                          <button type="button" aria-expanded={!cameraActivityCollapsed} onClick={() => toggleCameraActivity(first.employeeKey)} className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500">
+                            <div className="min-w-0">
+                              <h3 className="text-xs font-extrabold uppercase tracking-[0.1em] text-[var(--tx)]">Camera activity</h3>
+                              <p className="mt-0.5 text-[11px] text-[var(--tx2)]">Where {name} was seen during this period</p>
+                            </div>
+                            <span className="flex items-center gap-2">
+                              <span className="rounded-full bg-violet-100 px-2.5 py-1 text-[11px] font-bold tabular-nums text-violet-800 dark:bg-violet-400/15 dark:text-violet-200">{formatDuration(duration, { showSeconds: true })} total</span>
+                              <ChevronDown size={16} className={`text-violet-500 transition-transform ${cameraActivityCollapsed ? '' : 'rotate-180'}`} aria-hidden="true" />
+                            </span>
+                          </button>
+
+                          {!cameraActivityCollapsed && <div>
+                          <div className="mt-3 rounded-lg border border-violet-100 bg-violet-50/75 px-2.5 py-2 dark:border-violet-400/15 dark:bg-violet-400/10">
+                            <div className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--tx2)]">Camera journey</div>
+                            {cameraJourney.length > 25 ? (
+                              <div className="grid gap-2">
+                                <p className="text-xs text-[var(--tx2)]">{cameraJourney.length} camera stops across {journeyByDay.size} {journeyByDay.size === 1 ? 'day' : 'days'}</p>
+                                {[...journeyByDay].map(([day, transitions]) => (
+                                  <CameraJourneyDay key={day} day={day} transitions={transitions}>{renderCameraStop}</CameraJourneyDay>
+                                ))}
+                              </div>
+                            ) : <div className="flex flex-wrap items-center gap-1.5" aria-label="Camera journey">
+                              {cameraJourney.map((camera, index) => (
+                                <React.Fragment key={`${camera.cameraId}-${index}`}>
+                                  {index > 0 && <span className="px-0.5 text-xs font-bold text-violet-400" aria-hidden="true">→</span>}
+                                  <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-violet-200 bg-white px-2 py-1 text-[11px] font-semibold text-violet-800 shadow-sm dark:border-violet-400/25 dark:bg-[#111c35] dark:text-violet-200" title={camera.cameraName}>
+                                    <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: cameraColor(camera) }} aria-hidden="true" />
+                                    <span className="max-w-[14rem] truncate">{camera.cameraName}</span>
+                                  </span>
+                                </React.Fragment>
+                              ))}
+                            </div>}
+                          </div>
+
+                          <div className="mt-3 flex items-center gap-2">
+                            <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--tx2)]">Time by camera</span>
+                            <span className="h-px flex-1 bg-violet-100 dark:bg-violet-400/15" aria-hidden="true" />
+                          </div>
+                          <div className="mt-2 grid gap-2.5">
+                            {timePerCamera.map(camera => {
+                              const share = duration > 0 ? Math.round((camera.totalSec / duration) * 100) : 0;
+                              return (
+                                <div key={camera.cameraId} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_auto] items-center gap-2.5 text-xs">
+                                  <span className="min-w-0 truncate font-semibold text-[var(--tx)]" title={camera.cameraName}>{camera.cameraName}</span>
+                                  <span className="h-2.5 overflow-hidden rounded-full bg-violet-100 dark:bg-violet-400/15" aria-hidden="true">
+                                    <span className="block h-full rounded-full transition-[width]" style={{ width: `${Math.max(3, (camera.totalSec / longestCameraSeconds) * 100)}%`, backgroundColor: cameraColor(camera) }} />
+                                  </span>
+                                  <span className="flex min-w-[5.8rem] items-center justify-end gap-1.5 whitespace-nowrap text-right tabular-nums">
+                                    <strong className="text-[var(--tx)]">{formatDuration(camera.totalSec, { showSeconds: true })}</strong>
+                                    <span className="text-[10px] text-[var(--tx2)]">({share}%)</span>
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                          </div>}
+                        </section>
+                      )}
                       <div className={`hidden items-center border-b border-[var(--bd)] py-2 text-[10px] font-bold tracking-wide text-[var(--tx2)] uppercase lg:grid ${sightingColumns}`} aria-hidden="true">
-                        <span>Image</span><span>Time range</span><span>Camera / NVR</span><span>Detected by</span><span className="text-right">Duration</span>
+                        <span>Image</span><span>Time range</span><span>Camera / NVR</span><span className="text-right">Duration</span>
                       </div>
                       <ul className="divide-y divide-[var(--bd)]">
                         {sightings.map(visit => {
@@ -766,7 +932,6 @@ export default function MovementHistory() {
                                 {(visit.clippedStart || visit.clippedEnd) && <span className="block font-normal text-[var(--tx2)]">{visit.clippedStart ? 'Continued from previous day' : 'Continues next day'}</span>}
                               </span>
                               <span className="col-start-2 row-start-2 flex min-w-0 items-center gap-2 lg:col-auto lg:row-auto"><span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: cameraColor(visit) }} aria-hidden="true" /><span className="break-words">{visit.cameraName}{visit.nvrName && <small className="block text-[var(--tx2)]">{visit.nvrName}</small>}</span></span>
-                              <span className={`col-start-3 row-start-2 justify-self-start rounded-full px-2 py-1 font-semibold lg:col-auto lg:row-auto ${visit.source === 'FACE' ? 'bg-[#d3faec] text-[#07684d] dark:bg-emerald-400/15 dark:text-emerald-200' : 'bg-[#ffe0da] text-[#943c2b] dark:bg-orange-400/15 dark:text-orange-200'}`}>{visit.source === 'FACE' ? 'Face match' : 'Appearance'}</span>
                               <strong className="col-start-3 row-start-1 text-right tabular-nums lg:col-auto lg:row-auto">{formatDuration(visit.durationSec, { showSeconds: true })}</strong>
                             </li>
                           );
