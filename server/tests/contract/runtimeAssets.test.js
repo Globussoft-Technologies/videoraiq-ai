@@ -16,6 +16,10 @@ async function fixture(spec) {
   const imagePath = path.join('core', 'v2', 'whatsapp', 'assets', 'default-approval.png');
   await mkdir(path.dirname(path.join(root, imagePath)), { recursive: true });
   await writeFile(path.join(root, imagePath), await readFile(new URL('../../core/v2/whatsapp/assets/default-approval.png', import.meta.url)));
+  await mkdir(path.join(root, 'assets'));
+  for (const name of ['nwtech-logo.png', 'nwtech-logo-on-dark.png', 'waveiq-logo-transparent.png', 'waveIQ Tech-Eye Logo with Tagline.png']) {
+    await writeFile(path.join(root, 'assets', name), await readFile(new URL(`../../assets/${name}`, import.meta.url)));
+  }
   if (spec !== undefined) await writeFile(path.join(root, 'views', 'attendance-openapi.json'), spec);
   for (const name of ['swagger-api-view.json', 'swagger-api-v2-view.json']) {
     await writeFile(path.join(root, 'views', name), JSON.stringify({ paths: { '/test': { get: {} } } }));
@@ -31,6 +35,10 @@ describe('production runtime assets', () => {
     expect(await readFile(path.join(root, 'dist/core/v2/whatsapp/assets/default-approval.png')))
       .toEqual(await readFile(new URL('../../core/v2/whatsapp/assets/default-approval.png', import.meta.url)));
     expect(await readFile(path.join(root, 'dist/views/attendance-openapi.json'), 'utf8')).toBe(source);
+    for (const name of ['nwtech-logo.png', 'nwtech-logo-on-dark.png']) {
+      expect(await readFile(path.join(root, 'dist', 'assets', name)))
+        .toEqual(await readFile(new URL(`../../assets/${name}`, import.meta.url)));
+    }
     const scripts = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8')).scripts;
     expect(scripts.obfuscate).toMatch(/javascript-obfuscator .* && npm run build:assets$/);
     expect(scripts['build:assets']).toBe('node ./scripts/copy_runtime_assets.js');

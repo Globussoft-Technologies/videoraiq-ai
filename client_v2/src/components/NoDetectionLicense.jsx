@@ -1,3 +1,4 @@
+import { IS_NWTECHS, defaultBrandName } from '@/lib/branding';
 import { LifeBuoy, Mail, Phone, ShieldAlert } from 'lucide-react';
 import { useLicense } from '../context/LicenseContext';
 import { SUPPORT_CONTACT } from '../helpers/support';
@@ -181,7 +182,7 @@ export default function NoDetectionLicense({ fallback = 'No detections found.', 
           </div>
         ) : (
           <div style={{ fontSize: 12.5, lineHeight: 1.55, color: 'var(--tx3)' }}>
-            Reach out to your VideorAIQ support contact to have detections enabled for this
+            Reach out to your {IS_NWTECHS ? defaultBrandName : "VideorAIQ"} support contact to have detections enabled for this
             account.
           </div>
         )}

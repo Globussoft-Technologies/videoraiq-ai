@@ -1,3 +1,4 @@
+import { isNwTech, nwTechLogo, NWTECH_NAVY, NWTECH_BLUE } from '../../../utils/branding.js';
 import axios from "axios";
 import logger from "../../../utils/logger.js";
 import { allWaveLogo, fillWaveIqPdfHeader, isAllWave } from "../../../utils/reportBranding.js";
@@ -6,6 +7,7 @@ const LEGACY_LOGO_URL = "https://stagingv2.videoraiq.com/src/assets/videoraiq-lo
 const ATTENDANCE_PAGE_WIDTH = 1190.55;
 
 export async function loadReportHeaderLogo(allWave = isAllWave()) {
+  if (isNwTech()) return nwTechLogo(true);
   if (allWave) return allWaveLogo(true);
   try {
     const response = await axios.get(LEGACY_LOGO_URL, { responseType: "arraybuffer", timeout: 7000 });
@@ -23,8 +25,8 @@ export function drawEmailReportBanner(document, { logo, title, subtitle, metadat
   const titleBlockWidth = 300 * scale;
   const titleX = pageWidth - titleBlockWidth;
   if (!fillWaveIqPdfHeader(document, 0, 0, pageWidth, height, 0, allWave)) {
-    document.rect(0, 0, pageWidth, height).fill("#609ff7");
-    document.rect(titleX, 0, titleBlockWidth, height).fill("#9274f5");
+    document.rect(0, 0, pageWidth, height).fill(isNwTech() ? NWTECH_NAVY : "#609ff7");
+    document.rect(titleX, 0, titleBlockWidth, height).fill(isNwTech() ? NWTECH_BLUE : "#9274f5");
   }
   if (logo) {
     const placement = allWave

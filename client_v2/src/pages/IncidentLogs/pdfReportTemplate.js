@@ -1,6 +1,6 @@
 import moment from 'moment-timezone';
 import { IS_ALLWAVE, IS_RAPIDCONNECTX } from '@/lib/branding';
-import { reportLogoOnDark as logoUrl, drawReportLogo, REPORT_BRAND_NAME, drawWaveIqPdfHeader } from '@/lib/reportBranding';
+import { reportLogoOnDark as logoUrl, drawReportLogo, REPORT_BRAND_NAME, drawWaveIqPdfHeader, reportPdfColor } from '@/lib/reportBranding';
 
 const imageToDataUrl = async (url) => {
   const response = await fetch(url);
@@ -27,9 +27,9 @@ export const drawReportHeader = async (doc, { title, subtitle, generatedAt = mom
   doc.setFillColor(255, 255, 255);
   doc.rect(0, 0, pageWidth, doc.internal.pageSize.getHeight(), 'F');
   if (!drawWaveIqPdfHeader(doc, 8, 7, pageWidth - 16, 30, 2)) {
-    doc.setFillColor(38, 17, 105);
+    doc.setFillColor(...reportPdfColor([38, 17, 105], ["#081a35"]));
     doc.roundedRect(8, 7, pageWidth - 16, 30, 2, 2, 'F');
-    doc.setFillColor(27, 18, 92);
+    doc.setFillColor(...reportPdfColor([27, 18, 92], ["#173d64"]));
     doc.triangle(8, 7, 92, 7, 8, 37, 'F');
   }
 

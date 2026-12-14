@@ -1,14 +1,14 @@
+import NwTechWordmark from '@/components/NwTechWordmark';
 import { saveAccessToken } from '@/utils/refreshAuth';
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import Cookies from "js-cookie";
 import { Mail, Lock, ShieldCheck, ArrowUpRight, ArrowLeft, CheckCircle2 } from "lucide-react";
-import logo from "@/assets/logo.svg";
 import KhanbasLogo from "@/components/KhanbasLogo";
 import WaveIqLogo from "@/components/WaveIqLogo";
 import heroShot from "@/assets/21.jpg";
-import { HIDE_BRAND_COPYRIGHT, IS_ALLWAVE, IS_KHANBAS as isKhanbas, IS_RAPIDCONNECTX } from "@/lib/branding";
+import { HIDE_BRAND_COPYRIGHT, IS_ALLWAVE, IS_KHANBAS as isKhanbas, IS_RAPIDCONNECTX, brandIcon as logo, brandIconOnDark, defaultBrandName, IS_NWTECHS } from "@/lib/branding";
 import RapidConnectXLogo from "@/components/RapidConnectXLogo";
 import { PInput, PEye, PButton } from "./PortalFields";
 import { userLogin, forgotPassword } from "@/page/user/Users/api/post/Index";
@@ -204,8 +204,10 @@ export default function EmployeeLogin() {
             <WaveIqLogo width={156} decorative onDark />
           ) : isKhanbas ? (
             <KhanbasLogo />
+          ) : IS_NWTECHS ? (
+            <NwTechWordmark onDark width={220} />
           ) : (
-            <img src={logo} alt="VideoraIQ" className="h-[38px] w-auto block" />
+            <img src={brandIconOnDark} alt={defaultBrandName} className="h-[38px] w-auto block" />
           )}
           <div className="inline-flex items-center gap-2 px-3 py-1.5 border border-[rgba(120,160,230,0.24)] rounded-full bg-[rgba(9,13,24,0.5)] backdrop-blur-[6px]">
             <span className="relative w-[7px] h-[7px]">
@@ -281,6 +283,7 @@ export default function EmployeeLogin() {
                 Back to login
               </button>
 
+              {IS_NWTECHS && <NwTechWordmark className="mx-auto mb-4" />}
               {!fpSent ? (
                 <>
                   <div className="text-center mb-[26px]">
@@ -350,12 +353,14 @@ export default function EmployeeLogin() {
                   <div className="mb-4"><WaveIqLogo /></div>
                 ) : isKhanbas ? (
                   <div className="mb-4"><KhanbasLogo /></div>
+                ) : IS_NWTECHS ? (
+                  <NwTechWordmark className="mb-4" />
                 ) : (
                   <div className="relative w-[66px] h-[66px] flex items-center justify-center mb-4 rounded-full">
                     <div className="absolute -inset-1.5 rounded-full bg-[radial-gradient(circle,rgba(43,111,219,0.24),transparent_72%)] animate-[vqpglow_2.4s_ease-in-out_infinite]" />
                     <img
                       src={logo}
-                      alt="VideoraIQ"
+                      alt={defaultBrandName}
                       className="relative w-[66px] h-[66px] object-contain animate-[vqfloatY_3.4s_ease-in-out_infinite]"
                     />
                   </div>
@@ -432,7 +437,7 @@ export default function EmployeeLogin() {
 
               {!HIDE_BRAND_COPYRIGHT && (
                 <p className="text-center mt-[14px] font-['JetBrains_Mono',monospace] text-[10.5px] tracking-[0.08em] text-[#9aa4b8]">
-                  {isKhanbas ? "© 2026 · SECURE SESSION" : "© 2026 VIDEORAIQ · SECURE SESSION"}
+                  {isKhanbas ? "© 2026 · SECURE SESSION" : `© 2026 ${IS_NWTECHS ? defaultBrandName : "VIDEORAIQ"} · SECURE SESSION`}
                 </p>
               )}
             </>

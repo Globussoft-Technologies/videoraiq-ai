@@ -1,3 +1,4 @@
+import { IS_NWTECHS, defaultBrandName } from '@/lib/branding';
 import { useEffect, useRef, useState } from 'react';
 import {
   Search,
@@ -453,8 +454,8 @@ const AddProfile = () => {
       if (cleanupErrors.length > 0) {
         const firstError = cleanupErrors[0];
         const source = firstError.type === 'media'
-          ? 'VideoRaiQ media cleanup'
-          : `VideoRaiQ ${firstError.type || 'cleanup'}`;
+          ? `${IS_NWTECHS ? defaultBrandName : "VideoRaiQ"} media cleanup`
+          : `${IS_NWTECHS ? defaultBrandName : "VideoRaiQ"} ${firstError.type || 'cleanup'}`;
         toast.warning(
           `${source} failed: ${firstError.error}`
           + (cleanupErrors.length > 1 ? ` (${cleanupErrors.length} cleanup errors)` : '')

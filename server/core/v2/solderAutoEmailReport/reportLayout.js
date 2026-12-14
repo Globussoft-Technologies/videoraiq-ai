@@ -1,4 +1,5 @@
-import { allWaveLogo, allWaveEmailLogo, isAllWave, reportBrandName, fillWaveIqPdfHeader } from '../../../utils/reportBranding.js';
+import { isNwTech, nwTechLogo, nwTechEmailLogo, NWTECH_NAVY, NWTECH_BLUE } from '../../../utils/branding.js';
+import { allWaveLogo, reportEmailLogo, isAllWave, reportBrandName, fillWaveIqPdfHeader, hasCustomReportBrand } from '../../../utils/reportBranding.js';
 import PDFDocument from 'pdfkit';
 import ExcelJS from 'exceljs';
 import { readFile } from 'node:fs/promises';
@@ -10,6 +11,7 @@ export const LOGO_CID = 'solder-report-logo@videoraiq';
 
 let logoPromise;
 export const logoBuffer = () => {
+  if (isNwTech()) return Promise.resolve(nwTechLogo(true));
   if (isAllWave()) return Promise.resolve(allWaveLogo(true));
   logoPromise ||= readFile(LOGO_PATH)
     .catch(() => { logoPromise = null; return null; });
@@ -69,7 +71,7 @@ export function buildEmailHtml(rows, title, subtitle, formats, hasLogo = true, d
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eef2fa"><tr><td align="center" style="padding:28px 14px;">
       <table role="presentation" width="600" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="width:600px;max-width:100%;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid ${COLORS.border};box-shadow:0 10px 30px rgba(18,58,143,.10);">
         <tr><td bgcolor="#173b8d" style="background:#173b8d;background:linear-gradient(120deg,${isAllWave() ? "#172554,#b84604" : "#173b8d,#123476"});padding:26px 30px;">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="middle">${isAllWave() ? allWaveEmailLogo() : `<img src="${EMAIL_ICONS.shieldWhite}" width="24" height="24" alt="" style="vertical-align:-6px;border:0;"><span style="font-size:21px;font-weight:800;color:#ffffff;letter-spacing:.2px;margin-left:8px;">${reportBrandName()}</span>`}</td><td valign="middle" align="right"><span style="font-size:19px;font-weight:800;color:#ffffff;">Solder Line Report</span><span style="display:inline-block;width:42px;height:42px;margin-left:10px;background:rgba(255,255,255,.16);border-radius:11px;vertical-align:middle;text-align:center;line-height:42px;"><img src="${EMAIL_ICONS.calendar}" width="19" height="19" alt="" style="vertical-align:-4px;border:0;"></span></td></tr></table>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="middle">${hasCustomReportBrand() ? reportEmailLogo() : `<img src="${EMAIL_ICONS.shieldWhite}" width="24" height="24" alt="" style="vertical-align:-6px;border:0;"><span style="font-size:21px;font-weight:800;color:#ffffff;letter-spacing:.2px;margin-left:8px;">${reportBrandName()}</span>`}</td><td valign="middle" align="right"><span style="font-size:19px;font-weight:800;color:#ffffff;">Solder Line Report</span><span style="display:inline-block;width:42px;height:42px;margin-left:10px;background:rgba(255,255,255,.16);border-radius:11px;vertical-align:middle;text-align:center;line-height:42px;"><img src="${EMAIL_ICONS.calendar}" width="19" height="19" alt="" style="vertical-align:-4px;border:0;"></span></td></tr></table>
         </td></tr>
         <tr><td style="padding:30px 30px 8px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="top">
           <div style="font-size:28px;font-weight:800;color:${COLORS.ink};line-height:1.15;">Solder Line Report Email</div>
@@ -116,7 +118,7 @@ export async function buildReportPdf(rows, title, subtitle) {
         if (!waveIq) {
           const bands = 80;
           for (let band = 0; band < bands; band++) {
-            doc.rect(left + band * width / bands, 26, width / bands + 0.2, 82).fill(headerColor(band / (bands - 1)));
+            doc.rect(left + band * width / bands, 26, width / bands + 0.2, 82).fill(isNwTech() ? NWTECH_NAVY : headerColor(band / (bands - 1)));
           }
         }
         if (logo && !logoDrawn) doc.image(logo, left + 16, 47, { fit: [128, 38] });
@@ -155,7 +157,7 @@ export async function buildReportPdf(rows, title, subtitle) {
           let x = left;
           const total = !header && values[0] === 'TOTAL';
           texts.forEach((text, i) => {
-            doc.rect(x, y, widths[i], height).fillAndStroke(header ? COLORS.navy : total ? '#e7ecff' : rowIndex % 2 ? COLORS.pale : '#ffffff', COLORS.border);
+            doc.rect(x, y, widths[i], height).fillAndStroke(header ? (isNwTech() ? NWTECH_BLUE : COLORS.navy) : total ? '#e7ecff' : rowIndex % 2 ? COLORS.pale : '#ffffff', COLORS.border);
             const sourceHeader = table.headers[indices[i]];
             const url = !header && sourceHeader === 'Snapshot' ? snapshotLink(values[i]) : null;
             const missed = !header && (sourceHeader === 'Missed points' || / missed$/.test(sourceHeader) || values[0] === 'Missed points') && Number(values[i]) > 0;
@@ -274,7 +276,7 @@ function buildEmailHtmlLegacy(rows, title, subtitle, formats, hasLogo = true, do
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eef2fa"><tr><td align="center" style="padding:28px 12px;">
     <table role="presentation" width="600" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="width:100%;max-width:600px;border:1px solid ${COLORS.border};border-radius:16px;overflow:hidden;">
       <tr><td bgcolor="#173b8d" style="padding:24px 30px;background:#173b8d;color:#ffffff;">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="middle">${hasLogo ? `<span style="display:inline-block;padding:7px 9px;border-radius:7px;background:#ffffff;"><img src="cid:${LOGO_CID}" alt="VideoraIQ" width="140" style="display:block;width:140px;max-width:100%;height:auto;border:0;"></span>` : '<strong style="font-size:22px;color:#ffffff;">VideoraIQ</strong>'}</td><td align="right" valign="middle" style="font-size:18px;font-weight:bold;color:#ffffff;">Solder Line Report</td></tr></table>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="middle">${isNwTech() ? nwTechEmailLogo(145, true) : hasLogo ? `<span style="display:inline-block;padding:7px 9px;border-radius:7px;background:#ffffff;"><img src="cid:${LOGO_CID}" alt="VideoraIQ" width="140" style="display:block;width:140px;max-width:100%;height:auto;border:0;"></span>` : '<strong style="font-size:22px;color:#ffffff;">VideoraIQ</strong>'}</td><td align="right" valign="middle" style="font-size:18px;font-weight:bold;color:#ffffff;">Solder Line Report</td></tr></table>
       </td></tr>
       <tr><td style="padding:30px;">
         <h1 style="margin:0 0 7px;font-size:25px;line-height:1.3;color:${COLORS.ink};">Solder Line Report Email</h1>

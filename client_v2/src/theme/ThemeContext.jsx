@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
+import { applyBrowserThemeBranding } from '@/lib/branding';
 import './tokens.css';
 
 const ThemeContext = createContext({ theme: 'dark', setTheme: () => {}, toggle: () => {} });
@@ -26,6 +27,7 @@ function applyTheme(theme) {
   if (typeof document === 'undefined') return;
 
   const normalized = normalizeTheme(theme);
+  applyBrowserThemeBranding(normalized);
   const roots = [document.documentElement, document.body].filter(Boolean);
   roots.forEach((root) => {
     root.setAttribute('data-vq-theme', normalized);

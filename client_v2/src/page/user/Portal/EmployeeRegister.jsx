@@ -1,10 +1,10 @@
+import NwTechWordmark from '@/components/NwTechWordmark';
 import useMetadataEffect from '@/hooks/useMetadataEffect';
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { ArrowLeft, Check, X, Info, Camera as CameraIcon, Upload, ScanFace, Loader } from "lucide-react";
-import logo from "@/assets/logo.svg";
-import { allwaveLogo, BRAND_NAME, IS_ALLWAVE, IS_RAPIDCONNECTX } from "@/lib/branding";
+import { allwaveLogo, BRAND_NAME, IS_ALLWAVE, IS_NWTECHS, IS_RAPIDCONNECTX, brandIcon as logo, brandIconOnDark, defaultBrandName } from "@/lib/branding";
 import RapidConnectXLogo from "@/components/RapidConnectXLogo";
 import heroShot from "@/assets/7.jpg";
 import { PInput, PCombo, PButton } from "./PortalFields";
@@ -418,6 +418,7 @@ export default function EmployeeRegister() {
     return (
       <div className="vqp flex items-center justify-center min-h-screen w-full p-6 bg-[linear-gradient(180deg,#fbfcff,#f5f7fc)] font-['IBM_Plex_Sans',sans-serif]">
         <div className="bg-white border border-[#eceff5] rounded-[18px] px-8 py-10 max-w-[420px] w-full text-center shadow-[0_18px_46px_rgba(24,39,75,0.08)]">
+          {IS_NWTECHS && <NwTechWordmark className="mx-auto mb-5" />}
           <div className="w-16 h-16 mx-auto mb-5 rounded-full flex items-center justify-center bg-[linear-gradient(135deg,#ef4444,#f97316)] shadow-[0_10px_24px_rgba(239,68,68,0.32)]">
             <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -439,6 +440,7 @@ export default function EmployeeRegister() {
     return (
       <div className="vqp flex items-center justify-center min-h-screen w-full p-6 bg-[linear-gradient(180deg,#fbfcff,#f5f7fc)] font-['IBM_Plex_Sans',sans-serif]">
         <div className="bg-white border border-[#eceff5] rounded-[18px] px-8 py-10 max-w-[420px] w-full text-center shadow-[0_18px_46px_rgba(24,39,75,0.08)]">
+          {IS_NWTECHS && <NwTechWordmark className="mx-auto mb-5" />}
           <div className="w-16 h-16 mx-auto mb-5 rounded-full flex items-center justify-center bg-[linear-gradient(135deg,#2a6fdb,#0891b2)] shadow-[0_10px_24px_rgba(43,111,219,0.32)]">
             <Check size={30} color="#fff" strokeWidth={2.5} />
           </div>
@@ -466,8 +468,10 @@ export default function EmployeeRegister() {
       <div className="flex-[1.35] min-w-0 flex flex-col items-center px-4 sm:px-8 lg:px-10 py-6 sm:py-12 bg-[linear-gradient(180deg,#fbfcff,#f5f7fc)]">
         {/* Mobile-only brand bar — the hero (which carries the logo) is hidden below lg. */}
         <div className="lg:hidden w-full max-w-[470px] flex items-center gap-2.5 mb-5">
-          {IS_RAPIDCONNECTX ? <RapidConnectXLogo fontSize={16} /> : (
-            <img src={IS_ALLWAVE ? allwaveLogo : logo} alt={IS_ALLWAVE ? BRAND_NAME : "VideoraIQ"} className="h-[26px] w-auto" />
+          {IS_RAPIDCONNECTX ? <RapidConnectXLogo fontSize={16} /> : IS_NWTECHS ? (
+            <NwTechWordmark width={180} />
+          ) : (
+            <img src={IS_ALLWAVE ? allwaveLogo : logo} alt={IS_ALLWAVE ? BRAND_NAME : defaultBrandName} className="h-[26px] w-auto" />
           )}
           <span className="font-['JetBrains_Mono',monospace] text-[10px] tracking-[0.16em] text-[#64748b]">
             EMPLOYEE PORTAL
@@ -796,8 +800,10 @@ export default function EmployeeRegister() {
 
         {/* top brand */}
         <div className="relative z-[2] flex items-center gap-[11px]">
-          {IS_RAPIDCONNECTX ? <RapidConnectXLogo onDark /> : (
-            <img src={IS_ALLWAVE ? allwaveLogo : logo} alt={IS_ALLWAVE ? BRAND_NAME : "VideoraIQ"} className="h-[34px] w-auto block" />
+          {IS_RAPIDCONNECTX ? <RapidConnectXLogo onDark /> : IS_NWTECHS ? (
+            <NwTechWordmark onDark width={220} />
+          ) : (
+            <img src={IS_ALLWAVE ? allwaveLogo : brandIconOnDark} alt={IS_ALLWAVE ? BRAND_NAME : defaultBrandName} className="h-[34px] w-auto block" />
           )}
           <span className="font-['JetBrains_Mono',monospace] text-[11px] tracking-[0.16em] text-[#cdd7ef]">EMPLOYEE PORTAL</span>
         </div>

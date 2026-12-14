@@ -1,3 +1,4 @@
+import { appBrandName } from '../utils/branding.js';
 import express from 'express';
 import helmet from 'helmet';
 import swaggerUi from 'swagger-ui-express';
@@ -7,7 +8,7 @@ import { readFileSync } from 'node:fs';
 export const attendanceSpec = JSON.parse(readFileSync(new URL('./attendance-openapi.json', import.meta.url), 'utf8'));
 
 export const attendanceSwaggerOptions = {
-  customSiteTitle: 'VideoraIQ Attendance Integration',
+  customSiteTitle: `${appBrandName()} Attendance Integration`,
   customCss: '.swagger-ui .topbar { display: none; }',
   swaggerOptions: {
     url: './openapi.json',

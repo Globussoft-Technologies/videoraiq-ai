@@ -1,3 +1,4 @@
+import { defaultBrandName } from '@/lib/branding';
 import {
   LayoutDashboard,
   Grid2x2,
@@ -294,7 +295,7 @@ export const VIEW_META = {
   theft: { title: 'Theft Detection Logs', sub: 'Review potential theft incidents and pickup footage' },
   overview: { title: 'Command Center', sub: 'Real-time intelligence across all sites' },
   wall: { title: 'Live Video Wall', sub: 'Multi-camera monitoring grid' },
-  'live-demo': { title: 'Live Demo', sub: 'Upload a clip, pick a detection, watch VideoraIQ work' },
+  'live-demo': { title: 'Live Demo', sub: `Upload a clip, pick a detection, watch ${defaultBrandName} work` },
   camera: { title: 'Playback', sub: 'Recorded footage · scrub, seek & review events' },
   alerts: { title: 'Alerts & Events', sub: 'Investigate and respond to detections' },
   incidents: { title: 'Incident Center', sub: 'Visual evidence grid across all detections' },

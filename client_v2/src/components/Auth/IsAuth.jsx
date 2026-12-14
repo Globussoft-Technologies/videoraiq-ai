@@ -14,7 +14,7 @@ import SubscriptionBlocker from './SubscriptionBlocker';
 import SubscriptionRecoveryNotifier from './SubscriptionRecoveryNotifier';
 import MobilePageLoader from '@/components/MobilePageLoader';
 import { getMobileEmbed, isMobileEmbedded, clearMobileEmbed, verifyMobileEmbedSession } from '@/utils/mobileEmbed';
-import { IS_ALLWAVE, IS_RAPIDCONNECTX } from '@/lib/branding';
+import { IS_ALLWAVE, IS_RAPIDCONNECTX, defaultBrandName } from '@/lib/branding';
 
 const HOST = import.meta.env.VITE_BACKEND;
 const envValue = (key) => String(import.meta.env[key] || '').trim();
@@ -73,8 +73,8 @@ const authFailure = (result, response) => {
       subscription: true,
       title: 'Your subscription has expired',
       message: expiry
-        ? `Your last subscription expired on ${expiry}. Renew it to continue to VideoraIQ.`
-        : 'Renew your subscription to continue to VideoraIQ.',
+        ? `Your last subscription expired on ${expiry}. Renew it to continue to ${defaultBrandName}.`
+        : `Renew your subscription to continue to ${defaultBrandName}.`,
     };
   }
 
@@ -445,7 +445,7 @@ export default function IsAuth({ children }) {
         setUser(null);
         setFailure({
           title: 'Unable to complete sign-in',
-          message: 'VideoraIQ could not verify your account. Please try again in a few minutes.',
+          message: `${defaultBrandName} could not verify your account. Please try again in a few minutes.`,
         });
         setIsLoading(false);
         return false;

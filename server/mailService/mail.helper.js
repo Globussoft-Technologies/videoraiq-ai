@@ -1,3 +1,4 @@
+import { appBrandName, applyNwTechEmailBranding } from '../utils/branding.js';
 import { allWaveEmailLogo, attachAllWaveEmailLogo, isAllWave } from '../utils/reportBranding.js';
 
 import sendGridMail from '@sendgrid/mail';
@@ -193,6 +194,7 @@ class MailHelper {
         }
         this._withReliableAssets(email);
         this._withConfidence(email, args);
+        applyNwTechEmailBranding(email);
         try {
             const sendStatus = await sendGridMail.send(email);
             await trackOutboundEmail(email, sendStatus, this._emailMetadata(args));
@@ -349,7 +351,7 @@ class MailHelper {
                 email: config.get('sendgrid.email'),
             },
             to: userEmail,
-            subject: purpose === 'user' ? 'Verify your email for your VideoraIQ account' : 'Confirm your alert subscription',
+            subject: purpose === 'user' ? `Verify your email for your ${appBrandName()} account` : 'Confirm your alert subscription',
             html: verifyEmailTemplate(verificationLink, purpose),
         };
         let sendStatus = await this._sendAndTrack(email, arguments);

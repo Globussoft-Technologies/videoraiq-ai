@@ -1,9 +1,9 @@
 import whiteLogo from '@/assets/videoraiq-logo-white.png';
 import colorLogo from '@/assets/videoraiq-logo-color.png';
 import darkWaveLogo from '@/assets/waveiq-logo-transparent.png';
-import { allwaveLogo, BRAND_NAME, IS_ALLWAVE, IS_RAPIDCONNECTX } from './branding';
+import { allwaveLogo, BRAND_NAME, IS_ALLWAVE, IS_NWTECHS, IS_RAPIDCONNECTX, nwTechLogo, nwTechLogoOnDark } from './branding';
 
-const usesCustomReportBrand = IS_ALLWAVE || IS_RAPIDCONNECTX;
+const usesCustomReportBrand = IS_NWTECHS || IS_ALLWAVE || IS_RAPIDCONNECTX;
 const wordmarkWidth = 480;
 const wordmarkHeight = 84;
 
@@ -19,10 +19,12 @@ function renderReportWordmark(color) {
   return canvas.toDataURL('image/png');
 }
 
+export const reportPdfColor = (defaultColor, nwTechColor) => IS_NWTECHS ? nwTechColor : defaultColor;
+
 export const REPORT_BRAND_NAME = usesCustomReportBrand ? BRAND_NAME : 'VideoraIQ';
 export const reportCsvFilename = (filename) => usesCustomReportBrand ? `${REPORT_BRAND_NAME}-${filename}` : filename;
-export const reportLogoOnDark = IS_RAPIDCONNECTX ? renderReportWordmark('#ffffff') : IS_ALLWAVE ? darkWaveLogo : whiteLogo;
-export const reportLogoOnLight = IS_RAPIDCONNECTX ? renderReportWordmark('#101828') : IS_ALLWAVE ? allwaveLogo : colorLogo;
+export const reportLogoOnDark = IS_NWTECHS ? nwTechLogoOnDark : IS_RAPIDCONNECTX ? renderReportWordmark('#ffffff') : IS_ALLWAVE ? darkWaveLogo : whiteLogo;
+export const reportLogoOnLight = IS_NWTECHS ? nwTechLogo : IS_RAPIDCONNECTX ? renderReportWordmark('#101828') : IS_ALLWAVE ? allwaveLogo : colorLogo;
 export const reportLogoOnPdfGradient = usesCustomReportBrand ? reportLogoOnDark : colorLogo;
 
 export function drawReportLogo(doc, data, format, x, y, width, height, ...options) {
@@ -38,17 +40,22 @@ export function drawReportLogo(doc, data, format, x, y, width, height, ...option
 
 export function reportLogoDimensions(widthPx, heightPx) {
   if (!usesCustomReportBrand) return { widthPx, heightPx };
-  const imageWidth = IS_RAPIDCONNECTX ? wordmarkWidth : 1681;
-  const imageHeight = IS_RAPIDCONNECTX ? wordmarkHeight : 936;
+  const imageWidth = IS_NWTECHS ? 3 : IS_RAPIDCONNECTX ? wordmarkWidth : 1681;
+  const imageHeight = IS_NWTECHS ? 1 : IS_RAPIDCONNECTX ? wordmarkHeight : 936;
   const scale = Math.min(widthPx / imageWidth, heightPx / imageHeight);
   return { widthPx: Math.round(imageWidth * scale), heightPx: Math.round(imageHeight * scale) };
 }
 
 const logoBytes = new Map();
 
-export function drawWaveIqReportBanner(doc, { title, subtitle, logo, height = 25, margin = 14 }) {
+export function drawBrandedReportBanner(doc, { title, subtitle, logo, height = 25, margin = 14 }) {
   const width = doc.internal.pageSize.getWidth();
-  if (!drawWaveIqPdfHeader(doc, 0, 0, width, height)) return false;
+  if (IS_NWTECHS) {
+    doc.setFillColor('#081a35');
+    doc.rect(0, 0, width, height, 'F');
+  } else if (!drawWaveIqPdfHeader(doc, 0, 0, width, height)) {
+    return false;
+  }
 
   if (logo) {
     drawReportLogo(doc, logo, 'PNG', margin, (height - 17) / 2, 42, 17);
@@ -59,7 +66,7 @@ export function drawWaveIqReportBanner(doc, { title, subtitle, logo, height = 25
     doc.text(REPORT_BRAND_NAME, margin, 15);
   }
 
-  doc.setTextColor('#172554');
+  doc.setTextColor(IS_NWTECHS ? '#ffffff' : '#172554');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(17);
   doc.text(title, width - margin, 11, { align: 'right' });
@@ -69,8 +76,8 @@ export function drawWaveIqReportBanner(doc, { title, subtitle, logo, height = 25
   return true;
 }
 
-export function loadAllWaveReportLogo(onDark = false) {
-  if (!IS_ALLWAVE) return Promise.resolve(null);
+export function loadCustomReportLogo(onDark = false) {
+  if (!IS_ALLWAVE && !IS_NWTECHS) return Promise.resolve(null);
   const url = onDark ? reportLogoOnDark : reportLogoOnLight;
   if (!logoBytes.has(url)) {
     logoBytes.set(url, fetch(url).then(async (response) => {

@@ -4,7 +4,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { unzipSync, zipSync } from 'fflate';
 import { toast } from 'sonner';
-import { reportLogoOnLight as logoUrl, reportLogoOnPdfGradient, reportLogoDimensions, REPORT_BRAND_NAME, drawWaveIqPdfHeader } from '@/lib/reportBranding';
+import { reportLogoOnLight as logoUrl, reportLogoOnPdfGradient, reportLogoDimensions, REPORT_BRAND_NAME, drawWaveIqPdfHeader, reportPdfColor } from '@/lib/reportBranding';
 import { getConfiguredTimezone } from '@/utils/timezone';
 import { loadReportImages } from './reportImage';
 import { embedImagesInWorksheet } from './xlsxImageEmbed';
@@ -164,9 +164,9 @@ function toAnalytics(analytics) {
 
 // Palette lifted straight from the VideoraIQ Live Demo report mock
 // (VideoraIQ Live Demo.dc.html — _repDoc's CSS).
-const GRAD_BLUE = [59, 130, 246]; //   #3b82f6
-const GRAD_MID = [124, 92, 255]; //    #7c5cff
-const GRAD_VIOLET = [168, 85, 247]; // #a855f7
+const GRAD_BLUE = reportPdfColor([59, 130, 246], [36, 91, 137]); //   #3b82f6
+const GRAD_MID = reportPdfColor([124, 92, 255], [48, 103, 151]); //    #7c5cff
+const GRAD_VIOLET = reportPdfColor([168, 85, 247], [8, 26, 53]); // #a855f7
 const INK = [15, 23, 42]; //           #0f172a
 const MUTED = [100, 116, 139]; //      #64748b
 const TABLE_HEAD = [16, 21, 39]; //    #101527
@@ -216,7 +216,7 @@ const drawLiveDemoHeader = async (doc, { demosRun }) => {
   const logoH = 12;
   let logoDrawn = false;
   try {
-    const logoDataUrl = await imageToDataUrl(reportLogoOnPdfGradient);
+    const logoDataUrl = await imageToDataUrl(reportPdfColor(reportLogoOnPdfGradient, logoUrl));
     const props = doc.getImageProperties(logoDataUrl);
     const logoW = (props.width / props.height) * logoH;
     doc.addImage(logoDataUrl, 'PNG', MARGIN, logoTop, logoW, logoH);
@@ -229,10 +229,7 @@ const drawLiveDemoHeader = async (doc, { demosRun }) => {
     doc.setFontSize(16);
     if (waveIq) doc.setTextColor(255);
     else doc.setTextColor(...INK);
-    doc.text('Videora', MARGIN, logoTop + 8);
-    const w = doc.getTextWidth('Videora');
-    doc.setTextColor(...GRAD_BLUE);
-    doc.text('IQ', MARGIN + w, logoTop + 8);
+    doc.text(REPORT_BRAND_NAME, MARGIN, logoTop + 8);
   }
 
   doc.setFont('helvetica', 'bold');

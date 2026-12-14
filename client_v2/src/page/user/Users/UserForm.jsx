@@ -1,3 +1,4 @@
+import NwTechWordmark from '@/components/NwTechWordmark';
 import { saveAccessToken } from '@/utils/refreshAuth';
 import { useCallback, useEffect, useState } from "react";
 import { useFormik } from "formik";
@@ -8,10 +9,9 @@ import { Mail, Lock } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { userLoginSchema } from "./Schema/UserLoginSchema";
 import { userLoginByPass } from "./api/post/Index";
-import logo from "@/assets/logo.svg";
 import KhanbasLogo from "@/components/KhanbasLogo";
 import WaveIqLogo from "@/components/WaveIqLogo";
-import { BRAND_NAME, IS_ALLWAVE, IS_KHANBAS as isKhanbas, IS_RAPIDCONNECTX } from "@/lib/branding";
+import { BRAND_NAME, IS_ALLWAVE, IS_KHANBAS as isKhanbas, IS_NWTECHS, IS_RAPIDCONNECTX, brandIconOnDark as logo, defaultBrandName } from "@/lib/branding";
 import RapidConnectXLogo from "@/components/RapidConnectXLogo";
 import AuthLoader from "./AuthLoader";
 import AuthHero from "./AuthHero";
@@ -206,6 +206,8 @@ const LoginForm = () => {
               <div style={{ marginBottom: 16 }}><WaveIqLogo onDark /></div>
             ) : isKhanbas ? (
               <div style={{ marginBottom: 16 }}><KhanbasLogo /></div>
+            ) : IS_NWTECHS ? (
+              <NwTechWordmark onDark className="mb-4" />
             ) : (
               <div
               style={{
@@ -243,8 +245,8 @@ const LoginForm = () => {
               >
                 <img
                   src={logo}
-                  alt="VideoraIQ"
-                  style={{ width: 42, height: 42, objectFit: "contain", filter: "grayscale(1)" }}
+                  alt={defaultBrandName}
+                  style={{ width: 42, height: 42, objectFit: "contain", filter: "var(--vq-brand-logo-filter, grayscale(1))" }}
                 />
               </div>
               </div>
@@ -302,7 +304,7 @@ const LoginForm = () => {
                     fontSize: 13.5,
                     color: active ? "#fff" : "#98a2bd",
                     background: active
-                      ? "linear-gradient(135deg,#3b82f6,#7c5cff 55%,#a855f7)"
+                      ? "var(--vq-brand-gradient, linear-gradient(135deg,#3b82f6,#7c5cff 55%,#a855f7))"
                       : "transparent",
                     boxShadow: active ? "0 6px 18px rgba(124,92,255,.32)" : "none",
                     transition: "color .15s",
@@ -492,7 +494,7 @@ const LoginForm = () => {
                 {IS_ALLWAVE ? <WaveIqLogo width={42} decorative onDark /> : <img
                   src={logo}
                   alt=""
-                  style={{ width: 28, height: 28, objectFit: "contain", filter: "grayscale(1) drop-shadow(0 0 8px rgba(59,130,246,.5))" }}
+                  style={{ width: 28, height: 28, objectFit: "contain", filter: "var(--vq-brand-logo-filter, grayscale(1) drop-shadow(0 0 8px rgba(59,130,246,.5)))" }}
                 />}
               </div>}
             </div>

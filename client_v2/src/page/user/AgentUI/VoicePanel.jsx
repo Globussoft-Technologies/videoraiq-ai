@@ -1,3 +1,4 @@
+import { defaultBrandName } from '@/lib/branding';
 import { ArrowUpRight, MessageSquare, Mic } from 'lucide-react';
 import { useLayoutEffect, useRef } from 'react';
 import VoiceParticles from './VoiceParticles';
@@ -60,7 +61,7 @@ export default function VoicePanel({ voice, busy, lockReason, onShowChat }) {
             const active = spokenOffset >= offset && spokenOffset < offset + part.length;
             return <span key={offset} ref={active ? activeWord : null} className="agent-voice-word" data-progress={active ? 'current' : spokenOffset > offset ? 'spoken' : 'upcoming'}>{part}</span>;
           })}</p> : reply.map((line, index) => <p key={index}>{line}</p>)}
-        </div> : <p className="agent-voice-caption">{waiting ? statusLabel : question || (status ? statusLabel : 'Hi! Ask me about VideoraIQ.')}</p>}
+        </div> : <p className="agent-voice-caption">{waiting ? statusLabel : question || (status ? statusLabel : `Hi! Ask me about ${defaultBrandName}.`)}</p>}
         {status && !question && !hasReply && <span className="agent-voice-status-reader" role="status">{statusLabel}</span>}
         {(showNotice || showChatLink) && <div className="agent-voice-card-footer">
           {showNotice && <p className="agent-voice-notice" data-state={status} role="status">{notice}</p>}

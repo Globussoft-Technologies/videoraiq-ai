@@ -1,7 +1,7 @@
 import XLSX from 'xlsx-js-style';
 import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
-import { reportLogoOnPdfGradient as logoUrl, drawWaveIqPdfHeader } from '@/lib/reportBranding';
+import { reportLogoOnPdfGradient as logoUrl, reportLogoOnLight, drawWaveIqPdfHeader, reportPdfColor, REPORT_BRAND_NAME } from '@/lib/reportBranding';
 import { readPackingPdfImage } from '@/pages/BoxPackingLogs/packingPdfImages';
 
 const snapshotLink = (value) => typeof value === 'string' && /^(https?:\/\/|\/|data:image\/)/i.test(value) ? value : null;
@@ -57,7 +57,10 @@ export function buildReportPdfDocument({ title, subtitle, rows, logo = null }) {
   const drawHeader = () => {
     const waveIq = drawWaveIqPdfHeader(doc, 0, 0, pageWidth, 30);
     if (!waveIq) {
-      const stops = [[255, 228, 215], [248, 213, 239], [220, 219, 255], [200, 230, 255], [202, 240, 220]];
+      const stops = reportPdfColor(
+        [[255, 228, 215], [248, 213, 239], [220, 219, 255], [200, 230, 255], [202, 240, 220]],
+        [[241, 246, 250], [195, 218, 236]],
+      );
       const columns = 80;
       for (let column = 0; column < columns; column++) {
         const position = column / (columns - 1) * (stops.length - 1);
@@ -75,7 +78,7 @@ export function buildReportPdfDocument({ title, subtitle, rows, logo = null }) {
     } else {
       doc.setTextColor(24, 35, 68);
       doc.setFontSize(13);
-      doc.text('VideoiraQ', 14, 18);
+      doc.text(reportPdfColor('VideoiraQ', REPORT_BRAND_NAME), 14, 18);
     }
     if (waveIq) doc.setTextColor("#172554");
     else doc.setTextColor(24, 35, 68);
@@ -150,6 +153,6 @@ export function buildReportPdfDocument({ title, subtitle, rows, logo = null }) {
 }
 
 export async function downloadPdf({ title, subtitle, rows, filename }) {
-  const logo = await readPackingPdfImage(logoUrl);
+  const logo = await readPackingPdfImage(reportPdfColor(logoUrl, reportLogoOnLight));
   return buildReportPdfDocument({ title, subtitle, rows, logo }).save(`${filename}.pdf`, { returnPromise: true });
 }

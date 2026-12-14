@@ -19,11 +19,9 @@ import { usePermissions } from '@/context/PermissionContext';
 import { useLogsConfig } from '@/context/LogsConfigContext';
 import { useTheme } from '@/theme/ThemeContext';
 import { ENGINE_PALETTE } from '@/lib/engineMeta';
-import videoraiqLogoColor from '@/assets/videoraiq-logo-color.png';
-import videoraiqLogoWhite from '@/assets/videoraiq-logo-white.png';
 import khanbasLogo from '@/assets/khanbas-logo.png';
 import WaveIqLogo from '@/components/WaveIqLogo';
-import { IS_ALLWAVE, IS_KHANBAS as isKhanbas, IS_RAPIDCONNECTX } from '@/lib/branding';
+import { IS_ALLWAVE, IS_KHANBAS as isKhanbas, IS_NWTECHS, IS_RAPIDCONNECTX, brandLogoOnLight as videoraiqLogoColor, brandLogoOnDark as videoraiqLogoWhite, defaultBrandName } from '@/lib/branding';
 import RapidConnectXLogo from '@/components/RapidConnectXLogo';
 import { useTour } from '@/context/TourContext';
 
@@ -255,6 +253,7 @@ export default function Sidebar({ badges = {}, isMobile = false, mobileOpen = fa
           display: 'flex',
           alignItems: 'center',
           justifyContent: collapsed ? 'center' : 'space-between',
+          gap: IS_NWTECHS ? 12 : undefined,
         }}
       >
         {!collapsed && (
@@ -270,10 +269,11 @@ export default function Sidebar({ badges = {}, isMobile = false, mobileOpen = fa
             ) : (
               <img
                 src={theme === 'dark' ? videoraiqLogoWhite : videoraiqLogoColor}
-                alt="VideoraIQ"
+                alt={defaultBrandName}
                 style={{
                   maxWidth: '100%',
-                  height: 34,
+                  width: IS_NWTECHS ? 160 : undefined,
+                  height: IS_NWTECHS ? 'auto' : 34,
                   objectFit: 'contain',
                   objectPosition: 'left center',
                 }}

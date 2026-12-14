@@ -3,8 +3,8 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import moment from 'moment-timezone';
 import { toast } from 'sonner';
-import { reportLogoOnDark as logoUrl, drawReportLogo, REPORT_BRAND_NAME, drawWaveIqPdfHeader } from '@/lib/reportBranding';
-import { IS_ALLWAVE, IS_RAPIDCONNECTX } from '@/lib/branding';
+import { reportLogoOnDark as logoUrl, drawReportLogo, REPORT_BRAND_NAME, drawWaveIqPdfHeader, reportPdfColor } from '@/lib/reportBranding';
+import { IS_ALLWAVE, IS_RAPIDCONNECTX, IS_NWTECHS } from '@/lib/branding';
 import { STATUS_META } from './data';
 import { groupMeasurementRecords } from './groupRecords';
 import { formatWhen12 } from './formatWhen';
@@ -128,7 +128,7 @@ const exportCSV = (rows) => {
 const exportXLSX = async (rows) => {
   const pad = new Array(HEADERS.length - 1).fill('');
   const aoa = [
-    [IS_ALLWAVE || IS_RAPIDCONNECTX ? REPORT_BRAND_NAME : 'VIDEORAIQ', ...pad],
+    [IS_ALLWAVE || IS_RAPIDCONNECTX || IS_NWTECHS ? REPORT_BRAND_NAME : 'VIDEORAIQ', ...pad],
     [REPORT_TITLE, ...pad],
     [summaryNote(rows), ...pad],
     [`Generated on ${generatedAt()}`, ...pad],
@@ -197,9 +197,9 @@ const drawReportHeader = async (doc, title, subtitle) => {
   const pageWidth = doc.internal.pageSize.getWidth();
 
   if (!drawWaveIqPdfHeader(doc, 8, 7, pageWidth - 16, 30, 2)) {
-    doc.setFillColor(38, 17, 105);
+    doc.setFillColor(...reportPdfColor([38, 17, 105], ["#081a35"]));
     doc.roundedRect(8, 7, pageWidth - 16, 30, 2, 2, 'F');
-    doc.setFillColor(27, 18, 92);
+    doc.setFillColor(...reportPdfColor([27, 18, 92], ["#173d64"]));
     doc.triangle(8, 7, 92, 7, 8, 37, 'F');
   }
 

@@ -1,3 +1,4 @@
+import { appBrandName } from '../../../utils/branding.js';
 import { getRequestTimezone } from "../../../utils/timezone.js";
 import logger from "../../../utils/logger.js";
 import config from "config";
@@ -7,8 +8,8 @@ import { formatFor, templateRequestKinds } from "./assistantConfigImport.service
 const MAX_HISTORY_TURNS = 40;
 const MAX_MESSAGE_CHARS = 4_000;
 
-const SYSTEM_INSTRUCTION = `You are the VideoraIQ in-product AI Assistant.
-Answer questions about the VideoraIQ video-surveillance application and the authenticated user's operational snapshot.
+const SYSTEM_INSTRUCTION = `You are the ${appBrandName()} in-product AI Assistant.
+Answer questions about the ${appBrandName()} video-surveillance application and the authenticated user's operational snapshot.
 
 Rules:
 - Use productFeatures as the authoritative catalogue for what each application feature does and where it is located.
@@ -86,7 +87,7 @@ export async function askAssistant({ message, history, req, workflowState, actio
   // starts. Normalize the internal prompt as a defense-in-depth boundary for
   // older MCP processes and stale workflow state.
   const mcpMessage = registrationHowTo
-    ? 'Explain the approved VideoraIQ workflow for registering a new user. Do not start registration, collect fields, or return a form.'
+    ? `Explain the approved ${appBrandName()} workflow for registering a new user. Do not start registration, collect fields, or return a form.`
     : message;
   const mcpResult = await askMcpAgent({ message: mcpMessage, history, req, workflowState: registrationHowTo ? undefined : workflowState, action: registrationHowTo ? undefined : action, incidentContext, attachmentCount, conversationContext, conversationId });
   if (mcpResult) return mcpResult;

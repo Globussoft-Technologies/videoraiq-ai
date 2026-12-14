@@ -1,10 +1,8 @@
+import NwTechWordmark from '@/components/NwTechWordmark';
 import { useEffect, useRef, useState } from "react";
-import logo from "@/assets/logo.svg";
-import logoWhite from "@/assets/videoraiq-logo-white.png";
-import logoColor from "@/assets/videoraiq-logo-color.png";
 import KhanbasLogo from "@/components/KhanbasLogo";
 import WaveIqLogo from "@/components/WaveIqLogo";
-import { IS_ALLWAVE, IS_KHANBAS as isKhanbas, IS_RAPIDCONNECTX } from "@/lib/branding";
+import { IS_ALLWAVE, IS_KHANBAS as isKhanbas, IS_NWTECHS, IS_RAPIDCONNECTX, brandIcon as logo, brandIconOnDark, brandLogoOnLight as logoColor, brandLogoOnDark as logoWhite, defaultBrandName, nwTechLightFavicon, nwTechDarkFavicon } from "@/lib/branding";
 import RapidConnectXLogo from "@/components/RapidConnectXLogo";
 import "./authLoader.css";
 
@@ -105,15 +103,19 @@ export default function AuthLoader({ onComplete, pending = false }) {
         <div className="vqauth-core-wrap">
           <div className="vqauth-core-glow" />
           <div className="vqauth-core-float">
-            <div className="vqauth-core" style={isKhanbas ? { background: '#090c10', borderRadius: 16 } : undefined}>
-              {IS_RAPIDCONNECTX ? <RapidConnectXLogo fontSize={12} decorative onDark={!isLight} /> : IS_ALLWAVE ? <WaveIqLogo width={110} decorative onDark={!isLight} /> : isKhanbas ? <KhanbasLogo /> : <img src={logo} alt="VideoraIQ" />}
+            <div className="vqauth-core" style={IS_NWTECHS ? { background: 'transparent' } : isKhanbas ? { background: '#090c10', borderRadius: 16 } : undefined}>
+              {IS_RAPIDCONNECTX ? <RapidConnectXLogo fontSize={12} decorative onDark={!isLight} /> : IS_ALLWAVE ? <WaveIqLogo width={110} decorative onDark={!isLight} /> : isKhanbas ? <KhanbasLogo /> : IS_NWTECHS ? (
+                <img src={isLight ? nwTechLightFavicon : nwTechDarkFavicon} alt="" style={{ width: 98, height: 98 }} />
+              ) : <img src={isLight ? logo : brandIconOnDark} alt={defaultBrandName} />}
             </div>
           </div>
         </div>
       </div>
 
       <div className="vqauth-brand">
-        {IS_RAPIDCONNECTX ? <RapidConnectXLogo onDark={!isLight} /> : IS_ALLWAVE ? <WaveIqLogo onDark={!isLight} /> : isKhanbas ? <KhanbasLogo /> : <img src={isLight ? logoColor : logoWhite} alt="VideoraIQ" className="vqauth-brand-logo" />}
+        {IS_RAPIDCONNECTX ? <RapidConnectXLogo onDark={!isLight} /> : IS_ALLWAVE ? <WaveIqLogo onDark={!isLight} /> : isKhanbas ? <KhanbasLogo /> : IS_NWTECHS ? (
+          <NwTechWordmark onDark={!isLight} />
+        ) : <img src={isLight ? logoColor : logoWhite} alt={defaultBrandName} className="vqauth-brand-logo" />}
       </div>
 
       <div className="vqauth-progress">

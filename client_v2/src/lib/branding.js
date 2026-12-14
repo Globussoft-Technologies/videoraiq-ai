@@ -1,15 +1,43 @@
+import nwTechLogoOnDark from '@/assets/nwtech-logo-on-dark.png';
+import nwTechLogo from '@/assets/nwtech-logo.png';
+import nwTechLightFavicon from '@/assets/nwtech-favicon-gears-light.png?no-inline';
+import nwTechDarkFavicon from '@/assets/nwtech-favicon-gears-dark.png?no-inline';
+import videoraiqLogoWhite from '@/assets/videoraiq-logo-white.png';
+import videoraiqLogoColor from '@/assets/videoraiq-logo-color.png';
 import videoraiqIcon from '@/assets/logo.svg';
 import khanbasLogo from '@/assets/khanbas-logo.png';
 import allwaveLogo from '@/assets/waveIQ Tech-Eye Logo with Tagline.png';
 
-export const IS_RAPIDCONNECTX = import.meta.env.VITE_RAPIDCONNECTX === 'true';
-export const IS_ALLWAVE = !IS_RAPIDCONNECTX && import.meta.env.VITE_ALLWAVE === 'true';
-export const IS_KHANBAS = !IS_RAPIDCONNECTX && !IS_ALLWAVE && import.meta.env.VITE_KHANBAS === 'true';
-export const BRAND_NAME = IS_RAPIDCONNECTX ? 'RAPIDCONNECTX' : IS_ALLWAVE ? 'waveIQ' : IS_KHANBAS ? 'KHANBAS' : 'VideoraIQ';
+export const IS_NWTECHS = import.meta.env.IS_NWTECHS === 'true';
+export const IS_RAPIDCONNECTX = !IS_NWTECHS && import.meta.env.VITE_RAPIDCONNECTX === 'true';
+export const IS_ALLWAVE = !IS_NWTECHS && !IS_RAPIDCONNECTX && import.meta.env.VITE_ALLWAVE === 'true';
+export const IS_KHANBAS = !IS_NWTECHS && !IS_RAPIDCONNECTX && !IS_ALLWAVE && import.meta.env.VITE_KHANBAS === 'true';
+export const BRAND_NAME = IS_NWTECHS ? 'NWTech LMT' : IS_RAPIDCONNECTX ? 'RAPIDCONNECTX' : IS_ALLWAVE ? 'waveIQ' : IS_KHANBAS ? 'KHANBAS' : 'VideoraIQ';
 export const HIDE_BRAND_COPYRIGHT = IS_ALLWAVE || IS_RAPIDCONNECTX;
-export { allwaveLogo };
+export { allwaveLogo, nwTechLogo, nwTechLogoOnDark, nwTechLightFavicon, nwTechDarkFavicon };
+export const defaultBrandName = IS_NWTECHS ? BRAND_NAME : 'VideoraIQ';
+export const brandIcon = IS_NWTECHS ? nwTechLogo : videoraiqIcon;
+export const brandLogoOnLight = IS_NWTECHS ? nwTechLogo : videoraiqLogoColor;
+export const brandIconOnDark = IS_NWTECHS ? nwTechLogoOnDark : videoraiqIcon;
+export const brandLogoOnDark = IS_NWTECHS ? nwTechLogoOnDark : videoraiqLogoWhite;
+
+export function applyBrowserThemeBranding(theme) {
+  if (!IS_NWTECHS) return;
+  const favicon = document.querySelector('link[rel="icon"]') || document.head.appendChild(document.createElement('link'));
+  favicon.rel = 'icon';
+  favicon.type = 'image/png';
+  favicon.sizes = '64x64';
+  favicon.href = theme === 'dark' ? nwTechDarkFavicon : nwTechLightFavicon;
+}
 
 export function applyBrowserBranding() {
+  if (IS_NWTECHS) {
+    document.documentElement.dataset.vqBrand = 'nwtech';
+    document.title = BRAND_NAME;
+    const prefersDark = globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches;
+    applyBrowserThemeBranding(prefersDark ? 'dark' : 'light');
+    return;
+  }
   if (IS_RAPIDCONNECTX) {
     document.title = BRAND_NAME;
     const favicon = document.querySelector('link[rel="icon"]');
@@ -21,7 +49,7 @@ export function applyBrowserBranding() {
   const favicon = document.querySelector('link[rel="icon"]');
   if (favicon) {
     favicon.type = IS_ALLWAVE || IS_KHANBAS ? 'image/png' : 'image/svg+xml';
-    favicon.href = IS_ALLWAVE ? allwaveLogo : IS_KHANBAS ? khanbasLogo : videoraiqIcon;
+    favicon.href = IS_ALLWAVE ? allwaveLogo : IS_KHANBAS ? khanbasLogo : brandIcon;
     if (IS_KHANBAS) {
       // The full logo has wide transparent margins and a wordmark below it.
       // Crop to the emblem so it fills the square browser icon without stretching.

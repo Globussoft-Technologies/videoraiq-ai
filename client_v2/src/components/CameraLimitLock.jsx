@@ -1,3 +1,4 @@
+import { IS_NWTECHS, defaultBrandName } from '@/lib/branding';
 import { useState } from 'react';
 import { ChevronRight, LifeBuoy, Loader2, Mail, Phone, TriangleAlert, VideoOff } from 'lucide-react';
 import { toast } from 'sonner';
@@ -170,7 +171,7 @@ export default function CameraLimitLock() {
                     </div>
                   ) : (
                     <div style={{ fontSize: 11.5, color: 'var(--tx3)', lineHeight: 1.5 }}>
-                      Reach out to your VideorAIQ support contact to have cameras added to your license.
+                      Reach out to your {IS_NWTECHS ? defaultBrandName : "VideorAIQ"} support contact to have cameras added to your license.
                     </div>
                   )}
                 </div>

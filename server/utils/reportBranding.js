@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync, readFileSync } from 'node:fs';
 import config from 'config';
+import { appBrandName, isNwTech, nwTechEmailLogo } from './branding.js';
 
 const deliveryBrand = new AsyncLocalStorage();
-export const isAllWave = () => deliveryBrand.getStore() === true;
+export const isAllWave = () => !isNwTech() && deliveryBrand.getStore() === true;
 
 export function isAllWaveRequest(req) {
   const allWaveOrigin = config.has('allWaveOrigin') ? config.get('allWaveOrigin') : null;
@@ -27,7 +28,9 @@ export function withRequestedReportBrand(req, deliver) {
 export function withScheduledReportBrand(report, deliver) {
   return deliveryBrand.run(report.allWaveBrand === true, deliver);
 }
-export const reportBrandName = (allWave = isAllWave()) => allWave ? 'waveIQ' : 'VideoraIQ';
+export const reportBrandName = (allWave = isAllWave()) => appBrandName(allWave ? 'waveIQ' : 'VideoraIQ');
+export const hasCustomReportBrand = () => isNwTech() || isAllWave();
+export const reportEmailLogo = () => isNwTech() ? nwTechEmailLogo(145, true) : allWaveEmailLogo();
 
 const reportAssetDir = new URL('../assets/', import.meta.url);
 const waveIqLogoNames = new Set(['waveiq-logo-transparent.png', 'waveIQ Tech-Eye Logo with Tagline.png']);
@@ -66,7 +69,7 @@ export function attachAllWaveEmailLogo(email, onDark = true) {
 }
 
 export function fillWaveIqPdfHeader(doc, x, y, width, height, radius = 0, allWave = isAllWave()) {
-  if (!allWave) return false;
+  if (isNwTech() || !allWave) return false;
   const gradient = doc.linearGradient(x, y, x + width, y)
     .stop(0, '#172554')
     .stop(1, '#FA7D2E');

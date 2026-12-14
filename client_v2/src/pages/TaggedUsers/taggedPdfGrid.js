@@ -1,4 +1,4 @@
-import { drawWaveIqReportBanner } from '@/lib/reportBranding';
+import { drawBrandedReportBanner } from '@/lib/reportBranding';
 
 export const TAGGED_PDF_PAGE_SIZE = 6;
 
@@ -7,7 +7,7 @@ export function drawTaggedPdfPage(doc, records, images, { pageNumber, totalPages
   const margin = 12, gap = 6, top = 30, height = 78;
   const width = (doc.internal.pageSize.getWidth() - margin * 2 - gap) / 2;
   const subtitle = `Generated: ${generatedAt}`;
-  if (!drawWaveIqReportBanner(doc, { title: 'Tagged Users Report', subtitle, logo, margin })) {
+  if (!drawBrandedReportBanner(doc, { title: 'Tagged Users Report', subtitle, logo, margin })) {
     doc.setTextColor('#141e32');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);

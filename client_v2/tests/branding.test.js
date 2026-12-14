@@ -52,3 +52,37 @@ test('RapidConnectX replaces the browser title and removes the default favicon',
   assert.equal(document.title, 'RAPIDCONNECTX');
   assert.equal(icon.href, 'data:,');
 });
+
+test('NWTech takes precedence and applies the logo and theme marker in the browser', async () => {
+  const icon = {};
+  const document = { documentElement: { dataset: {} }, querySelector: () => icon };
+  const brand = await loadBranding({
+    IS_NWTECHS: 'true', VITE_ALLWAVE: 'true', VITE_RAPIDCONNECTX: 'true', VITE_KHANBAS: 'true',
+  }, document);
+
+  brand.applyBrowserBranding();
+
+  assert.equal(brand.BRAND_NAME, 'NWTech LMT');
+  assert.equal(brand.IS_ALLWAVE, false);
+  assert.equal(brand.IS_RAPIDCONNECTX, false);
+  assert.equal(brand.IS_KHANBAS, false);
+  assert.equal(document.title, 'NWTech LMT');
+  assert.equal(document.documentElement.dataset.vqBrand, 'nwtech');
+  assert.equal(icon.href, '@/assets/nwtech-favicon-gears-light.png?no-inline');
+  assert.equal(icon.type, 'image/png');
+  assert.equal(icon.sizes, '64x64');
+  assert.equal(brand.brandLogoOnLight, '@/assets/nwtech-logo.png');
+  assert.equal(brand.brandLogoOnDark, '@/assets/nwtech-logo-on-dark.png');
+
+  brand.applyBrowserThemeBranding('dark');
+  assert.equal(icon.href, '@/assets/nwtech-favicon-gears-dark.png?no-inline');
+  brand.applyBrowserThemeBranding('light');
+  assert.equal(icon.href, '@/assets/nwtech-favicon-gears-light.png?no-inline');
+});
+
+test('an explicit false NWTech setting picks the VideoraIQ branding', async () => {
+  const brand = await loadBranding({ IS_NWTECHS: 'false' });
+  assert.equal(brand.BRAND_NAME, 'VideoraIQ');
+  assert.equal(brand.brandLogoOnLight, '@/assets/videoraiq-logo-color.png');
+  assert.equal(brand.brandLogoOnDark, '@/assets/videoraiq-logo-white.png');
+});

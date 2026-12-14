@@ -1,13 +1,13 @@
-import { drawReportLogo, REPORT_BRAND_NAME, drawWaveIqPdfHeader } from '@/lib/reportBranding';
+import { drawReportLogo, REPORT_BRAND_NAME, drawWaveIqPdfHeader, reportPdfColor } from '@/lib/reportBranding';
 
 export function drawSplitReportHeader(doc, { title, subtitle = 'Detection Report', logo }) {
   const width = doc.internal.pageSize.getWidth();
   const headerHeight = 27;
   const waveIq = drawWaveIqPdfHeader(doc, 0, 0, width, headerHeight);
   if (!waveIq) {
-    doc.setFillColor(112, 146, 234);
+    doc.setFillColor(...reportPdfColor([112, 146, 234], ["#081a35"]));
     doc.rect(0, 0, width * .72, headerHeight, 'F');
-    doc.setFillColor(156, 104, 224);
+    doc.setFillColor(...reportPdfColor([156, 104, 224], ["#245b89"]));
     doc.rect(width * .72, 0, width * .28, headerHeight, 'F');
   }
   if (logo) {

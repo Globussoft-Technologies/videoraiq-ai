@@ -3,8 +3,8 @@ import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { toast } from 'sonner';
-import { reportLogoOnDark as logoUrl, drawReportLogo, drawWaveIqPdfHeader } from '@/lib/reportBranding';
-import { BRAND_NAME, IS_RAPIDCONNECTX } from '@/lib/branding';
+import { reportLogoOnDark as logoUrl, drawReportLogo, drawWaveIqPdfHeader, reportPdfColor } from '@/lib/reportBranding';
+import { BRAND_NAME, IS_RAPIDCONNECTX, IS_NWTECHS } from '@/lib/branding';
 
 const REPORT_TITLE = 'Desk Absence Logs';
 const TABLE_HEADERS = ['#', 'Severity', 'Status', 'NVR Name', 'Camera Name', 'Zone', 'Time', 'Description', 'Image'];
@@ -68,12 +68,12 @@ const drawReportHeader = async (doc, title, totalRecords) => {
 
   doc.setFillColor(245, 248, 255);
   doc.rect(0, 0, pageWidth, 210, 'F');
-  doc.setFillColor(38, 17, 105);
+  doc.setFillColor(...reportPdfColor([38, 17, 105], ["#081a35"]));
   doc.roundedRect(8, 7, pageWidth - 16, 30, 2, 2, 'F');
   if (!drawWaveIqPdfHeader(doc, 8, 7, pageWidth - 16, 30, 2)) {
-    doc.setFillColor(49, 36, 137);
+    doc.setFillColor(...reportPdfColor([49, 36, 137], ["#245b89"]));
     doc.roundedRect(8, 7, pageWidth - 16, 30, 2, 2, 'F');
-    doc.setFillColor(27, 18, 92);
+    doc.setFillColor(...reportPdfColor([27, 18, 92], ["#173d64"]));
     doc.triangle(8, 7, 92, 7, 8, 37, 'F');
   }
 
@@ -83,7 +83,7 @@ const drawReportHeader = async (doc, title, totalRecords) => {
   } catch {
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(10);
-    doc.text(IS_RAPIDCONNECTX ? BRAND_NAME : 'VideorAIQ', 18, 24);
+    doc.text(IS_RAPIDCONNECTX || IS_NWTECHS ? BRAND_NAME : 'VideorAIQ', 18, 24);
   }
 
   doc.setDrawColor(70, 91, 178);
@@ -417,7 +417,7 @@ const exportToExcel = async (params) => {
     }
 
     const headerRows = [
-      [IS_RAPIDCONNECTX ? BRAND_NAME : 'VIDEORAIQ', '', '', '', '', ''],
+      [IS_RAPIDCONNECTX || IS_NWTECHS ? BRAND_NAME : 'VIDEORAIQ', '', '', '', '', ''],
       [REPORT_TITLE, '', '', '', '', ''],
       [`Generated on ${moment().format('DD/MM/YYYY HH:mm')}`, '', '', `Total records: ${allLogs.length}`, '', ''],
       [],

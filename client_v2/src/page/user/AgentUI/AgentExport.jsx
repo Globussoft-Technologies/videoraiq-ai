@@ -1,4 +1,4 @@
-import { loadAllWaveReportLogo, REPORT_BRAND_NAME, reportCsvFilename } from '@/lib/reportBranding';
+import { loadCustomReportLogo, REPORT_BRAND_NAME, reportCsvFilename } from '@/lib/reportBranding';
 import { useEffect, useRef, useState } from 'react';
 import { Download, LoaderCircle } from 'lucide-react';
 import { assistantExportParams, runAssistantLogExport } from '@/page/user/Assistant/assistantLogExport';
@@ -143,7 +143,7 @@ async function exportAgentLog(ui, format, options) {
     XLSX.utils.book_append_sheet(book, sheet, 'Sleep Detection');
     XLSX.writeFile(book, 'sleep_activity_logs.xlsx');
   } else if (format === 'pdf') {
-    const logo = await loadAllWaveReportLogo(true);
+    const logo = await loadCustomReportLogo(true);
     const doc = new jsPDF('landscape');
     autoTable(doc, {
       head: [headers], body: table, startY: 46, margin: { top: 46, left: 10, right: 10 },

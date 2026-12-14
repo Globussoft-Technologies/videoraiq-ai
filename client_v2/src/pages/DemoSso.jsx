@@ -1,3 +1,4 @@
+import { defaultBrandName } from '@/lib/branding';
 import { useEffect, useRef, useState } from 'react';
 import { saveAccessToken } from '@/utils/refreshAuth';
 import { sessionHeaders } from '@/utils/sessionIdentity';
@@ -71,7 +72,7 @@ export default function DemoSso() {
 
   const missing = !starting && (!handoff.code || !handoff.transaction);
   return <main style={{ maxWidth: 480, margin: '12vh auto', padding: 24 }}>
-    <h1>VideoraIQ demo</h1>
+    <h1>{defaultBrandName} demo</h1>
     {error || missing ? <>
       <p role="alert">{error || 'This demo link is missing or has already been used. Start again from AI Suite.'}</p>
       <a href="/admin-login">Use normal login</a>

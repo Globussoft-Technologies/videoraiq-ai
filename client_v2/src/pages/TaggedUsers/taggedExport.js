@@ -1,4 +1,4 @@
-import { loadAllWaveReportLogo, drawWaveIqReportBanner } from '@/lib/reportBranding';
+import { loadCustomReportLogo, drawBrandedReportBanner } from '@/lib/reportBranding';
 import moment from 'moment-timezone';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -144,8 +144,8 @@ const exportToPDF = async (params) => {
 
   const doc = new jsPDF('landscape');
   const subtitle = `Generated on: ${moment().tz(region).format('DD/MM/YYYY HH:mm')} (${region})`;
-  const logo = await loadAllWaveReportLogo(true);
-  const waveIq = drawWaveIqReportBanner(doc, { title: 'Tagged Users Report', subtitle, logo });
+  const logo = await loadCustomReportLogo(true);
+  const waveIq = drawBrandedReportBanner(doc, { title: 'Tagged Users Report', subtitle, logo });
   if (!waveIq) {
     doc.setFont('helvetica');
     doc.setFontSize(12);
@@ -217,7 +217,7 @@ const exportToGridPDF = async (params) => {
   const progress = toast.loading(`Preparing grid PDF: 0/${logs.length}`);
   try {
     const doc = new jsPDF('portrait');
-    const logo = await loadAllWaveReportLogo(true);
+    const logo = await loadCustomReportLogo(true);
     const totalPages = Math.ceil(logs.length / TAGGED_PDF_PAGE_SIZE);
     const generatedAt = `${moment().tz(params.region).format('DD/MM/YYYY HH:mm')} (${params.region})`;
     for (let start = 0; start < logs.length; start += TAGGED_PDF_PAGE_SIZE) {

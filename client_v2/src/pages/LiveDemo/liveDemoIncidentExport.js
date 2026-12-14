@@ -3,7 +3,7 @@ import { unzipSync, zipSync } from 'fflate';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatUtcInConfiguredTimezone } from '@/utils/timezone';
-import { reportLogoOnLight as logoUrl, reportLogoOnPdfGradient, drawReportLogo, reportLogoDimensions, REPORT_BRAND_NAME, drawWaveIqPdfHeader } from '@/lib/reportBranding';
+import { reportLogoOnLight as logoUrl, reportLogoOnPdfGradient, drawReportLogo, reportLogoDimensions, REPORT_BRAND_NAME, drawWaveIqPdfHeader, reportPdfColor } from '@/lib/reportBranding';
 import { embedImagesInWorksheet } from './xlsxImageEmbed';
 import { loadReportImages } from './reportImage';
 import { formatDemoSeverity } from './formatDemoSeverity.js';
@@ -371,9 +371,9 @@ function drawPdfHeader(doc, { logo, margin, view, generatedAt, face = false }) {
   const right = width - margin;
   const waveIq = drawWaveIqPdfHeader(doc, 0, 0, width, 25);
   if (!waveIq) {
-    doc.setFillColor('#609ff7');
+    doc.setFillColor(reportPdfColor('#609ff7', '#081a35'));
     doc.rect(0, 0, width, 25, 'F');
-    doc.setFillColor('#9274f5');
+    doc.setFillColor(reportPdfColor('#9274f5', '#245b89'));
     doc.rect(split, 0, width - split, 25, 'F');
   }
   if (logo) {
@@ -381,7 +381,7 @@ function drawPdfHeader(doc, { logo, margin, view, generatedAt, face = false }) {
   } else {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(17);
-    doc.setTextColor(waveIq ? '#ffffff' : '#273657');
+    doc.setTextColor(waveIq ? '#ffffff' : reportPdfColor('#273657', '#ffffff'));
     doc.text(REPORT_BRAND_NAME, margin, 15);
   }
   doc.setFont('helvetica', 'bold');

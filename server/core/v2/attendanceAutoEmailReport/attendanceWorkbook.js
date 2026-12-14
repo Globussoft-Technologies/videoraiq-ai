@@ -1,9 +1,7 @@
+import { isNwTech, NWTECH_NAVY, NWTECH_BLUE } from '../../../utils/branding.js';
 import { reportBrandName, isAllWave } from '../../../utils/reportBranding.js';
 import ExcelJS from "exceljs";
 
-const NAVY = "FF26358C";
-const BLUE = "FF6F95EF";
-const PURPLE = "FF9562E8";
 const DAY_FILL = "FFE9EEF9";
 const TOTAL_FILL = "FFDCE6F8";
 const BORDER_COLOR = "FFC9D4EA";
@@ -71,6 +69,9 @@ function worksheetValue(value) {
 /** Daily workbook using the PDF's expanded day/session/total table. */
 export async function buildAttendanceWorkbook({ headers, lines, label, timezone, rowCount, displayTitle, allWave = isAllWave(), highlightCheckTimes = false }) {
   const workbook = new ExcelJS.Workbook();
+  const navy = isNwTech() ? `FF${NWTECH_NAVY.slice(1)}` : "FF26358C";
+  const blue = isNwTech() ? `FF${NWTECH_BLUE.slice(1)}` : "FF6F95EF";
+  const titleColor = isNwTech() ? navy : "FF9562E8";
   workbook.creator = reportBrandName(allWave);
   workbook.created = new Date();
 
@@ -93,13 +94,13 @@ export async function buildAttendanceWorkbook({ headers, lines, label, timezone,
   const brand = sheet.getCell(1, 1);
   brand.value = reportBrandName(allWave);
   brand.font = { bold: true, size: 24, color: { argb: "FFFFFFFF" } };
-  brand.fill = { type: "pattern", pattern: "solid", fgColor: { argb: BLUE } };
+  brand.fill = { type: "pattern", pattern: "solid", fgColor: { argb: blue } };
   brand.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
 
   const title = lastColumn > 1 ? sheet.getCell(1, titleColumn) : sheet.getCell(1, 1);
   title.value = displayTitle || (lastColumn > 1 ? "Attendance Report" : `${reportBrandName(allWave)} Attendance Report`);
   title.font = { bold: true, size: 20, color: { argb: "FFFFFFFF" } };
-  title.fill = { type: "pattern", pattern: "solid", fgColor: { argb: PURPLE } };
+  title.fill = { type: "pattern", pattern: "solid", fgColor: { argb: titleColor } };
   title.alignment = { vertical: "middle", horizontal: "center" };
   sheet.getRow(1).height = 30;
   sheet.getRow(2).height = 24;
@@ -107,7 +108,7 @@ export async function buildAttendanceWorkbook({ headers, lines, label, timezone,
   sheet.mergeCells(3, 1, 3, lastColumn);
   const period = sheet.getCell(3, 1);
   period.value = label;
-  period.font = { bold: true, size: 14, color: { argb: NAVY } };
+  period.font = { bold: true, size: 14, color: { argb: navy } };
   period.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
   sheet.getRow(3).height = 25;
 
@@ -122,7 +123,7 @@ export async function buildAttendanceWorkbook({ headers, lines, label, timezone,
   headerRow.height = headers.includes("Total Working Hours (Day)") ? 48 : 34;
   headerRow.eachCell((cell) => {
     cell.font = { bold: true, size: 9, color: { argb: "FFFFFFFF" } };
-    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: NAVY } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: navy } };
     cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
     cell.border = thinBorder;
   });
@@ -131,7 +132,7 @@ export async function buildAttendanceWorkbook({ headers, lines, label, timezone,
     const row = sheet.addRow(line.cells.map(worksheetValue));
     row.height = line.kind === "total" ? 23 : 30;
     row.eachCell({ includeEmpty: true }, (cell, columnNumber) => {
-      cell.font = { size: 9, bold: line.kind === "day" || line.kind === "total", color: { argb: NAVY } };
+      cell.font = { size: 9, bold: line.kind === "day" || line.kind === "total", color: { argb: navy } };
       cell.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
       cell.border = thinBorder;
       if (line.kind === "day") cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: DAY_FILL } };
@@ -151,7 +152,7 @@ export async function buildAttendanceWorkbook({ headers, lines, label, timezone,
     row.height = 28;
     sheet.mergeCells(row.number, 1, row.number, lastColumn);
     const cell = sheet.getCell(row.number, 1);
-    cell.font = { bold: true, size: 11, color: { argb: NAVY } };
+    cell.font = { bold: true, size: 11, color: { argb: navy } };
     cell.alignment = { vertical: "middle", horizontal: "center" };
     cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: DAY_FILL } };
     cell.border = thinBorder;

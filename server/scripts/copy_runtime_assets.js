@@ -10,7 +10,7 @@ export async function copyRuntimeAssets(root = process.cwd()) {
   await copyFile(path.join(root, approvalImage), path.join(root, 'dist', approvalImage));
   const reportAssets = path.join(root, 'dist', 'assets');
   await mkdir(reportAssets, { recursive: true });
-  for (const name of ['waveiq-logo-transparent.png', 'waveIQ Tech-Eye Logo with Tagline.png']) {
+  for (const name of ['nwtech-logo.png', 'nwtech-logo-on-dark.png', 'waveiq-logo-transparent.png', 'waveIQ Tech-Eye Logo with Tagline.png']) {
     await copyFile(path.join(root, 'assets', name), path.join(reportAssets, name));
   }
   for (const name of ['attendance-openapi.json', 'swagger-api-view.json', 'swagger-api-v2-view.json']) {

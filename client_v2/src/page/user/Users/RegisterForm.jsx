@@ -1,3 +1,4 @@
+import { defaultBrandName } from '@/lib/branding';
 import { useState } from "react";
 import { toast } from "sonner";
 import { Mail, Lock, User } from "lucide-react";
@@ -49,7 +50,7 @@ export default function RegisterForm() {
     // No public self-service signup endpoint exists — accounts are provisioned
     // by an administrator. Surface that instead of hitting a non-existent API.
     toast.message("Account creation is managed by your administrator.", {
-      description: "Please contact your admin to provision a VideoraIQ account.",
+      description: `Please contact your admin to provision a ${defaultBrandName} account.`,
     });
   };
 

@@ -1,3 +1,4 @@
+import { appBrandName } from '../../../utils/branding.js';
 
 import logger from "../../../utils/logger.js";
 import Response from "../../../utils/response.js";
@@ -1289,7 +1290,7 @@ async updateAuthUser(req, res, _next) {
           logger.error(`[AUTHORIZED_USER_DELETE][LOCAL_DB] userId=${userId} error=${error.message}`);
           return res.status(500).json(
             Response.errorResp(
-              `VideoRaiQ database deletion failed: ${error.message}. DS deletion had already succeeded.`,
+              `${appBrandName('VideoRaiQ')} database deletion failed: ${error.message}. DS deletion had already succeeded.`,
               error.message
             )
           );
@@ -1307,7 +1308,7 @@ async updateAuthUser(req, res, _next) {
             await deleteMedia(mediaPath);
           }
         } catch (error) {
-          cleanupWarning = `VideoRaiQ media cleanup failed: ${error.message}`;
+          cleanupWarning = `${appBrandName('VideoRaiQ')} media cleanup failed: ${error.message}`;
           logger.error(`[AUTHORIZED_USER_DELETE][LOCAL_STORAGE] userId=${userId} error=${error.message}`);
         }
 
@@ -1315,7 +1316,7 @@ async updateAuthUser(req, res, _next) {
           .status(200)
           .json(Response.userSuccessResp(
             cleanupWarning
-              ? `Authorized user deleted from DS and VideoRaiQ database, but ${cleanupWarning}`
+              ? `Authorized user deleted from DS and ${appBrandName('VideoRaiQ')} database, but ${cleanupWarning}`
               : "Authorized user deleted successfully",
             { user: deletedUser, cleanupWarning }
           ));
@@ -1324,7 +1325,7 @@ async updateAuthUser(req, res, _next) {
         logger.error(`[AUTHORIZED_USER_DELETE][VIDEORAIQ] userId=${req?.query?.userId || "missing"} error=${error.stack || error.message}`);
         return res
           .status(500)
-          .json(Response.errorResp(`VideoRaiQ deletion failed: ${error.message}`, error.message));
+          .json(Response.errorResp(`${appBrandName('VideoRaiQ')} deletion failed: ${error.message}`, error.message));
       }
     }
 

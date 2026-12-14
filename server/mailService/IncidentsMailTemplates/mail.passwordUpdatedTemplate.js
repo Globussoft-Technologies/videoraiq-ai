@@ -1,3 +1,4 @@
+import { appBrandName } from '../../utils/branding.js';
 export const passwordUpdatedTemplate = (userName, email, newPassword, updatedAt) => {
   const formattedDate = new Date(updatedAt).toLocaleString('en-IN', {
     timeZone: 'Asia/Kolkata',
@@ -92,7 +93,7 @@ export const passwordUpdatedTemplate = (userName, email, newPassword, updatedAt)
             <!-- Footer -->
             <tr>
               <td align="center" style="padding:16px 20px; color:#999999; font-size:12px;">
-                <p style="margin:5px 0;">© ${new Date().getFullYear()} Videora IQ. All Rights Reserved.</p>
+                <p style="margin:5px 0;">© ${new Date().getFullYear()} ${appBrandName('Videora IQ')}. All Rights Reserved.</p>
                 <p style="margin:5px 0;">If you need help, contact us at
                   <a href="mailto:support@videora.com" style="color:#07486A; text-decoration:none;">support@videora.com</a>
                 </p>

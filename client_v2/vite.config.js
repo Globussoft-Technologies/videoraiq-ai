@@ -9,6 +9,7 @@ export default defineConfig(({ mode }) => {
   const allowedHosts = env.VITE_ALLOWED_HOSTS;
   return {
   plugins: [react()],
+  define: { 'import.meta.env.IS_NWTECHS': JSON.stringify(env.IS_NWTECHS ?? 'false') },
 
   server: {
     ...(serverHost ? { host: serverHost } : {}),

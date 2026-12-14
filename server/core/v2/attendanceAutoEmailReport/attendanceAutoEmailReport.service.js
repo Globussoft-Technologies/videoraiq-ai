@@ -1,5 +1,6 @@
+import { applyNwTechEmailBranding } from '../../../utils/branding.js';
 import { assertSubscriptionReportCanSend } from '../../../services/subscriptionReports.js';
-import { allWaveEmailLogo, attachAllWaveEmailLogo, isAllWave, reportBrandName, withRequestedReportBrand, withScheduledReportBrand, isAllWaveRequest } from '../../../utils/reportBranding.js';
+import { reportEmailLogo, attachAllWaveEmailLogo, isAllWave, reportBrandName, withRequestedReportBrand, withScheduledReportBrand, isAllWaveRequest, hasCustomReportBrand } from '../../../utils/reportBranding.js';
 import { drawEmailReportBanner, loadReportHeaderLogo } from "./pdfHeader.js";
 import PDFDocument from "pdfkit";
 import moment from "moment-timezone";
@@ -1268,7 +1269,7 @@ function emailHtml(report, details) {
             <td bgcolor="${MAIL.navy}" style="background:${MAIL.navy};background:linear-gradient(120deg,${isAllWave() ? "#172554,#b84604" : `${MAIL.navy},${MAIL.navyDark}`});padding:26px 30px;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
                 <td valign="middle">
-                  ${isAllWave() ? allWaveEmailLogo() : `<img src="${ICON.shield()}" width="24" height="24" alt="" style="vertical-align:-5px;border:0;">
+                  ${hasCustomReportBrand() ? reportEmailLogo() : `<img src="${ICON.shield()}" width="24" height="24" alt="" style="vertical-align:-5px;border:0;">
                   <span style="${SANS}font-size:21px;font-weight:800;color:#ffffff;letter-spacing:.2px;margin-left:8px;">Videora<span style="font-weight:800;">IQ</span></span>`}
                 </td>
                 <td valign="middle" align="right">
@@ -1548,7 +1549,7 @@ async function sendReportEmail(report, details, recipients) {
       ? (details.detectionName ? `${details.detectionName} Incident Report` : INCIDENT_REPORT_DISPLAY_TITLE)
       : REPORT_DISPLAY_TITLE;
   const email = {
-    from: { name: isAllWave() ? reportBrandName() : config.get("sendgrid.name"), email: config.get("sendgrid.email") },
+    from: { name: hasCustomReportBrand() ? reportBrandName() : config.get("sendgrid.name"), email: config.get("sendgrid.email") },
     to: recipients,
     subject: `[${category}] ${displayTitle} | ${details.label}`,
     html: emailHtml(report, details),
@@ -1557,6 +1558,7 @@ async function sendReportEmail(report, details, recipients) {
   sendGridMail.setApiKey(config.get("sendgrid.key"));
   try {
     attachAllWaveEmailLogo(email);
+    applyNwTechEmailBranding(email);
     await assertSubscriptionReportCanSend(Report, report);
     const sendStatus = await sendGridMail.send(email);
     await trackOutboundEmail(email, sendStatus, { adminId: report.adminId, category });

@@ -1,4 +1,4 @@
-import { loadAllWaveReportLogo, reportCsvFilename } from '@/lib/reportBranding';
+import { loadCustomReportLogo, reportCsvFilename } from '@/lib/reportBranding';
 import { drawSplitReportHeader } from './splitReportHeader.js';
 import { saveBlob } from './downloadUtils.js';
 
@@ -146,7 +146,7 @@ export async function exportCameraInventory(data, format, snapshotLabel, imageUr
       if (url) doc.link(cell.x, cell.y, cell.width, cell.height, { url });
     },
   });
-  const logo = await loadAllWaveReportLogo(true);
+  const logo = await loadCustomReportLogo(true);
   const pageCount = doc.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {
     doc.setPage(page);

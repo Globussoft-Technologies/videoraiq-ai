@@ -1,3 +1,4 @@
+import { appBrandName } from '../../utils/branding.js';
 export const domainTemplate = (domainName, ip, port) => {
   return `<!DOCTYPE html>
     <html lang="en">
@@ -57,7 +58,7 @@ export const domainTemplate = (domainName, ip, port) => {
               <!-- Footer Note -->
               <tr>
                 <td align="center" style="padding:20px 30px 10px 30px; color:#7a7a7a; font-size:13px; line-height:1.5;">
-                  <p style="margin:0;">You are receiving this notification because a new domain was added to Videora IQ.</p>
+                  <p style="margin:0;">You are receiving this notification because a new domain was added to ${appBrandName('Videora IQ')}.</p>
                 </td>
               </tr>
   
@@ -71,7 +72,7 @@ export const domainTemplate = (domainName, ip, port) => {
               <!-- Footer -->
               <tr>
                 <td align="center" style="padding:15px 20px; color:#999999; font-size:12px;">
-                  <p style="margin:5px 0;">© ${new Date().getFullYear()} Videora IQ. All Rights Reserved.</p>
+                  <p style="margin:5px 0;">© ${new Date().getFullYear()} ${appBrandName('Videora IQ')}. All Rights Reserved.</p>
                   <p style="margin:5px 0;">Need help? Contact us at 
                     <a href="mailto:support@videora.com" style="color:#07486A; text-decoration:none;">support@videora.com</a>
                   </p>

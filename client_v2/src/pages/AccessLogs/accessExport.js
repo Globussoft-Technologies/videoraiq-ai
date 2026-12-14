@@ -5,7 +5,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { toast } from 'sonner';
 import { getAllAccessLogsDetails } from './Api';
-import { reportLogoOnDark as logoUrl, drawReportLogo, loadAllWaveReportLogo, REPORT_BRAND_NAME, drawWaveIqReportBanner } from '@/lib/reportBranding';
+import { reportLogoOnDark as logoUrl, drawReportLogo, loadCustomReportLogo, REPORT_BRAND_NAME, drawBrandedReportBanner, reportPdfColor } from '@/lib/reportBranding';
 
 const convertToUTC = (date, time, region) => {
   if (!date || !time) return null;
@@ -156,8 +156,8 @@ const exportToPDF = async (params) => {
 
   const doc = new jsPDF('landscape');
   const subtitle = `Generated on: ${moment().format('DD/MM/YYYY HH:mm')}`;
-  const logo = await loadAllWaveReportLogo(true);
-  const waveIq = drawWaveIqReportBanner(doc, { title: 'Access Logs Report', subtitle, logo });
+  const logo = await loadCustomReportLogo(true);
+  const waveIq = drawBrandedReportBanner(doc, { title: 'Access Logs Report', subtitle, logo });
   if (!waveIq) {
     doc.setFont('helvetica');
     doc.setFontSize(12);
@@ -238,10 +238,10 @@ const drawAccessGridHeader = (doc, logo, region, page, pageCount) => {
   const height = doc.internal.pageSize.getHeight();
   doc.setFillColor(246, 248, 253);
   doc.rect(0, 0, width, height, 'F');
-  if (!drawWaveIqReportBanner(doc, { title: 'Access Logs', subtitle: 'Grid Report', logo, margin: 9 })) {
-    doc.setFillColor(34, 25, 91);
+  if (!drawBrandedReportBanner(doc, { title: 'Access Logs', subtitle: 'Grid Report', logo, margin: 9 })) {
+    doc.setFillColor(...reportPdfColor([34, 25, 91], ["#081a35"]));
     doc.rect(0, 0, width, 25, 'F');
-    doc.setFillColor(91, 96, 242);
+    doc.setFillColor(...reportPdfColor([91, 96, 242], ["#245b89"]));
     doc.rect(width - 8, 0, 8, 25, 'F');
     let logoDrawn = false;
     if (logo) {
@@ -402,7 +402,7 @@ const exportToGridPDF = async (params) => {
       doc.setFontSize(6);
       doc.setTextColor(255, 255, 255);
       doc.text(tagLabel, x + cardWidth - 14, y + 7.1, { align: 'center' });
-      doc.setFillColor(91, 96, 242);
+      doc.setFillColor(...reportPdfColor([91, 96, 242], ["#245b89"]));
       doc.rect(x + 1, y + 40, cardWidth - 2, 1, 'F');
 
       const details = [

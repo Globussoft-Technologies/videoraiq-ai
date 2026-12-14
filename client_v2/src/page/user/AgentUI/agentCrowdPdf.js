@@ -1,4 +1,4 @@
-import { loadAllWaveReportLogo } from '@/lib/reportBranding';
+import { loadCustomReportLogo } from '@/lib/reportBranding';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import moment from 'moment-timezone';
@@ -80,7 +80,7 @@ export async function exportAgentCrowdPdf(ui) {
   const safeTitle = title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const headers = crowdColumns.map(([, label]) => label);
   const doc = new jsPDF('landscape');
-  drawSplitReportHeader(doc, { title, logo: await loadAllWaveReportLogo(true) });
+  drawSplitReportHeader(doc, { title, logo: await loadCustomReportLogo(true) });
   const left = reportTableOptions.margin.left;
   const period = [startDate, endDate]
     .filter(Boolean)

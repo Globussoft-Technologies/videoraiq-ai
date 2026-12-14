@@ -3,7 +3,7 @@ import jsPDF from 'jspdf';
 import { toast } from 'sonner';
 import { exportAttendanceReport, getAttendanceLogs } from './Api';
 import { latestAttendanceCapture } from './components/latestCapture';
-import { reportLogoOnDark, drawReportLogo, REPORT_BRAND_NAME, drawWaveIqPdfHeader } from '@/lib/reportBranding';
+import { reportLogoOnDark, drawReportLogo, REPORT_BRAND_NAME, drawWaveIqPdfHeader, reportPdfColor } from '@/lib/reportBranding';
 
 /**
  * Attendance Logs export.
@@ -91,9 +91,9 @@ const drawGridHeader = (doc, logo, params, page, pageCount) => {
   doc.rect(0, 0, pageWidth, pageHeight, 'F');
   const waveIq = drawWaveIqPdfHeader(doc, 0, 0, pageWidth, 25);
   if (!waveIq) {
-    doc.setFillColor(34, 25, 91);
+    doc.setFillColor(...reportPdfColor([34, 25, 91], ["#081a35"]));
     doc.rect(0, 0, pageWidth, 25, 'F');
-    doc.setFillColor(91, 96, 242);
+    doc.setFillColor(...reportPdfColor([91, 96, 242], ["#245b89"]));
     doc.rect(pageWidth - 8, 0, 8, 25, 'F');
   }
   let logoDrawn = false;
@@ -236,7 +236,7 @@ const exportToGridPDF = async (params) => {
         doc.setFontSize(6);
         doc.setTextColor(255, 255, 255);
         doc.text(doc.splitTextToSize(status, 19)[0], x + cardWidth - 14, y + 7.1, { align: 'center' });
-        doc.setFillColor(91, 96, 242);
+        doc.setFillColor(...reportPdfColor([91, 96, 242], ["#245b89"]));
         doc.rect(x + 1, y + 40, cardWidth - 2, 1, 'F');
         const details = [
           ['Employee Name', `${row.employee?.firstName || ''} ${row.employee?.lastName || ''}`.trim() || 'Unknown'],

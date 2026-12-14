@@ -1,3 +1,4 @@
+import { defaultBrandName } from '@/lib/branding';
 import { LOGS_GROUP_LABEL, LOGS_TOUR_KEY } from '@/lib/navVisibility';
 
 /**
@@ -119,7 +120,7 @@ const SHELL_TOUR = {
   steps: [
     {
       target: '[data-tour="sidebar-logo"]',
-      title: 'Welcome to VideoraIQ',
+      title: `Welcome to ${defaultBrandName}`,
       content:
         'A quick pass through the parts of the app you will use most. It takes a couple of minutes, and you can leave at any point — the tour is always available again from the header.',
       placement: 'right',
@@ -270,7 +271,7 @@ const MODULE_CONTENT = {
         target: '[data-tour="demo-upload"]',
         title: 'Step 4 — process and review',
         content:
-          'Once your clip is uploaded, hit Process clip. VideoraIQ analyses the footage, annotates it with everything the engine finds, and brings the results back on this page as the run progresses — events detected, average confidence, and the incident log the run produced. ',
+           `Once your clip is uploaded, hit Process clip. ${defaultBrandName} analyses the footage, annotates it with everything the engine finds, and brings the results back on this page as the run progresses — events detected, average confidence, and the incident log the run produced. `,
         placement: 'top',
       },
     ],

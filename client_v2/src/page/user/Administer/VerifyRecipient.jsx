@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Loader2, Mail, Smartphone } from 'lucide-react';
 import { toast } from 'sonner';
-import { allwaveLogo, IS_ALLWAVE, IS_RAPIDCONNECTX } from '@/lib/branding';
+import { allwaveLogo, IS_ALLWAVE, IS_RAPIDCONNECTX, IS_NWTECHS, defaultBrandName } from '@/lib/branding';
 import RapidConnectXLogo from '@/components/RapidConnectXLogo';
 import { reportLogoOnLight as logo } from '@/lib/reportBranding';
 import { verifyRecipientOtp, verifyUserEmail } from '@/helpers/recipients';
@@ -96,7 +96,7 @@ export default function VerifyRecipient() {
   const Icon = copy.Icon;
   const ContactIcon = type === 'email' ? Mail : Smartphone;
   const spinning = state === 'loading';
-  const showWaveIq = !IS_RAPIDCONNECTX && (IS_ALLWAVE || window.location.origin === 'https://allwave-av.videoraiq.com');
+  const showWaveIq = !IS_NWTECHS && !IS_RAPIDCONNECTX && (IS_ALLWAVE || window.location.origin === 'https://allwave-av.videoraiq.com');
   const statusColor = showWaveIq && (state === 'loading' || state === 'success') ? '#172554' : copy.color;
 
   return (
@@ -124,7 +124,7 @@ export default function VerifyRecipient() {
         }}
       >
         {IS_RAPIDCONNECTX ? <div style={{ marginBottom: 26 }}><RapidConnectXLogo /></div> : (
-          <img src={showWaveIq ? allwaveLogo : logo} alt={showWaveIq ? 'waveIQ' : 'VideoraIQ'} style={{ width: 145, height: 'auto', margin: '0 auto 26px', display: 'block' }} />
+          <img src={showWaveIq ? allwaveLogo : logo} alt={showWaveIq ? 'waveIQ' : defaultBrandName} style={{ width: IS_NWTECHS ? 200 : 145, maxWidth: "100%", height: 'auto', margin: '0 auto 26px', display: 'block' }} />
         )}
 
         <span

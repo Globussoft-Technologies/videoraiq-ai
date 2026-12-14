@@ -1,3 +1,4 @@
+import { brandLogoOnLight as videoraLogo } from '@/lib/branding';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Cloud, Database, HardDrive, Headphones, Loader2, Mail, Save, Server, ShieldCheck, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -6,7 +7,6 @@ import {
   saveAdminStorage,
   testAdminStorage,
 } from '@/helpers/adminStorage';
-import videoraLogo from '@/assets/videoraiq-logo-color.png';
 import { Loading } from '@/components/States';
 import { usePermissions } from '@/context/PermissionContext';
 

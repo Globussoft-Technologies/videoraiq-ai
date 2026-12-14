@@ -1,4 +1,4 @@
-import { drawReportLogo, loadAllWaveReportLogo, drawWaveIqPdfHeader } from '@/lib/reportBranding';
+import { drawReportLogo, loadCustomReportLogo, drawWaveIqPdfHeader } from '@/lib/reportBranding';
 import React, { useEffect, useMemo, useState } from 'react';
 import moment from 'moment-timezone';
 import { ArrowRight, Hourglass, LogOut, LogIn, FileText } from 'lucide-react';
@@ -168,7 +168,7 @@ const BreakLogsDialog = ({ open, onOpenChange, log, region, selectedDate, canEdi
     }
     const doc = new jsPDF({ orientation: 'landscape' });
     const waveIq = drawWaveIqPdfHeader(doc, 0, 0, doc.internal.pageSize.getWidth(), 38);
-    const logo = await loadAllWaveReportLogo();
+    const logo = await loadCustomReportLogo();
     if (logo) drawReportLogo(doc, logo, 'PNG', doc.internal.pageSize.getWidth() - 52, 7, 38, 24);
     if (waveIq) doc.setTextColor(255);
     doc.setFont('helvetica', 'bold');

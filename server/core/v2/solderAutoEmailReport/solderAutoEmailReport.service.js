@@ -1,5 +1,6 @@
+import { applyNwTechEmailBranding } from '../../../utils/branding.js';
 import { assertSubscriptionReportCanSend } from '../../../services/subscriptionReports.js';
-import { attachAllWaveEmailLogo, withRequestedReportBrand, withScheduledReportBrand, isAllWaveRequest, isAllWave, reportBrandName } from '../../../utils/reportBranding.js';
+import { attachAllWaveEmailLogo, withRequestedReportBrand, withScheduledReportBrand, isAllWaveRequest, reportBrandName, hasCustomReportBrand } from '../../../utils/reportBranding.js';
 import { customDetectionName } from "../../../utils/detectionDisplayNames.js";
 import mongoose from 'mongoose';
 import Joi from 'joi';
@@ -172,12 +173,13 @@ async function prepareEmail(report, window, timezone, detectionDisplayNames) {
     ? `${window.start.format('DD MMM YYYY')} – ${window.end.clone().subtract(1, 'day').format('DD MMM YYYY')}`
     : window.start.format('DD MMM YYYY');
   const email = {
-    from: { ...(await getMailTransport()).getMailSender(), ...(isAllWave() ? { name: reportBrandName() } : {}) },
+    from: { ...(await getMailTransport()).getMailSender(), ...(hasCustomReportBrand() ? { name: reportBrandName() } : {}) },
     to: report.recipients, subject: `${title} — ${subjectPeriod}`,
     text: `${title}\n${subtitle}\n${rows.length} report rows.\n${downloads.length ? 'Use the download links in this email to get the report.' : 'The report files are attached.'}`, attachments,
     html: buildEmailHtml(rows, title, subtitle, report.formats, false, downloads),
   };
   attachAllWaveEmailLogo(email);
+  applyNwTechEmailBranding(email);
   return email;
 }
 

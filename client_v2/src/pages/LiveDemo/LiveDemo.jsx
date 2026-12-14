@@ -1,3 +1,4 @@
+import { IS_NWTECHS, defaultBrandName } from '@/lib/branding';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ConfirmationModal from '@/components/DeleteConfirmation';
 import ImagePreviewModal from '@/pages/ANPRLogs/components/ImagePreviewModal';
@@ -1603,7 +1604,7 @@ function FaceRecognitionConfig({ confidence, setConfidence }) {
     <section data-tour="demo-config" className="rounded-2xl border border-[var(--bd)] bg-[var(--bg1solid)] p-4 shadow-sm">
       <h2 className="text-[15px] font-bold text-[var(--tx)]">3. Configure Face Recognition</h2>
       <p className="mt-2 text-xs leading-5 text-[var(--tx2)]">
-        Register the people to find in your clip. VideorAIQ matches every frame against the registered faces and builds an attendance log with check-in / check-out times.
+        Register the people to find in your clip. {IS_NWTECHS ? defaultBrandName : "VideorAIQ"} matches every frame against the registered faces and builds an attendance log with check-in / check-out times.
       </p>
 
       <div className="mt-4 rounded-xl border border-[var(--bd)] bg-[var(--bg2)] p-4">
@@ -4045,7 +4046,7 @@ export default function LiveDemo({ active = true }) {
                 LIVE
               </span>
             </div>
-            <p className="mt-1 text-xs text-[var(--tx3)]">Upload a clip, pick a detection, and watch VideoraIQ work.</p>
+            <p className="mt-1 text-xs text-[var(--tx3)]">Upload a clip, pick a detection, and watch {defaultBrandName} work.</p>
           </div>
 
           <div data-tour="demo-steps" className="flex items-center gap-4">

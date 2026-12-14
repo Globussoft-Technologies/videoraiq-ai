@@ -1,10 +1,10 @@
+import NwTechWordmark from '@/components/NwTechWordmark';
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Lock, ArrowLeft, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
-import logo from "@/assets/logo.svg";
 import RapidConnectXLogo from "@/components/RapidConnectXLogo";
-import { IS_RAPIDCONNECTX } from "@/lib/branding";
+import { IS_NWTECHS, IS_RAPIDCONNECTX, brandIconOnDark as logo, defaultBrandName } from "@/lib/branding";
 import AuthHero from "./AuthHero";
 import { resetpassword } from "./api/post/Index";
 import { Txt, labelStyle, fieldWrap, errStyle, EyeToggle, CtaButton } from "./AuthFields";
@@ -102,32 +102,36 @@ export default function ResetPassword() {
       >
         <div style={{ position: "relative", width: "100%", maxWidth: 392, animation: "vqfade .7s ease both .1s" }}>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", marginBottom: 26 }}>
-            <div
-              style={{
-                position: "relative",
-                width: 66,
-                height: 66,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                marginBottom: 16,
-              }}
-            >
+            {IS_NWTECHS ? (
+              <NwTechWordmark onDark className="mb-4" />
+            ) : (
               <div
                 style={{
-                  position: "absolute",
-                  inset: -7,
-                  borderRadius: "50%",
-                  background: "radial-gradient(circle,rgba(99,102,241,.5),transparent 72%)",
-                  animation: "vqglow 2.4s ease-in-out infinite",
+                  position: "relative",
+                  width: 66,
+                  height: 66,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  marginBottom: 16,
                 }}
-              />
-              {IS_RAPIDCONNECTX ? <RapidConnectXLogo onDark /> : <img
-                src={logo}
-                alt="VideoraIQ"
-                style={{ position: "relative", width: 66, height: 66, objectFit: "contain", animation: "vqfloatY 3.4s ease-in-out infinite" }}
-              />}
-            </div>
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: -7,
+                    borderRadius: "50%",
+                    background: "radial-gradient(circle,rgba(99,102,241,.5),transparent 72%)",
+                    animation: "vqglow 2.4s ease-in-out infinite",
+                  }}
+                />
+                {IS_RAPIDCONNECTX ? <RapidConnectXLogo onDark /> : <img
+                  src={logo}
+                  alt={defaultBrandName}
+                  style={{ position: "relative", width: 66, height: 66, objectFit: "contain", animation: "vqfloatY 3.4s ease-in-out infinite" }}
+                />}
+              </div>
+            )}
             <h2
               style={{
                 fontFamily: "'Space Grotesk',sans-serif",

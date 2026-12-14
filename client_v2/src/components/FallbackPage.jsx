@@ -1,6 +1,5 @@
+import { brandLogoOnLight as logoColor, brandLogoOnDark as logoWhite, defaultBrandName } from '@/lib/branding';
 import { ArrowLeft, ArrowRight, RefreshCw } from 'lucide-react';
-import logoColor from '../assets/videoraiq-logo-color.png';
-import logoWhite from '../assets/videoraiq-logo-white.png';
 import './FallbackPage.css';
 
 export const FALLBACK_DESIGNS = {
@@ -28,7 +27,7 @@ export const FALLBACK_DESIGNS = {
   maintenance: {
     code: 'Maintenance', label: 'Temporarily unavailable',
     title: 'We’ll be back shortly.',
-    description: 'VideoraIQ is undergoing scheduled maintenance. Please check back in a little while.',
+    description: `${defaultBrandName} is undergoing scheduled maintenance. Please check back in a little while.`,
     primary: 'Check again', secondary: 'Go back',
     hint: 'Thank you for your patience while we make improvements.',
   },
@@ -75,9 +74,9 @@ export default function FallbackPage({ variant = 'not-found', onRetry, onBack, d
   return (
     <section className="vq-fallback" data-state={state} aria-label={design.label}>
       <div className="vq-fallback__topline">
-        <a className="vq-fallback__brand" href={dashboardHref} aria-label="VideoraIQ dashboard">
-          <img className="vq-fallback__logo vq-fallback__logo--color" src={logoColor} alt="VideoraIQ" />
-          <img className="vq-fallback__logo vq-fallback__logo--white" src={logoWhite} alt="VideoraIQ" />
+        <a className="vq-fallback__brand" href={dashboardHref} aria-label={`${defaultBrandName} dashboard`}>
+          <img className="vq-fallback__logo vq-fallback__logo--color" src={logoColor} alt={defaultBrandName} />
+          <img className="vq-fallback__logo vq-fallback__logo--white" src={logoWhite} alt={defaultBrandName} />
         </a>
         <span className="vq-fallback__code"><span aria-hidden="true" />{design.code}</span>
       </div>
@@ -104,7 +103,7 @@ export default function FallbackPage({ variant = 'not-found', onRetry, onBack, d
           {dashboardFirst && <span className="vq-fallback__number">404</span>}
         </div>
       </div>
-      <div className="vq-fallback__footer"><span>VideoraIQ</span><span>Smart surveillance. Clear visibility.</span></div>
+      <div className="vq-fallback__footer"><span>{defaultBrandName}</span><span>Smart surveillance. Clear visibility.</span></div>
     </section>
   );
 }

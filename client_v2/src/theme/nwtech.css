@@ -1,0 +1,124 @@
+/* NWTech's logo colors feed the app and Tailwind accent tokens. */
+:root[data-vq-brand='nwtech'] {
+  --vq-brand-navy: #081a35;
+  --nwtech-blue: #245b89;
+  --vq-brand-gradient: linear-gradient(120deg, var(--vq-brand-navy), var(--nwtech-blue));
+  --vq-brand-logo-filter: none;
+  --vq-primary-ink: #fff;
+
+  --color-purple-50: #f1f6fa;
+  --color-purple-100: #dceaf5;
+  --color-purple-200: #c3daec;
+  --color-purple-300: #9cc1df;
+  --color-purple-400: #72a5cf;
+  --color-purple-500: #4c83b1;
+  --color-purple-600: #306797;
+  --color-purple-700: var(--nwtech-blue);
+  --color-purple-800: #173d64;
+  --color-purple-900: #102943;
+  --color-purple-950: var(--vq-brand-navy);
+  --color-violet-50: var(--color-purple-50);
+  --color-violet-100: var(--color-purple-100);
+  --color-violet-200: var(--color-purple-200);
+  --color-violet-300: var(--color-purple-300);
+  --color-violet-400: var(--color-purple-400);
+  --color-violet-500: var(--color-purple-500);
+  --color-violet-600: var(--color-purple-600);
+  --color-violet-700: var(--color-purple-700);
+  --color-violet-800: var(--color-purple-800);
+  --color-violet-900: var(--color-purple-900);
+  --color-violet-950: var(--color-purple-950);
+  --color-indigo-50: var(--color-purple-50);
+  --color-indigo-100: var(--color-purple-100);
+  --color-indigo-200: var(--color-purple-200);
+  --color-indigo-300: var(--color-purple-300);
+  --color-indigo-400: var(--color-purple-400);
+  --color-indigo-500: var(--color-purple-500);
+  --color-indigo-600: var(--color-purple-600);
+  --color-indigo-700: var(--color-purple-700);
+  --color-indigo-800: var(--color-purple-800);
+  --color-indigo-900: var(--color-purple-900);
+  --color-indigo-950: var(--color-purple-950);
+}
+
+:root[data-vq-brand='nwtech'][data-theme='light'] {
+  --bg: #fff;
+  --text: #415d77;
+  --text-h: var(--vq-brand-navy);
+  --border: #cedde9;
+  --code-bg: #edf4fa;
+  --accent: var(--nwtech-blue);
+  --accent-bg: #e9f2f9;
+  --accent-border: #8bb0cf;
+}
+
+:root[data-vq-brand='nwtech'][data-theme='dark'] {
+  --bg: #0b1726;
+  --text: #a9bfd4;
+  --text-h: #ecf5ff;
+  --border: #28405a;
+  --code-bg: #162a40;
+  --accent: #9cc1df;
+  --accent-bg: #19344e;
+  --accent-border: #557ea1;
+}
+
+:root[data-vq-brand='nwtech'],
+:root[data-vq-brand='nwtech'] [data-vq-theme] {
+  --blue: #245b89;
+  --violet: #306797;
+  --magenta: #4c83b1;
+  --brand: #245b89;
+  --brand-hover: #173d64;
+  --vq-selection-surface: #e2eef7;
+  --vq-selection-ink: #081a35;
+  --vq-selection-outline: #4c83b1;
+}
+
+:root[data-vq-brand='nwtech'][data-vq-theme='light'],
+:root[data-vq-brand='nwtech'] [data-vq-theme='light'] {
+  --bg0: #e9f2f9;
+  --bg1solid: #fff;
+  --bg2: #f1f6fa;
+  --bg3: #dceaf5;
+  --tx: #081a35;
+  --tx2: #415d77;
+  --tx3: #526e89;
+  --appbg: radial-gradient(1050px 580px at 86% -8%, #d2e5f3, transparent 70%), #edf4fa;
+}
+
+:root[data-vq-brand='nwtech'][data-vq-theme='dark'],
+:root[data-vq-brand='nwtech'] [data-vq-theme='dark'] {
+  --blue: #9cc1df;
+  --violet: #86b5da;
+  --magenta: #72a5cf;
+  --brand: #9cc1df;
+  --brand-hover: #c3daec;
+  --bg0: #081322;
+  --bg1: rgba(17, 36, 56, .7);
+  --bg1solid: #0b1726;
+  --bg2: #13253a;
+  --bg3: #1a324a;
+  --glass: rgba(11, 23, 38, .76);
+  --headerglass: rgba(8, 19, 34, .75);
+  --tooltip: #101f31;
+  --tx: #ecf5ff;
+  --tx2: #a9bfd4;
+  --tx3: #91abc2;
+  --vq-selection-surface: #19344e;
+  --vq-selection-ink: #ecf5ff;
+  --vq-selection-outline: #72a5cf;
+  --appbg: radial-gradient(1050px 580px at 86% -8%, #183653, transparent 70%), #081322;
+}
+
+:root[data-vq-brand='nwtech'] :is(.vq-primary-gradient, .vqauth-bar-fill, .vqlogin-cta, .vqp-sign-in .vqp-cta-primary) {
+  background-image: var(--vq-brand-gradient) !important;
+}
+
+:root[data-vq-brand='nwtech'] :is(.vqlogin-cta, .vqp-sign-in .vqp-cta-primary) {
+  box-shadow: 0 10px 26px rgba(36, 91, 137, .24) !important;
+}
+
+:root[data-vq-brand='nwtech'] .vqauth-loader .vqauth-core img {
+  filter: var(--vq-brand-logo-filter);
+}

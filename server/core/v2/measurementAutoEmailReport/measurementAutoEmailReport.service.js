@@ -1,5 +1,6 @@
+import { applyNwTechEmailBranding, isNwTech, nwTechLogo, NWTECH_NAVY, NWTECH_BLUE } from '../../../utils/branding.js';
 import { assertSubscriptionReportCanSend } from '../../../services/subscriptionReports.js';
-import { allWaveLogo, allWaveEmailLogo, attachAllWaveEmailLogo, isAllWave, reportBrandName, withRequestedReportBrand, withScheduledReportBrand, isAllWaveRequest, fillWaveIqPdfHeader, readReportLogo } from '../../../utils/reportBranding.js';
+import { allWaveLogo, reportEmailLogo, attachAllWaveEmailLogo, isAllWave, reportBrandName, withRequestedReportBrand, withScheduledReportBrand, isAllWaveRequest, fillWaveIqPdfHeader, readReportLogo, hasCustomReportBrand } from '../../../utils/reportBranding.js';
 import PDFDocument from "pdfkit";
 import ExcelJS from "exceljs";
 import moment from "moment-timezone";
@@ -324,7 +325,7 @@ function buildPdf({ rows, label, withSnaps = true }) {
     const bandBottom = bandTop + BAND_HEIGHT;
 
     if (!fillWaveIqPdfHeader(doc, pageLeft, bandTop, tableWidth, BAND_HEIGHT, 4)) {
-      doc.roundedRect(pageLeft, bandTop, tableWidth, BAND_HEIGHT, 4).fill(BAND_NAVY);
+      doc.roundedRect(pageLeft, bandTop, tableWidth, BAND_HEIGHT, 4).fill(isNwTech() ? NWTECH_NAVY : BAND_NAVY);
 
       // Diagonal accent, clipped to the band's rounded rect so it can't bleed
       // past the band's left edge / corners.
@@ -334,7 +335,7 @@ function buildPdf({ rows, label, withSnaps = true }) {
         [pageLeft, bandTop],
         [pageLeft + 105, bandTop],
         [pageLeft, bandTop + BAND_HEIGHT],
-      ).fill(BAND_TRIANGLE);
+      ).fill(isNwTech() ? NWTECH_BLUE : BAND_TRIANGLE);
       doc.restore();
     }
 
@@ -343,7 +344,7 @@ function buildPdf({ rows, label, withSnaps = true }) {
     const logoW = logoH * (2560 / 723);
     const logoX = pageLeft + 16;
     try {
-      doc.image(isAllWave() ? allWaveLogo(true) : readReportLogo("videoraiq-logo-white.png"), logoX, bandTop + (BAND_HEIGHT - logoH) / 2, { height: logoH });
+      doc.image(isNwTech() ? nwTechLogo(true) : isAllWave() ? allWaveLogo(true) : readReportLogo("videoraiq-logo-white.png"), logoX, bandTop + (BAND_HEIGHT - logoH) / 2, isNwTech() ? { fit: [116, logoH], valign: "center" } : { height: logoH });
     } catch {
       doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(10)
         .text(reportBrandName(), logoX, bandTop + BAND_HEIGHT / 2 - 5);
@@ -638,7 +639,7 @@ function emailHtml(report, details) {
             <td bgcolor="${MAIL.violet}" style="background:${MAIL.violet};background:linear-gradient(120deg,${isAllWave() ? "#172554,#b84604" : `${MAIL.blue},${MAIL.violet}`});padding:26px 30px;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
                 <td valign="middle">
-                  ${isAllWave() ? allWaveEmailLogo() : `<img src="${MAIL_ICON.shieldWhite}" width="24" height="24" alt="" style="vertical-align:-5px;border:0;">
+                  ${hasCustomReportBrand() ? reportEmailLogo() : `<img src="${MAIL_ICON.shieldWhite}" width="24" height="24" alt="" style="vertical-align:-5px;border:0;">
                   <span style="${SANS}font-size:21px;font-weight:800;color:#ffffff;letter-spacing:.2px;margin-left:8px;">Videora<span style="font-weight:800;">IQ</span></span>`}
                 </td>
                 <td valign="middle" align="right">
@@ -815,7 +816,7 @@ async function deliver(report, options = {}) {
       : `Mattress QC Report — ${label}`;
 
   const email = {
-    from: { name: isAllWave() ? reportBrandName() : config.get("sendgrid.name"), email: config.get("sendgrid.email") },
+    from: { name: hasCustomReportBrand() ? reportBrandName() : config.get("sendgrid.name"), email: config.get("sendgrid.email") },
     to: recipients,
     subject: `[QC Report] ${subject}`,
     html: emailHtml(report, details),
@@ -837,6 +838,7 @@ async function deliver(report, options = {}) {
   sendGridMail.setApiKey(config.get("sendgrid.key"));
   try {
     attachAllWaveEmailLogo(email);
+    applyNwTechEmailBranding(email);
     await assertSubscriptionReportCanSend(Report, report);
     const sendStatus = await sendGridMail.send(email);
     await trackOutboundEmail(email, sendStatus, { adminId: report.adminId, category: "Measurement report" });
