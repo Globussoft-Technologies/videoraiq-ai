@@ -46,10 +46,14 @@ const dateField = Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required();
 const visitFilters = {
   date: dateField,
   cameraId: objectId,
+  cameraIds: Joi.string().pattern(/^[a-f0-9]{24}(,[a-f0-9]{24})*$/i),
+  nvrIds: Joi.string().pattern(/^[a-f0-9]{24}(,[a-f0-9]{24})*$/i),
   live: Joi.boolean().default(false),
 };
 const peopleQuery = Joi.object({
   ...visitFilters,
+  startDate: dateField.optional(),
+  search: Joi.string().trim().max(100).allow("").default(""),
   skip: Joi.number().integer().min(0).default(0),
   limit: Joi.number().integer().min(1).max(100).default(25),
 });
@@ -95,15 +99,17 @@ export async function saveTrackedVisit(req, res, next) {
   }
 }
 
-function scopeFor(access, date, { cameraId, live } = {}) {
-  const cameraIds = cameraId
-    ? (!access.cameraIds || access.cameraIds.includes(cameraId) ? [cameraId] : [])
+function scopeFor(access, date, { cameraId, cameraIds: selectedCameras, nvrIds, live } = {}) {
+  const requested = cameraId ? [cameraId] : selectedCameras?.split(",");
+  const cameraIds = requested
+    ? requested.filter(id => !access.cameraIds || access.cameraIds.includes(id))
     : access.cameraIds;
   return {
     adminId: oid(access.adminId),
     trackingDate: date,
     status: { $ne: "cancelled" },
     ...(cameraIds && { cameraId: { $in: cameraIds.map(oid) } }),
+    ...(nvrIds && { nvrId: { $in: nvrIds.split(",").map(oid) } }),
     ...(live && { status: "open", updatedAt: { $gte: new Date(Date.now() - STALE_MS) } }),
   };
 }
@@ -114,19 +120,34 @@ export async function getTrackedPeople(req, res, next) {
     if (error || !validDate(value.date)) return res.status(400).json(Response.userFailResp(error?.message || "Invalid tracking date"));
     const access = await getMovementHistoryAccess(req);
     if (access.error) return res.status(403).json(Response.accessDeniedResp(access.error));
-    const { date, cameraId, live, skip, limit } = value;
-    const scope = scopeFor(access, date);
-    const dayStart = dayInIst(date).startOf("day").toDate();
-    const dayEnd = dayInIst(date).endOf("day").toDate();
-    const match = scopeFor(access, date, { cameraId, live });
-    const [cameraRows, [grouped]] = await Promise.all([
+    const { date, startDate = date, cameraId, live, skip, limit, search } = value;
+    if (!validDate(startDate) || startDate > date || dayInIst(date).diff(dayInIst(startDate), "days") > 90) {
+      return res.status(400).json(Response.userFailResp("Invalid tracking date range"));
+    }
+    const searchPattern = search ? new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : null;
+    const trackingDays = { $gte: startDate, $lte: date };
+    const scope = { ...scopeFor(access, date), trackingDate: trackingDays };
+    const match = { ...scopeFor(access, date, value), trackingDate: trackingDays };
+    const firstDay = dayInIst(startDate).startOf("day");
+    const branches = [];
+    for (const day = firstDay.clone(); day.format("YYYY-MM-DD") <= date; day.add(1, "day")) {
+      branches.push({ case: { $eq: ["$trackingDate", day.format("YYYY-MM-DD")] }, then: day.toDate() });
+    }
+    const visitDayStart = branches.length === 1
+      ? firstDay.toDate()
+      : { $switch: { branches, default: firstDay.toDate() } };
+    const clipVisit = { $set: {
+      start: { $max: ["$start", visitDayStart] },
+      end: { $min: ["$end", { $add: [visitDayStart, 86_399_999] }] },
+    } };
+    const [cameraRows, [grouped], liveRows, cameraBoundaries] = await Promise.all([
       PersonTrackingVisit.aggregate([{ $match: scope }, { $sort: { end: -1 } }, {
-        $group: { _id: "$cameraId", cameraName: { $first: "$cameraName" } },
+        $group: { _id: "$cameraId", cameraName: { $first: "$cameraName" }, nvrId: { $first: "$nvrId" } },
       }]),
       PersonTrackingVisit.aggregate([
         { $match: match },
         { $sort: { snapshotAt: -1, end: -1 } },
-        { $set: { start: { $max: ["$start", dayStart] }, end: { $min: ["$end", dayEnd] } } },
+        clipVisit,
         { $group: {
           _id: "$personId",
           personLabel: { $first: "$personLabel" },
@@ -134,19 +155,65 @@ export async function getTrackedPeople(req, res, next) {
           firstSeen: { $min: "$start" },
           lastSeen: { $max: "$end" },
           cameras: { $addToSet: "$cameraId" },
+          isLive: { $max: { $cond: [{ $and: [{ $eq: ["$status", "open"] }, { $gte: ["$updatedAt", new Date(Date.now() - STALE_MS)] }] }, 1, 0] } },
           durationMs: { $sum: { $subtract: ["$end", "$start"] } },
+          visitCount: { $sum: 1 },
+          cameraActivity: { $push: { id: "$cameraId", durationMs: { $subtract: ["$end", "$start"] } } },
         } },
+        ...(searchPattern ? [{ $match: { $or: [{ _id: searchPattern }, { personLabel: searchPattern }] } }] : []),
         { $sort: { lastSeen: -1, _id: 1 } },
-        { $facet: { people: [{ $skip: skip }, { $limit: limit }], count: [{ $count: "total" }] } },
+        { $facet: {
+          people: [{ $skip: skip }, { $limit: limit }, { $project: { cameraActivity: 0 } }],
+          metrics: [{ $group: { _id: null, total: { $sum: 1 }, visits: { $sum: "$visitCount" }, trackedMs: { $sum: "$durationMs" }, livePeople: { $sum: "$isLive" } } }],
+          cameraMetrics: [
+            { $unwind: "$cameraActivity" },
+            { $group: { _id: "$cameraActivity.id", durationMs: { $sum: "$cameraActivity.durationMs" } } },
+            { $sort: { durationMs: -1, _id: 1 } },
+            { $group: { _id: null, count: { $sum: 1 }, busiest: { $first: "$$ROOT" } } },
+          ],
+        } },
+      ]),
+      // Keep the exact active visit beside each person so the list and card
+      // views can take the user to the camera that is live right now.
+      PersonTrackingVisit.aggregate([
+        { $match: scopeFor(access, date, { ...value, live: true }) },
+        { $sort: { updatedAt: -1, start: -1, end: -1 } },
+        { $group: {
+          _id: "$personId",
+          cameraId: { $first: "$cameraId" },
+          cameraName: { $first: "$cameraName" },
+          start: { $first: "$start" },
+        } },
+      ]),
+      PersonTrackingVisit.aggregate([
+        { $match: match },
+        clipVisit,
+        { $sort: { personId: 1, start: 1, end: 1, visitId: 1 } },
+        { $group: {
+          _id: "$personId",
+          firstSeenCameraId: { $first: "$cameraId" },
+          firstSeenCameraName: { $first: "$cameraName" },
+          latestVisit: { $max: { end: "$end", start: "$start", visitId: "$visitId", cameraId: "$cameraId", cameraName: "$cameraName" } },
+        } },
       ]),
     ]);
     const names = await movementCameraNames(cameraRows.map(row => row._id), access.userId);
-    const cameras = cameraRows.map(row => ({ cameraId: String(row._id), cameraName: names[String(row._id)] || row.cameraName }))
+    const nvrIds = [...new Set(cameraRows.map(row => String(row.nvrId)).filter(mongoose.isValidObjectId))];
+    const nvrs = access.userId && nvrIds.length
+      ? await NVR.find({ _id: { $in: nvrIds }, userId: String(access.userId) }).select("nvrName").lean()
+      : [];
+    const nvrNames = new Map(nvrs.map(nvr => [String(nvr._id), nvr.nvrName]));
+    const cameras = cameraRows.map(row => ({
+      cameraId: String(row._id),
+      cameraName: names[String(row._id)] || row.cameraName || String(row._id),
+      nvrId: row.nvrId ? String(row.nvrId) : "",
+      nvrName: nvrNames.get(String(row.nvrId)) || "",
+    }))
       .sort((a, b) => a.cameraName.localeCompare(b.cameraName));
     const rows = grouped?.people || [];
     // The AI usually sends the photo once per person/day. It may arrive on a
     // different camera or on a visit the current filter excludes.
-    const snapshots = !access.cameraIds && rows.length && (cameraId || live)
+    const snapshots = !access.cameraIds && rows.length && (cameraId || value.cameraIds || value.nvrIds || live)
       ? await PersonTrackingVisit.aggregate([
         { $match: { ...scope, personId: { $in: rows.map(row => row._id) }, snapshotUrl: { $gt: "" } } },
         { $sort: { snapshotAt: -1, end: -1 } },
@@ -154,13 +221,43 @@ export async function getTrackedPeople(req, res, next) {
       ])
       : rows;
     const pictures = new Map(snapshots.map(row => [row._id, row.snapshotUrl]));
+    const liveByPerson = new Map(liveRows.map(row => [String(row._id), row]));
+    const cameraBoundaryByPerson = new Map(cameraBoundaries.map(row => [String(row._id), row]));
+    const metrics = grouped?.metrics?.[0];
+    const cameraMetrics = grouped?.cameraMetrics?.[0];
+    const busiest = cameraMetrics?.busiest;
     return res.status(200).json(Response.userSuccessResp("Tracked people fetched", {
-      date, timezone: TIMEZONE, cameras, total: grouped?.count?.[0]?.total || 0,
-      people: rows.map(row => ({
-        personId: row._id, personLabel: row.personLabel, snapshotUrl: access.cameraIds ? "" : pictures.get(row._id) || "",
-        firstSeen: formatTime(row.firstSeen), lastSeen: formatTime(row.lastSeen),
-        cameraCount: row.cameras.length, totalTrackedSec: Math.round(row.durationMs / 1000),
-      })),
+      date, timezone: TIMEZONE, cameras, total: metrics?.total || 0,
+      metrics: {
+        visits: metrics?.visits || 0,
+        trackedSec: Math.round((metrics?.trackedMs || 0) / 1000),
+        livePeople: metrics?.livePeople || 0,
+        camerasVisited: cameraMetrics?.count || 0,
+        busiestCamera: busiest ? {
+          name: cameras.find(camera => camera.cameraId === String(busiest._id))?.cameraName || "Camera unavailable",
+          durationSec: Math.round(busiest.durationMs / 1000),
+        } : null,
+      },
+      people: rows.map(row => {
+        const liveVisit = liveByPerson.get(String(row._id));
+        const cameraBoundary = cameraBoundaryByPerson.get(String(row._id));
+        return {
+          personId: row._id,
+          trackingDate: row._id.slice(0, 10),
+          personLabel: row.personLabel,
+          snapshotUrl: access.cameraIds ? "" : pictures.get(row._id) || "",
+          firstSeen: formatTime(row.firstSeen),
+          lastSeen: formatTime(row.lastSeen),
+          firstSeenCameraName: names[String(cameraBoundary?.firstSeenCameraId)] || cameraBoundary?.firstSeenCameraName || "",
+          lastSeenCameraName: names[String(cameraBoundary?.latestVisit?.cameraId)] || cameraBoundary?.latestVisit?.cameraName || "",
+          cameraCount: row.cameras.length,
+          totalTrackedSec: Math.round(row.durationMs / 1000),
+          isLive: Boolean(row.isLive) || Boolean(liveVisit),
+          liveCameraId: liveVisit ? String(liveVisit.cameraId) : "",
+          liveCameraName: liveVisit?.cameraName || "",
+          liveStartedAt: liveVisit ? formatTime(liveVisit.start) : "",
+        };
+      }),
     }));
   } catch (error) {
     return next(error);
@@ -170,14 +267,14 @@ export async function getTrackedPeople(req, res, next) {
 export async function getTrackedPerson(req, res, next) {
   try {
     const { value, error } = personQuery.validate(req.query);
-    const { date, cameraId, live } = value || {};
+    const { date } = value || {};
     const { personId } = req.params;
     if (error || !validDate(date) || trackingId.validate(personId).error || !personId?.startsWith(date + "-")) {
       return res.status(400).json(Response.userFailResp("A tracking ID for the selected day is required"));
     }
     const access = await getMovementHistoryAccess(req);
     if (access.error) return res.status(403).json(Response.accessDeniedResp(access.error));
-    const visits = await PersonTrackingVisit.find({ ...scopeFor(access, date, { cameraId, live }), personId })
+    const visits = await PersonTrackingVisit.find({ ...scopeFor(access, date, value), personId })
       .sort({ start: 1, visitId: 1 }).lean();
     if (!visits.length) return res.status(404).json(Response.userFailResp("Tracked person not found"));
     const maySeeCamera = id => !access.cameraIds || access.cameraIds.includes(String(id));
@@ -210,6 +307,7 @@ export async function getTrackedPerson(req, res, next) {
         const cameFrom = visit.matchType === "other_camera" && visit.cameFromCameraId && maySeeCamera(visit.cameFromCameraId);
         return {
           ...row,
+          snapshotUrl: access.cameraIds ? "" : visit.snapshotUrl || "",
           personLabel: visit.personLabel,
           nvrName: nvrNames.get(String(visit.nvrId)) || "",
           matchType: visit.matchType, matchScore: visit.matchScore,

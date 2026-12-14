@@ -14,6 +14,15 @@ class ClientController {
         return await clientService.listAdmins(req, res, next);
     }
 
+    async getAdminById(req, res) {
+        /* #swagger.tags = ['Client'] */
+        /* #swagger.description = 'Look up a local client admin by ID and return the username and account details. Super-admin token required.' */
+        /* #swagger.parameters['adminId'] = { in: 'path', required: true, type: 'string', description: 'Client admin MongoDB _id' } */
+        /* #swagger.responses[400] = { description: 'Invalid adminId' } */
+        /* #swagger.responses[404] = { description: 'Client not found' } */
+        return clientService.getAdminById(req, res);
+    }
+
     async fleetOverview(req, res, next) {
         /* #swagger.tags = ['Client'] */
         /* #swagger.description = 'Fleet Overview stats: clients, camera licences and added cameras, enabled detections, active alerts in the last 24 hours, camera utilisation, clients by plan, and the existing Camera Health calculation. Super-admin token required.' */

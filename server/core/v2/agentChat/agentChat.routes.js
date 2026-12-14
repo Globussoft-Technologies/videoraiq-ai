@@ -13,6 +13,26 @@ const router = Router();
 const audioUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 1, fieldSize: 128 } }).single("audio");
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_MESSAGE_LENGTH = 16_000;
+const MAX_CHAT_IMAGES = 10;
+const MAX_CHAT_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_CHAT_IMAGE_TOTAL_BYTES = 30 * 1024 * 1024;
+const chatImageSignatures = {
+  'image/jpeg': (header) => header.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])),
+  'image/png': (header) => header.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')),
+  'image/webp': (header) => header.toString('ascii', 0, 4) === 'RIFF' && header.toString('ascii', 8, 12) === 'WEBP',
+  'image/gif': (header) => /^GIF8[79]a$/.test(header.toString('ascii', 0, 6)),
+};
+
+function chatImageSize(value) {
+  if (typeof value !== 'string' || value.length > Math.ceil(MAX_CHAT_IMAGE_BYTES / 3) * 4 + 32) return 0;
+  const separator = value.indexOf(',');
+  const mime = /^data:(image\/(?:jpeg|png|webp|gif));base64$/.exec(value.slice(0, separator))?.[1];
+  if (!mime) return 0;
+  const encoded = value.slice(separator + 1);
+  if (encoded.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return 0;
+  if (!chatImageSignatures[mime](Buffer.from(encoded.slice(0, 16), 'base64'))) return 0;
+  return encoded.length * 3 / 4 - (encoded.endsWith('==') ? 2 : Number(encoded.endsWith('=')));
+}
 // Agent voice transcription is the only Gemini-backed part of Voice Mode. Its
 // credentials are deliberately independent from the Assistant provider.
 const DEFAULT_TRANSCRIPTION_MODEL = "gemini-3.8-flash";
@@ -315,6 +335,30 @@ router.post("/conversations/:cid/messages", checkIds, (req, res) => {
   }
   return forward(req, res, "POST", `/agent/conversations/${req.params.cid}/messages`, { request_id: requestId, message }, 90_000);
 });
+router.post('/conversations/:cid/image-messages', checkIds, (req, res) => {
+  const { request_id: requestId, message, images } = req.body || {};
+  if (typeof requestId !== 'string' || !ID.test(requestId) || typeof message !== 'string' || message.length > MAX_MESSAGE_LENGTH) {
+    return error(res, 400, 'INVALID_MESSAGE', 'A valid request ID and message are required.');
+  }
+  if (!Array.isArray(images) || !images.length || images.length > MAX_CHAT_IMAGES) {
+    return error(res, 400, 'INVALID_IMAGES', `Attach between 1 and ${MAX_CHAT_IMAGES} images.`);
+  }
+  let totalBytes = 0;
+  for (const image of images) {
+    const bytes = chatImageSize(image);
+    if (!bytes || bytes > MAX_CHAT_IMAGE_BYTES) {
+      return error(res, 400, 'INVALID_IMAGES', 'Attach valid JPG, PNG, WebP or GIF images up to 10 MB each.');
+    }
+    totalBytes += bytes;
+    if (totalBytes > MAX_CHAT_IMAGE_TOTAL_BYTES) return error(res, 413, 'INVALID_IMAGES', 'Images must total 30 MB or less.');
+  }
+  return forward(req, res, 'POST', `/agent/conversations/${req.params.cid}/image-messages`, { request_id: requestId, message, images }, 90_000);
+});
+router.get('/conversations/:cid/images/:imageId', checkIds, (req, res) => {
+  const { cid, imageId } = req.params;
+  if (!ID.test(imageId)) return error(res, 400, 'INVALID_ID', 'Invalid image identifier.');
+  return forwardAgentImage(res, `/agent/conversations/${cid}/images/${imageId}`, Object.keys(chatImageSignatures), 'The chat image is unavailable.', chatImageSignatures);
+});
 router.get("/runs/:rid", checkIds, (req, res) => forward(req, res, "GET", `/agent/runs/${req.params.rid}`, undefined, 60_000));
 router.post("/runs/:rid/cancel", checkIds, (req, res) => forward(req, res, "POST", `/agent/runs/${req.params.rid}/cancel`));
 router.post("/runs/:rid/recover", checkIds, (req, res) => forward(req, res, "POST", `/agent/runs/${req.params.rid}/recover`));
@@ -405,7 +449,7 @@ router.get('/reports/:reportId/:fileName', async (req, res) => {
     return res.status(200).set(headers).send(body);
   } catch { return error(res, 502, 'AGENT_UNAVAILABLE', 'The report is unavailable.'); }
 });
-async function forwardAgentImage(res, path, contentType = 'image/jpeg', failureMessage = 'The preview is unavailable.') {
+async function forwardAgentImage(res, path, contentType = 'image/jpeg', failureMessage = 'The preview is unavailable.', signatures) {
   try {
     const send = () => fetch(res.locals.agentChat.baseUrl + path, {
       headers: { ...gatewayHeaders(), Authorization: `Bearer ${res.locals.agentChat.session}` },
@@ -417,9 +461,14 @@ async function forwardAgentImage(res, path, contentType = 'image/jpeg', failureM
       upstream = await send();
     }
     if (!upstream.ok) return agentError(res, upstream);
-    const receivedType = upstream.headers.get('content-type')?.split(';')[0].trim();
-    if (![contentType].flat().includes(receivedType)) return error(res, 502, 'AGENT_UNAVAILABLE', failureMessage);
-    return res.status(200).set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }).type(receivedType).send(Buffer.from(await upstream.arrayBuffer()));
+    const receivedType = upstream.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+    const allowedTypes = [contentType].flat();
+    const genericImage = signatures && (!receivedType || receivedType === 'application/octet-stream');
+    if (!genericImage && !allowedTypes.includes(receivedType)) return error(res, 502, 'AGENT_UNAVAILABLE', failureMessage);
+    const bytes = Buffer.from(await upstream.arrayBuffer());
+    const type = genericImage ? allowedTypes.find((mime) => signatures[mime](bytes.subarray(0, 12))) : receivedType;
+    if (!type || (signatures && !signatures[type](bytes.subarray(0, 12)))) return error(res, 502, 'AGENT_UNAVAILABLE', failureMessage);
+    return res.status(200).set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }).type(type).send(bytes);
   } catch { return error(res, 502, 'AGENT_UNAVAILABLE', failureMessage); }
 }
 router.get('/actions/:aid/preview', checkIds, (req, res) =>

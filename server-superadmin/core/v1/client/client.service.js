@@ -209,6 +209,36 @@ class ClientService {
     }
   }
 
+  async getAdminById(req, res) {
+    const { adminId } = req.params;
+    if (!mongoose.isObjectIdOrHexString(adminId)) {
+      return res.status(400).json(Response.userFailResp("Invalid adminId"));
+    }
+
+    try {
+      const admin = await adminModel.findById(adminId)
+        .select("_id user_id login name_f name_l email createdAt")
+        .lean();
+      if (!admin) {
+        return res.status(404).json(Response.notFoundResp("Client not found"));
+      }
+
+      return res.json(Response.SuccessResp("Admin fetched successfully", {
+        adminId: admin._id,
+        userId: admin.user_id,
+        username: admin.login,
+        name: clientName(admin),
+        firstName: admin.name_f ?? "",
+        lastName: admin.name_l ?? "",
+        email: admin.email,
+        createdAt: admin.createdAt ?? null,
+      }));
+    } catch (err) {
+      logger.error(`client getAdminById: ${err.message}`);
+      return res.status(500).json(Response.errorResp("Failed to fetch admin"));
+    }
+  }
+
   async listAdmins(req, res) {
     try {
       const skip = Math.max(parseInt(req.query.skip) || 0, 0);
