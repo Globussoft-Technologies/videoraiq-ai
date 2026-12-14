@@ -145,6 +145,9 @@ function prettifySlug(value) {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+const isUnauthorizedDoorAccess = incident => incident.incidentType === 'unauthorizedAccess'
+  && ['unknown_person', 'tailgating', 'not_allowed'].includes(incident.accessType);
+
 function detectionTitle(detection) {
   const raw =
     detection?.incidentType ||
@@ -583,6 +586,8 @@ export function DetectionNotificationProvider({ children }) {
 
   const notifyDetection = useCallback((data, fromFeed = false) => {
     if (!canViewAlerts || !user?.adminId || !data || (fromFeed && !inAppNotificationsEnabled())) return;
+    const doorAccess = isUnauthorizedDoorAccess(data);
+    if (data.incidentType === 'authorizedAccess' || (doorAccess && data.triggerNotification === false)) return;
     const key = notificationKey(data) || JSON.stringify(data);
     if (shownDetections.current.has(key)) return;
     shownDetections.current.add(key);
@@ -593,7 +598,9 @@ export function DetectionNotificationProvider({ children }) {
     }
 
     const type = data?.incidentType || data?.detectionType;
-    const title = labels.override(type) ? labels.event(type, data?.incidentName) : detectionTitle(data);
+    const title = doorAccess && data.incidentName
+      ? data.incidentName
+      : labels.override(type) ? labels.event(type, data?.incidentName) : detectionTitle(data);
     const description = `${cameraLabel(data)} - ${detectionTime(data)}`;
 
     const desktopEnabled = !fromFeed && desktopNotificationsEnabled();

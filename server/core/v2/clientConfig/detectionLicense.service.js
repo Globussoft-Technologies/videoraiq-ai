@@ -1065,6 +1065,7 @@ export const filterDetectionTypes = (allowedTypes) =>
 export const allowedIncidentTypes = (allowedTypes) =>
   new Set([
     ...[...allowedTypes].map((settingType) => TYPE_MAP[settingType]).filter(Boolean),
+    ...(allowedTypes.has("doorAccessSettings") ? ["unauthorizedAccess"] : []),
     ...Object.entries(SUPPLEMENTAL_INCIDENT_SETTINGS)
       .filter(([, settingType]) => allowedTypes.has(settingType))
       .map(([incidentType]) => incidentType),

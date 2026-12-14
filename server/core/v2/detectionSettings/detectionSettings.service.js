@@ -1,6 +1,7 @@
 import { sackSettingsSchema } from "../../../services/sackLoading.js";
 import { acquireDetectionControlLease } from '../../../services/detectionControlLease.js';
 import Admin from "../admin/admin.model.js";
+import AuthorizedUser from "../authorizedUsers/authorizedUsers.model.js";
 import {
   dsLogicNamesFor,
   DETECTION_TYPES,
@@ -88,6 +89,7 @@ import {
   CrowdDetectionSetting,
   PersonalProtectiveEquipmentSetting,
   DoorDetectionSetting,
+  DoorAccessSetting,
   LightDetectionSetting,
   VehiclDetectionSetting,
   DeskAbsenceDetectionSetting,
@@ -166,6 +168,7 @@ const modelMap = {
   crowdDetectionSettings: CrowdDetectionSetting,
   personalProtectiveEquipmentSettings: PersonalProtectiveEquipmentSetting,
   doorDetectionSettings: DoorDetectionSetting,
+  doorAccessSettings: DoorAccessSetting,
   lightDetectionSettings: LightDetectionSetting,
   vehicleDetectionSettings: VehiclDetectionSetting,
   deskAbsenceSettings: DeskAbsenceDetectionSetting,
@@ -358,6 +361,20 @@ const normalizeTelegramSettings = (settings = {}) => {
     telegramChatId: telegramChatIds[0] || null,
     zone_configs: zoneConfigs,
   };
+};
+
+const validateDoorAccessPeople = async (settings, adminId) => {
+  const { error } = DetectionSettingsValidation.validateDoorAccessSettings(settings);
+  if (error) return error.message;
+  const ids = settings.zone_configs[0].allowedPersonIds;
+  const count = await AuthorizedUser.countDocuments({
+    _id: { $in: ids },
+    adminId,
+    verified: true,
+    status: { $ne: "suspended" },
+    liveDemoData: { $ne: true },
+  });
+  return count === ids.length ? null : "Select active, registered users from this account.";
 };
 
 const applyNormalizedTelegramSettings = (target, incomingSettings = {}) => {
@@ -629,6 +646,16 @@ class DetectionSettingService {
         return res
           .status(403)
           .json(Response.accessDeniedResp(licensed.message, { code: licensed.code }));
+      }
+
+      if (value.settingType === "doorAccessSettings") {
+        const cameraId = String(value.channelId[0]);
+        if (value.channelId.length !== 1 || String(targetChannel?.userId) !== String(user_id)
+          || !value.settings?.referencePoints?.[cameraId]) {
+          return res.status(422).json(Response.userFailResp("Door Access requires one camera owned by this account."));
+        }
+        const error = await validateDoorAccessPeople(value.settings, adminId);
+        if (error) return res.status(422).json(Response.userFailResp("Validation failed", error));
       }
 
       // 3. Save to DB for each channelId
@@ -1047,6 +1074,25 @@ class DetectionSettingService {
         return res.status(400).json(Response.userFailResp("Validation Failed", lightingValidation.error.message));
       }
 
+      const isDoorAccess = settingType === "doorAccessSettings";
+      if (isDoorAccess && (value.settings || value.channelId)) {
+        const camera = await Channel.findOne({ userId: user_id, "detections.doorAccessSettings.id": id }).select("_id nvrId").lean();
+        if (!camera || (value.channelId && (!Array.isArray(value.channelId) || value.channelId.length !== 1
+          || String(value.channelId[0]) !== String(camera._id) || String(value.NVRId) !== String(camera.nvrId)))) {
+          return res.status(422).json(Response.userFailResp("Door Access settings must stay on the linked camera."));
+        }
+        value.settings = { ...detectionSetting.settings?.toObject(), ...value.settings };
+        if (!value.settings.referencePoints?.[String(camera._id)]) {
+          return res.status(422).json(Response.userFailResp("Draw the Door Access zone on the linked camera."));
+        }
+        const adminId = await resolveAdminObjectId({
+          adminId: req?.verified?.userData?.adminId,
+          userId: user_id,
+        });
+        const error = await validateDoorAccessPeople(value.settings, adminId);
+        if (error) return res.status(422).json(Response.userFailResp("Validation failed", error));
+      }
+
       // Update base fields
       ["name", "enabled", "alerts"].forEach((field) => {
         if (value[field] !== undefined) {
@@ -1065,6 +1111,8 @@ class DetectionSettingService {
         applyNormalizedTelegramSettings(detectionSetting, nextSettings);
       }
 
+      if (isDoorAccess) await detectionSetting.validate();
+
       // Validate the merged zones before changing any camera links.
       const finalUniformValidation = DetectionSettingsValidation.validateUniformSettings(settingType, detectionSetting.settings, true);
       if (finalUniformValidation.error) return res.status(400).json(Response.userFailResp("Validation Failed", finalUniformValidation.error.message));
@@ -1072,7 +1120,7 @@ class DetectionSettingService {
       const saved = [];
       const skipped = [];
 
-      if (Array.isArray(value.channelId) && value.NVRId) {
+      if (!isDoorAccess && Array.isArray(value.channelId) && value.NVRId) {
         const newChannelIds = value.channelId.map(String);
 
         // Get all channels linked to this setting
@@ -1151,7 +1199,7 @@ class DetectionSettingService {
         }
       }
 
-      if (!anonymousTracking) await detectionSetting.save();
+      if (!anonymousTracking && !isDoorAccess) await detectionSetting.save();
 
       // Notify Python for all linked and enabled channels
       const adminId = await resolveAdminObjectId({
@@ -1216,12 +1264,14 @@ class DetectionSettingService {
             `Failed to notify python for channel ${channel?._id}:`,
             error,
           );
-          if (anonymousTracking) {
-            return res.status(502).json(Response.errorResp("Could not apply tracking settings on the camera", error.message));
+          if (anonymousTracking || isDoorAccess) {
+            const status = [422, 503].includes(error.response?.status) ? error.response.status : 502;
+            const message = isDoorAccess ? "Could not apply Door Access settings on the camera" : "Could not apply tracking settings on the camera";
+            return res.status(status).json(Response.errorResp(message, error.message));
           }
         }
       }
-      if (anonymousTracking) {
+      if (anonymousTracking || isDoorAccess) {
         await detectionSetting.save();
         if (trackingResponse) await updateModelThresholds(detectionSetting, trackingResponse);
       }

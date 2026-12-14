@@ -74,7 +74,7 @@ class DashboardService {
           if (incidentTypeFilter?.length) {
             userMatch.incidentType = { $in: incidentTypeFilter };
           } else {
-            userMatch.incidentType = { $nin: ["countPersons", "lineCrossing"] };
+            userMatch.incidentType = { $nin: ["countPersons", "lineCrossing", "authorizedAccess", "doorAccessImport"] };
           }
           const detectorFilters = [incidentMode && stockModeFilter, zoneRole && cashRoleFilter].filter(Boolean);
           if (detectorFilters.length) {
@@ -805,7 +805,7 @@ class DashboardService {
             userId: data?.user_id.toString(),
             timeOfIncident: { $gte: startOfThisWeek, $lte: endOfThisWeek },
             Image: { $exists: true, $nin: [null, "", "https://"] },
-            incidentType: { $nin: ["countPersons", "lineCrossing"] },
+            incidentType: { $nin: ["countPersons", "lineCrossing", "authorizedAccess", "doorAccessImport"] },
           };
           let channelFilter = { userId: data.user_id.toString() };
           const userMatch = { userId: data?.user_id };

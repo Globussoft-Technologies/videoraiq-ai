@@ -258,6 +258,7 @@ class AuthUsersService {
             locations,
             status,
             verified: verifiedBody,
+            personIds,
             liveDemoData,
           } = req.body;
           
@@ -326,6 +327,13 @@ class AuthUsersService {
             liveDemoData: liveDemoData ? true : { $ne: true },
           };
 
+          if (personIds !== undefined) {
+            if (!Array.isArray(personIds) || !personIds.every(id => typeof id === "string" && /^[a-f0-9]{24}$/i.test(id))) {
+              return res.status(400).json(Response.userFailResp("Invalid person IDs"));
+            }
+            filter._id = { $in: personIds };
+          }
+
           if (typeof verifiedBody === "boolean") {
             filter.verified = verifiedBody;
           } else if (verifiedQuery === "true" || verifiedQuery === "false") {
@@ -361,20 +369,24 @@ class AuthUsersService {
           
           // Search logic
           if (search && search.trim() !== '') {
-            const regex = new RegExp(search.trim(), 'i');
+            const terms = search.trim().split(/\s+/);
+            const literalPattern = (value) => new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+            const searchFields = ['userName', 'firstName', 'lastName', 'emp_id', 'email'];
           
             const departments = await departmentsModel.find(
-              { departmentName: regex, adminId: data?.adminId },
+              { departmentName: literalPattern(terms.join(' ')), adminId: data?.adminId },
               { _id: 1 },
               { memberId: data?.memberId }
             );
           
             const departmentIds = departments.map(dep => dep._id);
           
-            filter.$or = [
-              { userName: regex },
-              { email: regex },
-            ];
+            filter.$or = [{
+              $and: terms.map(term => {
+                const regex = literalPattern(term);
+                return { $or: searchFields.map(field => ({ [field]: regex })) };
+              }),
+            }];
           
             if (departmentIds.length > 0) {
               filter.$or.push({ departmentId: { $in: departmentIds } });
@@ -415,7 +427,7 @@ class AuthUsersService {
               .find(filter, null, { memberId: data?.memberId })
               // .populate("roleIds", "role empRoleId")
               .populate("departmentId", "departmentName empDepartmentId")
-              .sort({ createdAt: -1 })
+              .sort({ createdAt: -1, _id: -1 })
               .skip(parsedSkip)
               .limit(parsedLimit),
             authorizedUsersModel.countDocuments(filter, { memberId: data?.memberId }),

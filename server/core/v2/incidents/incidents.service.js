@@ -33,6 +33,9 @@ import {
 } from "../../../utils/vehicleTagging.js";
 import {
   ALERT_FEED_EXCLUDED_TYPES,
+  isDoorAccessIncident,
+  DOOR_ACCESS_UNAUTHORIZED_NAMES,
+  doorAccessTypeForIncident,
   INCIDENT_TYPE_ALIASES,
   INDUSTRIAL_INCIDENT_TYPES,
   normalizeStockSettingMode,
@@ -55,6 +58,7 @@ import {
   GenericObjectIncident,
   LoiteringWithoutAuthIncident,
   UnauthorizedAccessIncident,
+  AuthorizedAccessIncident,
   LineCrossingAuthIncident,
   FireSmokeDetectionIncident,
   PersonFallSickDetectionIncident,
@@ -118,6 +122,7 @@ const modelMap = {
   loiteringWithAuth: LoiteringWithAuthIncident,
   loiteringWithoutAuth: LoiteringWithoutAuthIncident,
   unauthorizedAccess: UnauthorizedAccessIncident,
+  authorizedAccess: AuthorizedAccessIncident,
   lineCrossing: LineCrossingAuthIncident,
   fireSmokeDetection: FireSmokeDetectionIncident,
   personFallSickDetection: PersonFallSickDetectionIncident,
@@ -473,9 +478,21 @@ class IncidentsService {
       if (hygieneValidation.error) {
         return res.status(400).json(Response.validationFailResp(hygieneValidation.error.message, "Validation Failed!"));
       }
-      const { incidentType, nvrId, channelId, triggerNotification, liveDemoData } =
+      const { incidentType, nvrId, channelId, liveDemoData } =
         req.body;
       const isPotentialTheft = incidentType === 'potentialTheft';
+      const doorAccess = isDoorAccessIncident(req.body);
+      const authorizedDoorAccess = incidentType === "authorizedAccess";
+      if (doorAccess) {
+        req.body.accessType = doorAccessTypeForIncident(req.body);
+        req.body.zoneName ||= req.body.zone;
+        req.body.triggerNotification = !authorizedDoorAccess && req.body.triggerNotification !== false;
+        req.body.severity = authorizedDoorAccess ? "low" : req.body.severity ?? "high";
+        req.body.playBackTime ??= req.body.playbackStart;
+        if (!req.body.timeOfIncident || !Number.isFinite(Date.parse(req.body.timeOfIncident))) {
+          return res.status(422).json(Response.userFailResp("Door access requires a valid incident time"));
+        }
+      }
       if (isPotentialTheft) {
         const { error } = incidentsValidate.validatePotentialTheftIncident(req.body);
         if (error) return res.status(400).json(Response.validationFailResp(error.message, 'Validation Failed!'));
@@ -533,13 +550,21 @@ class IncidentsService {
           .json({ error: `Unknown incident type: ${incidentType}` });
       }
 
-      if ((isPotentialTheft || isSteelStackOverload || [CASH_MOVEMENT_INCIDENT, "genderAgeDetection", "genderAgeCount", "machineOpsDetection", "machinePersonAbsence", "sackLoadingUnloadingDetection", "personSittingOnCan"].includes(incidentType)) &&
+      if ((doorAccess || isPotentialTheft || isSteelStackOverload || [CASH_MOVEMENT_INCIDENT, "genderAgeDetection", "genderAgeCount", "machineOpsDetection", "machinePersonAbsence", "sackLoadingUnloadingDetection", "personSittingOnCan"].includes(incidentType)) &&
         (!channel || String(channel.userId) !== userId || String(channel.nvrId) !== String(nvrId))) {
         return res.status(400).json(Response.userFailResp("Camera does not belong to this client and NVR"));
       }
       if (isPotentialTheft && !channel.detections?.[settingTypeForIncident(incidentType)]?.id) {
         return res.status(400).json(Response.userFailResp("Person tracking is not configured on this camera"));
       }
+      if (doorAccess) {
+        const doorSettingId = channel.detections?.doorAccessSettings?.id;
+        const doorSetting = doorSettingId && await DetectionSetting.findOne({ _id: doorSettingId, userId, settingType: "doorAccessSettings" })
+          .select("settings.trigger_notification").lean();
+        if (!doorSetting) return res.status(400).json(Response.userFailResp("Door Access is not configured on this camera"));
+        if (doorSetting.settings?.trigger_notification === false) req.body.triggerNotification = false;
+      }
+      const { triggerNotification } = req.body;
       if (incidentType === 'machinePersonAbsence') {
         const rollerSettingId = channel?.detections?.machineOpsDetectionSettings?.id;
         const rollerSetting = rollerSettingId && await DetectionSetting.findById(rollerSettingId)
@@ -662,7 +687,7 @@ class IncidentsService {
         }
       }
 
-      const usesCaptureTime = isPotentialTheft || ['machinePersonAbsence', 'genderAgeDetection', 'personPostureDetection', 'cansStackDetection', 'personSittingOnCan'].includes(incidentType);
+      const usesCaptureTime = doorAccess || isPotentialTheft || ['machinePersonAbsence', 'genderAgeDetection', 'personPostureDetection', 'cansStackDetection', 'personSittingOnCan'].includes(incidentType);
       let currentTime = new Date();
       if (incidentSchedule?.schedule?.mode === "custom") {
         currentTime = incidentSchedule.scheduleTime;
@@ -1178,6 +1203,9 @@ class IncidentsService {
         }));
       }
       let saved = incidentObj.toObject();
+      if (authorizedDoorAccess) {
+        return res.status(200).json(Response.userSuccessResp("Door access recorded", { Incident: saved }));
+      }
 
       // No real channel to enrich from / route alerts through — live-demo
       // incidents without a channelId stop here.
@@ -1200,7 +1228,7 @@ class IncidentsService {
         .populate("profile")
         .lean();
 
-      let detectionType = channelData.detections[settingTypeForIncident(incidentType)];
+      const detectionType = channelData.detections[doorAccess ? "doorAccessSettings" : settingTypeForIncident(incidentType)];
       if (!detectionType) {
         return res.send(
           Response.validationFailResp(
@@ -1216,7 +1244,9 @@ class IncidentsService {
 
       saved.channelName = channel?.name;
       if (detectionSetting) {
-        saved.detectionSetting = detectionSetting;
+        saved.detectionSetting = doorAccess
+          ? { _id: detectionSetting._id, name: detectionSetting.name, settingType: detectionSetting.settingType }
+          : detectionSetting;
       }
       saved.push = channelData?.profile?.notification?.channels?.push;
       // await sendPayloadToUser(userId, `cameradetection_${saved.nvrId}_${saved.channelId}`, saved);
@@ -1305,6 +1335,7 @@ class IncidentsService {
           return res.status(400).json({ error: "No channel found." });
 
         filter.channelId = new mongoose.Types.ObjectId(value.channelId);
+        filter.incidentType = { $nin: ["authorizedAccess", "doorAccessImport"] };
       }
 
       // If incidentId is provided instead
@@ -2953,7 +2984,7 @@ class IncidentsService {
       const typeMatch = {
         userId: isAdminExist.user_id.toString(),
         incidentType: {
-          $nin: ["countPersons", "lineCrossing", "countVehicles"],
+          $nin: ALERT_FEED_EXCLUDED_TYPES,
           $in: licensedIncidentTypes,
         },
       };
@@ -3697,6 +3728,7 @@ console.log(result,'result');
     attachVehicleOwners = false,
     includeBoxStatusCounts = false,
     includeGenderAgeSummary = false,
+    normalizeRows,
   }) {
     const data = req?.verified?.userData;
     if (!data?.user_id) {
@@ -4222,7 +4254,7 @@ console.log(result,'result');
         ...(emotionOptions && { emotionOptions }),
         ...(emotionCounts && { emotionCounts }),
         ...(genderAgeSummary && { genderAgeSummary }),
-        data: logs,
+        data: normalizeRows ? logs.map(normalizeRows) : logs,
       }),
     );
   }
@@ -6445,12 +6477,98 @@ console.log(result,'result');
     return this._getIndustrialDetectionLogs(req, res, next, "blurredCameraDetection");
   }
 
+  async authorizeDoorAccessLogs(req, res, action) {
+    const user = req.verified?.userData;
+    const permissions = req.verified?.permissionConfig?.[0]?.permissionConfig?.logs;
+    const permitted = !user?.memberId || (permissions?.doorAccessLogs?.[action] ?? permissions?.global?.[action] ?? permissions?.[action]);
+    const allowed = user?.user_id ? await getAllowedDetectionTypes({ adminId: user.adminId, userId: user.user_id }) : null;
+    if (permitted && allowed?.has("doorAccessSettings")) return user;
+    res.status(403).json(Response.accessDeniedResp("You do not have permission to access Door Access Logs."));
+    return null;
+  }
+
+  doorAccessUnauthorizedMatch(accessType) {
+    const types = accessType ? [accessType] : Object.keys(DOOR_ACCESS_UNAUTHORIZED_NAMES);
+    return {
+      $or: [
+        { accessType: { $in: types } },
+        { incidentType: "unauthorizedAccess", incidentName: { $in: types.map(type => DOOR_ACCESS_UNAUTHORIZED_NAMES[type]) } },
+      ],
+    };
+  }
+
+  async getDoorAccessLogs(req, res, next) {
+    try {
+      if (!(await this.authorizeDoorAccessLogs(req, res, "view"))) return;
+      const { tab = "authorized", zone, person, accessType, status, channelId, channelIds, nvrId, nvrIds, startDate, endDate } = req.query;
+      const unauthorizedTypes = Object.keys(DOOR_ACCESS_UNAUTHORIZED_NAMES);
+      if (!["authorized", "unauthorized"].includes(tab)
+        || [zone, person].some(value => value !== undefined && (typeof value !== "string" || value.length > 150))
+        || (accessType && (tab !== "unauthorized" || !unauthorizedTypes.includes(accessType)))
+        || (status && (tab !== "unauthorized" || !["open", "reviewed"].includes(status)))
+        || [channelId, channelIds, nvrId, nvrIds].some(value => value !== undefined
+          && (typeof value !== "string" || value.split(",").some(id => !mongoose.isValidObjectId(id.trim()))))
+        || [startDate, endDate].some(date => date && !momentTZ(date, "YYYY-MM-DD", true).isValid())) {
+        return res.status(400).json(Response.userFailResp("Invalid Door Access log filter."));
+      }
+      const unauthorized = tab === "unauthorized";
+      const incidentType = unauthorized ? "unauthorizedAccess" : "authorizedAccess";
+      const literal = text => new RegExp(text.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      return await this._fetchIncidentLogs({
+        req, res, incidentType,
+        extraMatch: {
+          incidentType: { $in: [incidentType, "doorAccessImport"] },
+          $and: [
+            unauthorized ? this.doorAccessUnauthorizedMatch(accessType) : {
+              $or: [{ incidentType: "authorizedAccess" }, { accessType: "authorized" }],
+            },
+            ...(zone?.trim() ? [{ $or: [{ zoneName: literal(zone) }, { zone: literal(zone) }] }] : []),
+          ],
+          ...(person?.trim() ? { personName: literal(person) } : {}),
+          ...(status ? { resolved: status === "reviewed" ? true : { $ne: true } } : {}),
+          liveDemoData: { $ne: true },
+        },
+        searchFields: ["zone", "zoneName", "personName", "letInByName", "description", "accessType"],
+        postLookupSearch: true,
+        normalizeRows: row => ({
+          ...row,
+          accessType: row.accessType || doorAccessTypeForIncident(row),
+          zoneName: row.zoneName || row.zone,
+        }),
+      });
+    } catch (error) {
+      logger.error(error);
+      next(new AppError("Failed to fetch Door Access Logs", 500));
+    }
+  }
+
+  async reviewDoorAccessLog(req, res, next) {
+    try {
+      const user = await this.authorizeDoorAccessLogs(req, res, "edit");
+      if (!user) return;
+      if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json(Response.userFailResp("Invalid log ID."));
+      const channels = req.verified?.authorizedChannel?.channels;
+      const result = await Incident.updateOne({
+        _id: req.params.id, userId: String(user.user_id),
+        incidentType: { $in: ["unauthorizedAccess", "doorAccessImport"] },
+        ...this.doorAccessUnauthorizedMatch(),
+        ...(Array.isArray(channels) ? { channelId: { $in: channels } } : {}),
+      }, { $set: { resolved: true, "report.resolvedAt": new Date() } });
+      if (!result.matchedCount) return res.status(404).json(Response.notFoundResp("Door Access record not found."));
+      return res.status(200).json(Response.userSuccessResp("Door Access record reviewed."));
+    } catch (error) {
+      logger.error(error);
+      next(new AppError("Failed to review Door Access record", 500));
+    }
+  }
+
   async getUnauthorizedAccessLogs(req, res, next) {
     try {
       return await this._fetchIncidentLogs({
         req,
         res,
         incidentType: "unauthorizedAccess",
+        extraMatch: { $nor: this.doorAccessUnauthorizedMatch().$or },
       });
     } catch (error) {
       logger.error(error);

@@ -1,3 +1,4 @@
+import DoorAccessPeopleSelect from './DoorAccessPeopleSelect';
 import WhatsAppRecipientSelect from './WhatsAppRecipientSelect';
 import { useState } from 'react';
 import { ChevronDown, Save, Trash2 } from 'lucide-react';
@@ -47,6 +48,7 @@ export default function ZoneSettingsPanel({
   isGenderAge = false,
   isMachineOps = false,
   isDoor = false,
+  isDoorAccess = false,
   isPosture = false,
   showAlertRules = true,
   doorAlertMode = 'open',
@@ -74,7 +76,7 @@ export default function ZoneSettingsPanel({
   const [expanded, setExpanded] = useState(null);
   const areaLabel = isDoor ? 'door' : isLineCrossing ? 'line' : 'zone';
   const areaTitle = isMachineOps ? 'Machine Settings' : isDoor ? 'Door Settings' : isLineCrossing ? 'Line Settings' : 'Zone Settings';
-  const nameLabel = isDoor ? 'Door Name' : isLineCrossing ? 'Line Name' : 'Zone Name';
+  const nameLabel = isDoor || isDoorAccess ? 'Door Name' : isLineCrossing ? 'Line Name' : 'Zone Name';
   // Line Crossing keeps its per-line mode; Check-In / Check-Out has a single
   // detection-wide mode rendered once in the panel header.
   const showPerZoneMode = isLineCrossing;
@@ -222,6 +224,9 @@ export default function ZoneSettingsPanel({
                       </select>
                     </div>
                   )}
+                  {isDoorAccess && <DoorAccessPeopleSelect value={z.allowedPersonIds}
+                    disabled={savingIndex === i} error={errors[`zone-${i}-allowedPersonIds`]}
+                    onChange={value => onUpdateField(i, 'allowedPersonIds', value)} />}
                   {isGenderAge && <TargetGenderSelect id={`zone-target-gender-${i}`} value={z.target_gender}
                     disabled={savingIndex === i} onChange={value => onUpdateField(i, 'target_gender', value)} />}
                   {isEmotion && <EmotionAlertGroups id={`zone-emotion-groups-${i}`} value={z.emotion_alert_groups}

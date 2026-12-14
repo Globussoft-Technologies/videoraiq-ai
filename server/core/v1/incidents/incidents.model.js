@@ -276,7 +276,38 @@ const LoiteringWithoutAuthAuthSchema = new Schema({
 
 const LoiteringWithoutAuthIncident = Incident.discriminator('loiteringWithoutAuth', LoiteringWithoutAuthAuthSchema);
 
+const doorAccessFields = {
+  adminId: String,
+  zoneName: String,
+  count: Number,
+  accessType: { type: String, enum: ["authorized", "unknown_person", "tailgating", "not_allowed"] },
+  personId: String,
+  personName: String,
+  matchScore: Number,
+  verification: {
+    embedding: { type: String, enum: ["yes", "no", "not_asked"] },
+    jev: { type: String, enum: ["yes", "no", "not_asked"] },
+    gemma: { type: String, enum: ["yes", "no", "not_asked"] },
+  },
+  checksPassed: Number,
+  letInByPersonId: String,
+  letInByName: String,
+  playbackStart: Date,
+  playbackEnd: Date,
+};
+
+const AuthorizedAccessIncident = Incident.discriminator('authorizedAccess', new Schema({
+  ...doorAccessFields,
+  triggerNotification: { type: Boolean, default: false },
+}));
+
+const DoorAccessImport = Incident.discriminator('doorAccessImport', new Schema({
+  ...doorAccessFields,
+  triggerNotification: { type: Boolean, default: false },
+}));
+
 const UnauthorizedAccessSchema = new Schema({
+  ...doorAccessFields,
   personDetected: [
     {
       type: mongoose.Schema.Types.ObjectId,
@@ -1060,6 +1091,8 @@ export  {
   GenericObjectIncident,
   LoiteringWithAuthIncident,
   LoiteringWithoutAuthIncident,
+  AuthorizedAccessIncident,
+  DoorAccessImport,
   UnauthorizedAccessIncident,
   LineCrossingAuthIncident,
   FireSmokeDetectionIncident,

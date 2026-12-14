@@ -86,7 +86,7 @@ const menuItemStyle = {
   cursor: 'pointer',
 };
 
-export default function IncidentPreviewModal({ item, channel, channelId, at, onClose }) {
+export default function IncidentPreviewModal({ item, channel, channelId, at, useEventWindow = false, onClose }) {
   const videoRef = useRef(null);
   const stageRef = useRef(null);
   const [url, setUrl] = useState('');
@@ -149,10 +149,14 @@ export default function IncidentPreviewModal({ item, channel, channelId, at, onC
       try {
         const defaults = await getIncidentPreviewSettings();
         if (cancelled) return;
-        const playbackSpan = (Date.parse(item?.playbackEnd) - incidentAt.getTime()) / 1000;
-        const settings = item?.incidentType === 'potentialTheft' && item.playbackStart
-          ? { ...defaults, beforeSeconds: 0, afterSeconds: playbackSpan > 0 ? playbackSpan : defaults.afterSeconds }
-          : defaults;
+        const beforeSeconds = (incidentAt.getTime() - Date.parse(item?.playbackStart)) / 1000;
+        const afterSeconds = (Date.parse(item?.playbackEnd) - incidentAt.getTime()) / 1000;
+        let settings = defaults;
+        if (useEventWindow && beforeSeconds >= 0 && afterSeconds >= 0 && beforeSeconds + afterSeconds > 0) {
+          settings = { ...defaults, beforeSeconds, afterSeconds };
+        } else if (item?.incidentType === 'potentialTheft' && item.playbackStart) {
+          settings = { ...defaults, beforeSeconds: 0, afterSeconds: afterSeconds > 0 ? afterSeconds : defaults.afterSeconds };
+        }
         setWindow(settings);
 
         const startTime = new Date(incidentAt.getTime() - settings.beforeSeconds * 1000);
@@ -198,7 +202,7 @@ export default function IncidentPreviewModal({ item, channel, channelId, at, onC
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [channelId, incidentAt, channel]);
+  }, [channelId, incidentAt, channel, item?.incidentType, item?.playbackStart, item?.playbackEnd, useEventWindow]);
 
   /* Honeywell uses DASH; other recorder URLs keep the existing HLS path. */
   useEffect(() => {

@@ -9,7 +9,7 @@ export const DETECTION_FIELD_KEYS = [
   'countPersonsSettings', 'motionDetectionSettings', 'genericObjectDetectionSettings',
   'countVehiclesSettings', 'loiteringWithoutAuthSettings', 'fireSmokeDetectionSettings',
   'weaponDetectionSettings', 'unattendedBaggageDetectionSettings', 'unauthorizedAccessSettings',
-  'lineCrossingSettings', 'loiteringWithAuthSettings', 'personalProtectiveEquipmentSettings',
+  'doorAccessSettings', 'lineCrossingSettings', 'loiteringWithAuthSettings', 'personalProtectiveEquipmentSettings',
   'crowdDetectionSettings', 'lightDetectionSettings', 'doorDetectionSettings',
   'vehicleDetectionSettings', 'deskAbsenceSettings', 'guardAbsenceSettings',
   'guardSleepingDetectionSettings',
@@ -131,6 +131,7 @@ export const CAR_COMPANIES = ['Ford', 'Honda', 'Volvo', 'Maruti Suzuki', 'Mahind
 
 // Door open/close (DS door contract): door points come from the AI team and
 // are pasted, never drawn; each door has a name and an alert duration.
+export const DOOR_ACCESS_SETTING_TYPE = 'doorAccessSettings';
 export const DOOR_DETECTION_SETTING_TYPE = 'doorDetectionSettings';
 export const DOOR_MIN_THRESHOLD_SEC = 60;
 export const DOOR_DEFAULT_THRESHOLD_SEC = 300;

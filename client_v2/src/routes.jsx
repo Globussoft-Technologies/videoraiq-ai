@@ -67,6 +67,7 @@ const StockCountingLogs = lazy(() => import('./pages/StockCountingLogs/StockCoun
 const StockCountingAnalytics = lazy(() => import('./pages/StockCountingAnalytics/StockCountingAnalytics'));
 const BlurredCameraLogs = lazy(() => import('./pages/BlurredCameraLogs/BlurredCameraLogs'));
 const DoorDetectionLogs = lazy(() => import('./pages/DoorDetectionLogs/DoorDetectionLogs'));
+const DoorAccessLogs = lazy(() => import('./pages/DoorAccessLogs/DoorAccessLogs'));
 const SolderLine = lazy(() => import('./pages/SolderLine/SolderLine'));
 const HygieneLogs = lazy(() => import('./pages/HygieneLogs/HygieneLogs'));
 const LightingLogs = lazy(() => import('./pages/LightingLogs/LightingLogs'));
@@ -223,6 +224,7 @@ export const v2Routes = (
     <Route path="logs/cash-movement" element={guard('logs', 'cashMovementLogs', <IncidentLogsPage config={CASH_MOVEMENT_CONFIG} />)} />
     <Route path="logs/cans-stack" element={guard('logs', 'cansStackLogs', <IncidentLogsPage config={CANS_STACK_CONFIG} />)} />
     <Route path="logs/door" element={guard('logs', 'doorDetectionLogs', <DoorDetectionLogs />)} />
+    <Route path="logs/door-access" element={guard('logs', 'doorAccessLogs', <DoorAccessLogs />)} />
     <Route path="logs/door-detection" element={<Navigate to="/logs/door" replace />} />
 
     {/* Solar Line QC — Desk Solar Shoulder detection. One route so the

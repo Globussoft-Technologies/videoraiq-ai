@@ -19,6 +19,7 @@ export const DETECTION_DESCRIPTIONS = {
   conveyorDetectionSettings: "Conveyor belt activity & jam detection",
   crusherDetectionSettings: "Crusher operation & blockage monitoring",
   waterSpillageDetectionSettings: "Floor water & liquid spill detection",
+  doorAccessSettings: "Records authorized entries and alerts on unauthorized access at a door",
   doorDetectionSettings: "Door open/closed state monitoring",
   lightDetectionSettings: "Light on/off state monitoring",
   vehicleObstructionSettings: "Vehicle blocking & obstruction alerts",

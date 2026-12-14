@@ -757,6 +757,7 @@ class IncidentsService {
           return res.status(400).json({ error: "No channel found." });
 
         filter.channelId = new mongoose.Types.ObjectId(value.channelId);
+        filter.incidentType = { $nin: ["authorizedAccess", "doorAccessImport"] };
       }
 
       // If incidentId is provided instead
@@ -864,7 +865,7 @@ class IncidentsService {
 
       const matchStage = {
         Image: { $exists: true, $nin: [null, "", undefined, "https://"] },
-        incidentType: { $nin: ["countPersons", "lineCrossing", "countVehicles"] },
+        incidentType: { $nin: ["countPersons", "lineCrossing", "countVehicles", "authorizedAccess", "doorAccessImport"] },
         userId: user_id.toString(),
         incidentName: { $not: /Guard Present/i },
         // liveDemoData: true -> demo incidents only | false/omitted -> real incidents only

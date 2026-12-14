@@ -383,6 +383,21 @@ const buildBlurredCameraDetector = (severity, settings = {}) => ({
 // DS door contract: `zones` are the door points the AI team gave for this
 // camera, sent unchanged; one zone_config { name, threshold_sec } per door, in
 // the same order. Refused here (not by DS) when that can't hold.
+export const buildDoorAccessDetector = (zones, zoneConfigs, severity, settings = {}) => {
+  const config = plainZoneConfig(zoneConfigs?.[0]);
+  if (zones?.length !== 1 || !config?.name?.trim() || !config.allowedPersonIds?.length) {
+    throw new Error("Door Access requires a named zone and at least one authorized user.");
+  }
+  return {
+    name: "doorAccessSettings",
+    zones,
+    zone_configs: [{ name: config.name.trim() }],
+    allowedPersonIds: config.allowedPersonIds,
+    severity: severity ?? "high",
+    trigger_notification: settings.trigger_notification ?? true,
+  };
+};
+
 export const buildDoorDetector = (zones, zone_configs, severity, settings = {}) => {
   const polygons = Array.isArray(zones) && zones.length && !Array.isArray(zones[0]?.[0]) ? [zones] : zones || [];
   const configs = (Array.isArray(zone_configs) ? zone_configs : []).map(plainZoneConfig);
@@ -1037,6 +1052,10 @@ class PythonService {
         });
       }
 
+      if (detection_modes?.includes("doorAccessSettings")) {
+        detectors.push(buildDoorAccessDetector(zones, zone_configs, severity, confidence_thresholds));
+      }
+
       if (detection_modes?.includes("door")) {
         detectors.push(buildDoorDetector(zones, zone_configs, severity, confidence_thresholds));
       }
@@ -1334,6 +1353,10 @@ class PythonService {
         });
       }
 
+      if (detection_modes?.includes("doorAccessSettings")) {
+        detectors.push(buildDoorAccessDetector(zones, zone_configs, severity, confidence_thresholds));
+      }
+
       if (detection_modes?.includes("door")) {
         detectors.push(buildDoorDetector(zones, zone_configs, severity, confidence_thresholds));
       }
@@ -1377,7 +1400,8 @@ class PythonService {
       if (stream_url && !trackingOnly) {
         newPayload.stream_url = stream_url;
       }
-      console.log(JSON.stringify(newPayload));
+      const doorAccessUpdate = detectors.some(detector => detector.name === "doorAccessSettings");
+      if (!doorAccessUpdate) console.log(JSON.stringify(newPayload));
       const { detectionUrl } = await resolveAdminEndpoints(admin_id);
       const response = await axios.post(
         `${detectionUrl}/detectors/update`,
@@ -1390,7 +1414,7 @@ class PythonService {
         },
       );
 
-      return trackingOnly ? assertDetectionServiceSuccess(response.data) : response.data;
+      return trackingOnly || doorAccessUpdate ? assertDetectionServiceSuccess(response.data) : response.data;
     } catch (error) {
       logger.error(
         "Error updating detection:",

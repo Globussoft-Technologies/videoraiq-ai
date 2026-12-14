@@ -701,6 +701,21 @@ const DoorDetectionSetting = DetectionSetting.discriminator(
   new mongoose.Schema({ settings: DoorDetectionSchema }),
 );
 
+const DoorAccessSchema = new mongoose.Schema({
+  ...zoneConfigsField,
+  referencePoints: Object,
+  videoResolution: [Number],
+  levelOfImportance: { type: String, enum: ["low", "moderate", "high"], default: "high" },
+  trigger_notification: { type: Boolean, default: true },
+});
+DoorAccessSchema.path("zone_configs").schema.add({
+  allowedPersonIds: { type: [String], default: undefined },
+});
+const DoorAccessSetting = DetectionSetting.discriminator(
+  "doorAccessSettings",
+  new mongoose.Schema({ settings: DoorAccessSchema }),
+);
+
 const LightDetectionSchema = new mongoose.Schema({
   ...zoneConfigsField,
   imageRequired: {
@@ -1884,6 +1899,7 @@ export {
   CrowdDetectionSetting,
   PersonalProtectiveEquipmentSetting,
   DoorDetectionSetting,
+  DoorAccessSetting,
   LightDetectionSetting,
   VehiclDetectionSetting,
   DeskAbsenceDetectionSetting,

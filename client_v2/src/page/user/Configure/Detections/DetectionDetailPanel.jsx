@@ -63,6 +63,7 @@ const DETECTION_ICONS = {
   anprSettings: ScanLine,
   vehicleNumberPlateSettings: ScanLine,
   doorDetectionSettings: DoorOpen,
+  doorAccessSettings: DoorOpen,
   deskAbsenceDetection: Armchair,
   deskAbsenceSettings: Armchair,
   guardAbsenceSettings: ShieldOff,

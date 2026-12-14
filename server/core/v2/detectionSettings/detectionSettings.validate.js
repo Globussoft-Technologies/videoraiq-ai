@@ -370,6 +370,23 @@ class DetectionSettingsValidation {
     return { error: null };
   }
 
+  validateDoorAccessSettings(settings) {
+    const config = settings?.zone_configs?.[0];
+    const cameraZones = Object.values(settings?.referencePoints ?? {});
+    if (settings?.zone_configs?.length !== 1 || typeof config?.name !== "string" || !config.name.trim()
+      || cameraZones.length !== 1 || !cameraZones.every(zones => Array.isArray(zones) && zones.length === 1
+        && Array.isArray(zones[0]) && zones[0].length >= 3 && zones[0].every(point =>
+          Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)))) {
+      return { error: { message: "Draw one polygon in front of the door and enter a door name." } };
+    }
+    const ids = config.allowedPersonIds;
+    if (!Array.isArray(ids) || !ids.length || !ids.every(id => typeof id === "string" && /^[a-f0-9]{24}$/.test(id))
+      || new Set(ids).size !== ids.length) {
+      return { error: { message: "Select at least one authorized user. Each user must be selected once." } };
+    }
+    return { error: null };
+  }
+
   extractModelThresholds(settingType, modelThresholds = {}) {
     const fields = thresholdFieldsBySettingType[settingType] || [];
     const detectorKeys = [

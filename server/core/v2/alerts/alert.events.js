@@ -13,6 +13,7 @@ import {
   INDUSTRIAL_INCIDENT_TYPES,
   SUPPLEMENTAL_INCIDENT_SETTINGS,
   TYPE_MAP,
+  isDoorAccessIncident,
 } from '../../../constants/detectionTypes.js';
 import {
   resolveTelegramZoneConfig,
@@ -81,7 +82,8 @@ export const triggerAlertOnIncident = async ({ detectionType, nvrId, channelId, 
       return;
     }
     // Step 3: Find matching detection config based on detectionType
-    const settingType = SUPPLEMENTAL_INCIDENT_SETTINGS[detectionType] || Object.entries(TYPE_MAP).find(
+    const doorAccess = isDoorAccessIncident(saved);
+    const settingType = doorAccess ? "doorAccessSettings" : SUPPLEMENTAL_INCIDENT_SETTINGS[detectionType] || Object.entries(TYPE_MAP).find(
       ([, incidentType]) => incidentType === detectionType,
     )?.[0] || `${detectionType}Settings`;
     const matchedDetection = channel.detections[settingType];
@@ -99,7 +101,7 @@ export const triggerAlertOnIncident = async ({ detectionType, nvrId, channelId, 
     // name — what the user configured in the frontend — not the raw
     // incidentName. Override incidentName on the objects passed to the builders.
     const detectionSettingName = matchedDetection?.id?.name;
-    if (detectionSettingName && !['machinePersonAbsence', 'potentialTheft'].includes(detectionType)) {
+    if (detectionSettingName && !doorAccess && !['machinePersonAbsence', 'potentialTheft'].includes(detectionType)) {
       if (incidentData) incidentData.incidentName = detectionSettingName;
       if (saved) saved.incidentName = detectionSettingName;
     }
@@ -153,6 +155,8 @@ export const triggerAlertOnIncident = async ({ detectionType, nvrId, channelId, 
           let mailResponse = await MailResponse.loiteringWithoutAuth(emailAddresses, mailIncident, detectionType, nvrData, channelData, adminTz);
         } else if (detectionType === "loiteringWithAuth") {
           let mailResponse = await MailResponse.LoiteringWithAuth(emailAddresses, mailIncident, detectionType, nvrData, channelData, adminTz);
+        } else if (doorAccess) {
+          await MailResponse.industrialDetection(emailAddresses, incidentData, detectionType, nvrData, channelData, adminTz);
         } else if (detectionType === "unauthorizedAccess") {
           let mailResponse = await MailResponse.unauthorizedAccess(emailAddresses, mailIncident, detectionType, nvrData, channelData, adminTz);
         } else if (detectionType === "lineCrossing") {

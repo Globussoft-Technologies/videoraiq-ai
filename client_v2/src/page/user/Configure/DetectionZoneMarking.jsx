@@ -29,6 +29,7 @@ import {
   isVehicleCheckInOutType,
   DOOR_DEFAULT_THRESHOLD_SEC,
   DOOR_DETECTION_SETTING_TYPE,
+  DOOR_ACCESS_SETTING_TYPE,
   DOOR_MIN_THRESHOLD_SEC,
 } from './DetectionZoneMarking/constants';
 import { allTypesFor, extraFieldsFor, lineFor, polygonPointsAttr, stackLimitError, zonesFor } from './DetectionZoneMarking/utils';
@@ -168,6 +169,7 @@ export default function DetectionZoneMarking({
   const hasAuxiliaryLine = isCheckInOut;
   const isBlurredCameraDetection = activeType?.settingType === 'blurredCameraDetectionSettings';
   // Door zones use the same drawing workflow as other area detectors.
+  const isDoorAccess = activeType?.settingType === DOOR_ACCESS_SETTING_TYPE;
   const isDoor = activeType?.settingType === DOOR_DETECTION_SETTING_TYPE;
   // A line only needs its 2 endpoints (+ inside reference point) to be savable;
   // every other type still needs MIN_POINTS_TO_CLOSE (3) to form a closed polygon.
@@ -413,7 +415,7 @@ export default function DetectionZoneMarking({
   };
 
   const makeZoneFromPoints = (zonePoints, index = visibleZones.length) => ({
-    name: isRoller ? `Person Absence Zone ${index + 1}` : `${isDoor ? 'Door' : 'Zone'} ${index + 1}`,
+    name: isDoorAccess ? '' : isRoller ? `Person Absence Zone ${index + 1}` : `${isDoor ? 'Door' : 'Zone'} ${index + 1}`,
     ...(isHygiene ? hygieneZoneSettings({}, activeType.setting?.settings) : {}),
     ...(isLighting ? lightingZoneSettings({}, activeType.setting?.settings) : {}),
     ...(isEmotion ? emotionZoneSettings({}, activeType.setting?.settings) : {}),
@@ -648,7 +650,7 @@ export default function DetectionZoneMarking({
     if (isLighting) {
       for (const [field, message] of Object.entries(lightingZoneErrors(zone))) nextErrors[`zone-${index}-${field}`] = message;
     }
-    const nameLabel = isDoor ? 'Door Name' : activeType?.settingType === 'lineCrossingSettings' ? 'Line Name' : 'Zone Name';
+    const nameLabel = isDoor || isDoorAccess ? 'Door Name' : activeType?.settingType === 'lineCrossingSettings' ? 'Line Name' : 'Zone Name';
     const selectedTelegramChatIds = Array.isArray(zone?.telegramChatIds)
       ? zone.telegramChatIds.map((chatId) => String(chatId || '').trim()).filter(Boolean)
       : (String(zone?.telegramChatId || '').trim() ? [String(zone.telegramChatId).trim()] : []);
@@ -656,6 +658,7 @@ export default function DetectionZoneMarking({
     const hasSchedule =
       Boolean(formatTime(zone?.schedule?.from)) && Boolean(formatTime(zone?.schedule?.to));
     if (!String(zone?.name || '').trim()) nextErrors[`zone-${index}-name`] = `${nameLabel} is required.`;
+    if (isDoorAccess && !zone?.allowedPersonIds?.length) nextErrors[`zone-${index}-allowedPersonIds`] = 'Select at least one authorized user.';
     if (isCashMovement && !Object.hasOwn(CASH_ZONE_ROLE_LABELS, zone?.zone_role)) nextErrors[`zone-${index}-role`] = 'Select a zone role.';
     if (isSteelStack) {
       const error = stackLimitError(zone?.stackLimit);
@@ -748,6 +751,7 @@ export default function DetectionZoneMarking({
         : (String(z.telegramChatId || '').trim() ? [String(z.telegramChatId).trim()] : []),
       ...(Array.isArray(z.whatsappRecipientIds) ? { whatsappRecipientIds: z.whatsappRecipientIds } : {}),
       name: z.name.trim(),
+      ...(isDoorAccess ? { allowedPersonIds: z.allowedPersonIds } : {}),
       ...(isPpe ? { required_items: z.required_items ?? [] } : {}),
       ...(activeType.settingType === 'personPostureDetectionSettings' ? { trigger_on: z.trigger_on || activeType.setting?.settings?.trigger_on || 'both' } : {}),
       ...(isHygiene ? hygieneZonePayload(z) : {}),
@@ -865,9 +869,9 @@ export default function DetectionZoneMarking({
         },
         alerts: [],
       });
-      if (savedSettingType === ANONYMOUS_TRACKING) {
+      if (savedSettingType === ANONYMOUS_TRACKING || isDoorAccess) {
         const linked = result?.savedDetectionSettings?.saved?.find(entry => String(entry.channelId) === String(camera._id));
-        if (!linked?.detection?._id) throw new Error('Could not link the tracking area to this camera.');
+        if (!linked?.detection?._id) throw new Error('Could not link the detection area to this camera.');
         return linked.detection;
       }
     }
@@ -920,6 +924,10 @@ export default function DetectionZoneMarking({
       return;
     }
     const nextZones = zonesToSave();
+    if (isDoorAccess && nextZones.length !== 1) {
+      toast.error('Door Access requires one zone in front of the door.');
+      return;
+    }
     if (activeType.settingType === ANONYMOUS_TRACKING) {
       const stored = activeType.setting?.settings;
       const savedRole = stored?.theftByCamera?.[camera._id]?.theft_role ?? stored?.theft_role;
@@ -951,7 +959,13 @@ export default function DetectionZoneMarking({
         ? nextZones.map(zone => ({ ...zone, countMode: savedDetectionMode }))
         : nextZones,
     );
-    setShowSaveModal(true);
+    if (isDoorAccess && document.fullscreenElement) {
+      void document.exitFullscreen().then(() => setShowSaveModal(true)).catch(() => {
+        toast.error('Exit fullscreen to configure Door Access.');
+      });
+    } else {
+      setShowSaveModal(true);
+    }
   };
 
   const handleSubmitSave = async ({ detectionName, priority, zones: editedZones, laneName, doorAlertMode, doorNotification, lighting, specialSettings, settingMode, tracking }) => {
@@ -1028,7 +1042,8 @@ export default function DetectionZoneMarking({
       toast.success('Zone updated.');
       onSaved?.();
     } catch (err) {
-      toast.error(err?.response?.data?.body?.message || err.message || 'Failed to update zone.');
+      const body = err?.response?.data?.body;
+      toast.error(typeof body?.error === 'string' ? body.error : body?.message || err.message || 'Failed to update zone.');
     } finally {
       setSavingZoneIndex(null);
     }
@@ -1122,7 +1137,7 @@ export default function DetectionZoneMarking({
         setZones([]);
         clearCanvas();
         toast.success('Zone deleted. Draw and save a new zone to enable tracking.');
-      } else if ((isCheckInOut || isStockCounting || isCashMovement) && nextZones.length === 0) {
+      } else if ((isCheckInOut || isStockCounting || isCashMovement || isDoorAccess) && nextZones.length === 0) {
         await deleteZoneDetectionSetting(activeType.settingId, camera._id);
         setZones([]);
         setLineZone({ points: [], insideReferencePoint: null });
@@ -1875,6 +1890,7 @@ export default function DetectionZoneMarking({
                 isHygiene={isHygiene}
                 isPpe={isPpe}
                 isDoor={isDoor}
+                isDoorAccess={isDoorAccess}
                 isPosture={activeType.settingType === 'personPostureDetectionSettings'}
                 doorAlertMode={doorAlertModeDraft}
                 onDoorAlertModeChange={setDoorAlertModeDraft}
@@ -1964,7 +1980,7 @@ export default function DetectionZoneMarking({
         <div
           onClick={onZoneSettingsClose}
           style={{
-            position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(6,9,15,.62)',
+            position: 'fixed', inset: 0, zIndex: isDoorAccess ? 99 : 1000, background: 'rgba(6,9,15,.62)',
             display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
           }}
         >
@@ -2025,6 +2041,7 @@ export default function DetectionZoneMarking({
                 isHygiene={isHygiene}
                 isPpe={isPpe}
                 isDoor={isDoor}
+                isDoorAccess={isDoorAccess}
                 isPosture={activeType.settingType === 'personPostureDetectionSettings'}
                 doorAlertMode={doorAlertModeDraft}
                 onDoorAlertModeChange={setDoorAlertModeDraft}
@@ -2060,7 +2077,7 @@ export default function DetectionZoneMarking({
           isMachineOps={isMachineOps}
           initialLightingSettings={activeType.setting?.settings}
           initialName={isAttendanceDetection ? ATTENDANCE_DETECTION_NAME : (activeType.setting?.name || `${activeType.label} for ${camera.customName || camera.name}`)}
-          initialPriority={isDoor ? doorSeverityDraft : (activeType.setting?.settings?.levelOfImportance || (isHygiene || isGenderAge ? 'high' : 'moderate'))}
+          initialPriority={isDoor ? doorSeverityDraft : (activeType.setting?.settings?.levelOfImportance || (isHygiene || isGenderAge || isDoorAccess ? 'high' : 'moderate'))}
           initialLaneName={laneNameDraft}
           initialCheckInOutMode={savedDetectionMode}
           initialFireOutsideZoneEnabled={activeType.setting?.settings?.fire_outside_zone_enabled ?? false}
@@ -2073,6 +2090,7 @@ export default function DetectionZoneMarking({
           isSackLoading={isSackLoading}
           isFireSmoke={isFireSmoke}
           isDoor={isDoor}
+          isDoorAccess={isDoorAccess}
           initialDoorAlertMode={doorAlertModeDraft}
           initialDoorNotification={doorNotificationDraft}
           isHygiene={isHygiene}

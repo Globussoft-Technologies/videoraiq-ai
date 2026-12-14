@@ -65,6 +65,7 @@ export function zonesFor(setting, cameraId, settingType, isRoller = setting?.set
     ...(settingType === GENDER_AGE_SETTING_TYPE ? genderAgeZoneSettings(configs[i], setting?.settings) : {}),
     ...(settingType === CASH_MOVEMENT_SETTING ? { zone_role: configs[i]?.zone_role ?? '' } : {}),
     ...(settingType === PPE_SETTING_TYPE ? { required_items: configs[i]?.required_items } : {}),
+    ...(settingType === 'doorAccessSettings' ? { allowedPersonIds: configs[i]?.allowedPersonIds ?? [] } : {}),
     name: configs[i]?.name || `${settingType === 'doorDetectionSettings' ? 'Door' : 'Zone'} ${i + 1}`,
     trigger_on: configs[i]?.trigger_on || setting?.settings?.trigger_on || 'both',
     fireOutsideZoneEnabled: configs[i]?.fire_outside_zone_enabled ?? setting?.settings?.fire_outside_zone_enabled ?? false,

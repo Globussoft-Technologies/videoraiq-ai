@@ -2546,6 +2546,9 @@ class ChannelService {
       }
     } catch (error) {
       logger.error(error);
+      if (req.body?.detectionType === "doorAccessSettings" && error.response?.status === 422) {
+        return res.status(422).json(Response.userFailResp("AI rejected Door Access settings", error.message));
+      }
       if (req.body?.detectionType === "personMovementSettings") {
         const status = error?.response?.status;
         const detail = error?.response?.data?.detail ?? error?.response?.data?.message ?? error.message ?? "";

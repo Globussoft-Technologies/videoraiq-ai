@@ -1,4 +1,5 @@
 import incidentsService from "./incidents.service.js";
+import { isDoorAccessIncident } from "../../../constants/detectionTypes.js";
 class IncidentsController {
   async createIncidents(req, res, next) {
     /* 
@@ -22,6 +23,10 @@ class IncidentsController {
     }
     */
 
+    if (isDoorAccessIncident(req.body)) {
+      const { default: doorAccessService } = await import("../../v2/incidents/incidents.service.js");
+      return doorAccessService.createIncidents(req, res, next);
+    }
     return incidentsService.createIncidents(req, res, next);
   }
   async getAllIncidentsById(req, res, next) {

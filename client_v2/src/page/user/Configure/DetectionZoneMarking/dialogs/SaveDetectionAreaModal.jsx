@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { AlertTriangle, Check, ChevronDown, X } from 'lucide-react';
 import { toast } from 'sonner';
 import ZoneScheduleFields, { TimezoneField, scheduleError, emptySchedule, formatTime } from '../../ZoneScheduleFields';
+import DoorAccessPeopleSelect from '../components/DoorAccessPeopleSelect';
 import TelegramChannelMultiSelect from '../components/TelegramChannelMultiSelect';
 import ThresholdDurationInput from '../components/ThresholdDurationInput';
 import DoorAlertDurationInput from '../components/DoorAlertDurationInput';
@@ -56,6 +57,7 @@ export default function SaveDetectionAreaModal({
   isSackLoading = false,
   isFireSmoke = false,
   isDoor = false,
+  isDoorAccess = false,
   initialDoorAlertMode = 'open',
   initialDoorNotification = true,
   isHygiene = false,
@@ -100,7 +102,7 @@ export default function SaveDetectionAreaModal({
   const isStack = specialSettingType === 'cansStackDetectionSettings';
   const [layers, setLayers] = useState(initialSpecialSettings?.layers ?? 3);
   const [triggerNotification, setTriggerNotification] = useState(initialSpecialSettings?.trigger_notification !== false);
-  const areaLabel = isLineCrossing ? 'Line' : 'Zone';
+  const areaLabel = isDoorAccess ? 'Door' : isLineCrossing ? 'Line' : 'Zone';
   // Check-In / Check-Out keeps its detection-wide mode and shares the same
   // per-zone Telegram channels and alert schedule as the other area types.
   const showPerZoneMode = isLineCrossing;
@@ -157,6 +159,7 @@ export default function SaveDetectionAreaModal({
       const hasSchedule =
         Boolean(formatTime(z.schedule?.from)) && Boolean(formatTime(z.schedule?.to));
       if (!String(z.name || '').trim()) nextErrors[`zone-${i}-name`] = true;
+      if (isDoorAccess && !z.allowedPersonIds?.length) nextErrors[`zone-${i}-allowedPersonIds`] = 'Select at least one authorized user.';
       if (isCashMovement && !Object.hasOwn(CASH_ZONE_ROLE_LABELS, z.zone_role)) nextErrors[`zone-${i}-role`] = 'Select a zone role.';
       if (isSteelStack) {
         const error = stackLimitError(z.stackLimit);
@@ -200,6 +203,7 @@ export default function SaveDetectionAreaModal({
       ...(showStockMode ? { settingMode } : {}),
       ...(isCheckInOut ? { laneName: laneName.trim() } : {}),
       ...(isDoor ? { doorAlertMode, doorNotification } : {}),
+      ...(isDoorAccess ? { specialSettings: { trigger_notification: triggerNotification } } : {}),
       ...((isPosture || isStack || isSittingOnCan) ? { specialSettings: {
         zone_name: outZones[0]?.name || '',
         trigger_notification: triggerNotification,
@@ -211,7 +215,7 @@ export default function SaveDetectionAreaModal({
 
   return createPortal(
     <div style={{
-      position: 'fixed', inset: 0, background: 'rgba(6,9,15,.6)', zIndex: 1000,
+      position: 'fixed', inset: 0, background: 'rgba(6,9,15,.6)', zIndex: isDoorAccess ? 99 : 1000,
       display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
     }}>
       <div style={{
@@ -278,7 +282,7 @@ export default function SaveDetectionAreaModal({
 
               <div style={{ display: 'grid', gridTemplateColumns: showZoneExtras ? '1fr 1fr' : '1fr', gap: 12 }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--tx2)', marginBottom: 6 }}>Severity</label>
+                  <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--tx2)', marginBottom: 6 }}>{isDoorAccess ? 'Unauthorized access severity' : 'Severity'}</label>
                   <select
                     value={priority}
                     onChange={e => setPriority(e.target.value)}
@@ -300,6 +304,14 @@ export default function SaveDetectionAreaModal({
                   </div>
                 )}
               </div>
+
+            {isDoorAccess && (
+              <label className="flex items-center gap-2 text-xs text-[var(--tx)]">
+                <input type="checkbox" checked={triggerNotification} disabled={saving}
+                  onChange={event => setTriggerNotification(event.target.checked)} />
+                Notify on unauthorized access
+              </label>
+            )}
 
             {showStockMode && (
               <div style={{ display: 'flex', alignItems: 'end', gap: 8 }}>
@@ -444,6 +456,9 @@ export default function SaveDetectionAreaModal({
                   <div style={{ marginTop: 5, fontSize: 10.5, color: '#ef4444' }}>{areaLabel} Name is required.</div>
                 )}
               </div>}
+              {isDoorAccess && <DoorAccessPeopleSelect value={z.allowedPersonIds}
+                disabled={saving} error={errors[`zone-${i}-allowedPersonIds`]}
+                onChange={value => updateZoneField(i, 'allowedPersonIds', value)} />}
               {isPosture && <div>
                 <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--tx3)', marginBottom: 5 }}>Posture</div>
                 <PostureSelect value={z.trigger_on || initialSpecialSettings?.trigger_on || 'both'} onChange={value => updateZoneField(i, 'trigger_on', value)} disabled={saving} />

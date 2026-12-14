@@ -41,6 +41,7 @@ export const DETECTION_TYPES = {
   // countPersonsSettings: "Count Persons Detection",
 
   doorDetectionSettings: "Door Detection",
+  doorAccessSettings: "Door Access",
   lightDetectionSettings: "Light Detection",
   vehicleObstructionSettings: "Vehicle & Obstruction Detection",
   deskAbsenceSettings: "Desk Absence Detection",
@@ -180,6 +181,7 @@ export const DETECTION_LOG_METADATA = Object.freeze({
   blurredCameraDetectionSettings: { permissionKey: "blurredCameraLogs", logsConfigKey: "blurredCameraLogs" },
   deskSolarShoulderDetectionSettings: { permissionKey: "deskSolarShoulderLogs", logsConfigKey: "deskSolarShoulderLogs" },
   doorDetectionSettings: { permissionKey: "doorDetectionLogs", logsConfigKey: "doorDetectionLogs" },
+  doorAccessSettings: { permissionKey: "doorAccessLogs", logsConfigKey: "doorAccessLogs" },
 });
 
 export const DETECTION_LOG_PERMISSION_KEYS = Object.freeze([
@@ -195,7 +197,22 @@ export const DETECTION_LOG_PERMISSION_KEYS = Object.freeze([
  * Each has its own log page instead (Person Count / Vehicle Count / Line
  * Crossing Logs).
  */
-export const ALERT_FEED_EXCLUDED_TYPES = ["countPersons", "lineCrossing", "countVehicles", "genderAgeCount"];
+export const ALERT_FEED_EXCLUDED_TYPES = ["countPersons", "lineCrossing", "countVehicles", "genderAgeCount", "authorizedAccess", "doorAccessImport"];
+
+export const DOOR_ACCESS_UNAUTHORIZED_NAMES = Object.freeze({
+  unknown_person: "Unauthorized Access: Unknown Person",
+  tailgating: "Unauthorized Access: Tailgating",
+  not_allowed: "Unauthorized Access: Not Allowed",
+});
+
+export const doorAccessTypeForIncident = ({ incidentType, accessType, incidentName } = {}) => {
+  if (incidentType === "authorizedAccess") return "authorized";
+  if (incidentType !== "unauthorizedAccess") return undefined;
+  if (Object.hasOwn(DOOR_ACCESS_UNAUTHORIZED_NAMES, accessType)) return accessType;
+  return Object.keys(DOOR_ACCESS_UNAUTHORIZED_NAMES).find(type => DOOR_ACCESS_UNAUTHORIZED_NAMES[type] === incidentName);
+};
+
+export const isDoorAccessIncident = incident => Boolean(doorAccessTypeForIncident(incident));
 
 export const SUPPLEMENTAL_INCIDENT_SETTINGS = Object.freeze({
   machinePersonAbsence: 'machineOpsDetectionSettings',
@@ -283,6 +300,7 @@ export const DETECTION_MODES_MAP = {
   personalProtectiveEquipmentSettings: ["helmet", "vest"],
   crowdDetectionSettings: ["crowd"],
   doorDetectionSettings: ["door"],
+  doorAccessSettings: ["doorAccessSettings"],
   lightDetectionSettings: ["light"],
   lineCrossingSettings: ["line_crossing"],
   deskAbsenceSettings: ["desk_absence"],
@@ -381,6 +399,7 @@ export const DS_DETECTOR_BY_MODE = {
   carModelDetection: "carModelDetectionSettings",
   vehicleCheckInOut: "vehicleCheckInOutSettings",
   door: "doorDetectionSettings",
+  doorAccessSettings: "doorAccessSettings",
   light: "lightDetectionSettings",
   guard_absence: "guardAbsenceSettings",
   guard_sleeping: "sleepActivitySettings",
@@ -532,6 +551,7 @@ export const toPopulateDetections = [
   { path: "detections.crowdDetectionSettings.id" },
   { path: "detections.lightDetectionSettings.id" },
   { path: "detections.doorDetectionSettings.id" },
+  { path: "detections.doorAccessSettings.id" },
   { path: "detections.vehicleDetectionSettings.id" },
   { path: "detections.unauthorizedParkingDetectionSettings.id" },
   { path: "detections.deskAbsenceSettings.id" },

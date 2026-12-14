@@ -94,6 +94,7 @@ const detectionFields = {
   personalProtectiveEquipmentSettings: detectionSettingSchema,
   crowdDetectionSettings: detectionSettingSchema,
   doorDetectionSettings: detectionSettingSchema,
+  doorAccessSettings: detectionSettingSchema,
   lightDetectionSettings: detectionSettingSchema,
   vehicleDetectionSettings: detectionSettingSchema,
   unauthorizedParkingDetectionSettings: detectionSettingSchema,

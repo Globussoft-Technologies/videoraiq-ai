@@ -222,6 +222,7 @@ export const NAV_GROUPS = [
       { key: 'movement-history', label: 'Movement History', path: 'logs/movement-history', icon: Footprints, permissionKey: 'logs', permissionSubKey: 'movementLogs', logsConfigKey: 'movementLogs' },
       { key: 'theft-logs', label: 'Theft Detection Logs', path: 'logs/theft', icon: ShieldAlert, permissionKey: 'incidents', logsConfigKey: 'theftLogs' },
       { key: 'door-detection', label: 'Door Logs', path: 'logs/door', icon: DoorOpen, permissionKey: 'logs', permissionSubKey: 'doorDetectionLogs', logsConfigKey: 'doorDetectionLogs' },
+      { key: 'door-access', label: 'Door Access Logs', path: 'logs/door-access', icon: DoorOpen, permissionKey: 'logs', permissionSubKey: 'doorAccessLogs', logsConfigKey: 'doorAccessLogs' },
       { key: 'tagged-users', label: 'Tagged Users', path: 'logs/tagged-users', icon: Tags, permissionKey: 'logs', permissionSubKey: 'taggedUsersLogs', logsConfigKey: 'taggedUsers' },
       { key: 'detected-users', label: 'Detected Users', path: 'logs/detected-users', icon: ScanFace, permissionKey: 'logs', permissionSubKey: 'detectedUsersLogs', logsConfigKey: 'detectedUsers' },
       { key: 'person-count', label: 'Person Count Logs', path: 'logs/person-count', icon: UserCheck, permissionKey: 'logs', permissionSubKey: 'personCountLogs', logsConfigKey: 'personCountLogs' },
