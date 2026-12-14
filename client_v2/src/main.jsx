@@ -12,6 +12,8 @@ import { ModuleConfigProvider } from '@/context/ModuleConfigContext';
 import { AttendanceSocketProvider } from '@/context/AttendanceSocketContext';
 import { TimezoneProvider } from '@/context/TimezoneContext';
 import { applyBrowserBranding } from '@/lib/branding';
+import AppErrorBoundary from './components/AppErrorBoundary';
+import FallbackScreen from './components/FallbackScreen';
 import OnpremSuperadmin from './pages/OnpremSuperadmin';
 import DemoSso from './pages/DemoSso';
 import './utils/setupAxiosSession';
@@ -31,7 +33,7 @@ if (['/sso/start', '/sso/return'].includes(window.location.pathname)) {
 Promise.all([import('./App'), import('@/context/DetectionNotificationContext')]).then(
   ([{ router }, { DetectionNotificationProvider }]) => {
 createRoot(document.getElementById('root')).render(
-  /^\/videora-(?:superadmin|admin)(?:\/|$)/.test(window.location.pathname) ? <OnpremSuperadmin /> : <StrictMode>
+  <AppErrorBoundary>{/^\/videora-(?:superadmin|admin)(?:\/|$)/.test(window.location.pathname) ? <OnpremSuperadmin /> : <StrictMode>
     <AuthProvider>
       <TimezoneProvider>
         <PermissionProvider>
@@ -57,7 +59,9 @@ createRoot(document.getElementById('root')).render(
         </PermissionProvider>
       </TimezoneProvider>
     </AuthProvider>
-  </StrictMode>
+  </StrictMode>}</AppErrorBoundary>
 );
+  }).catch(() => {
+    createRoot(document.getElementById('root')).render(<FallbackScreen variant="error" />);
   });
 }
