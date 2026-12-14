@@ -14,6 +14,7 @@ import CommandPanel from './CommandPanel';
 import { commandName, localCommands, visibleCommands } from './slashCommands';
 import { hasRtspUrl } from './nvrIntent';
 import { credentialKind } from './credentialGuard';
+import { getChatImageLimits } from './chatImageFiles';
 import { getRoles } from '@/helpers/administer';
 import { getDepartments, getLocations } from '@/helpers/monitoring';
 import { timings } from './data';
@@ -23,7 +24,7 @@ import Hero from './Hero';
 import LiveStats from './LiveStats';
 import ChatLog from './ChatLog';
 import ApprovalDialog from './ApprovalDialog';
-import ChatInput, { clearNewChatDraft } from './ChatInput';
+import ChatInput, { clearNewChatDraft, copyDraftToNewChat } from './ChatInput';
 import VoicePanel from './VoicePanel';
 import Toasts from './Toasts';
 import { agentApi } from './agentApi';
@@ -45,13 +46,22 @@ function LiveAgentUI({ mode = 'full', onClose, onExpand, panelPosition, onPanelP
   const location = useLocation();
   const compact = mode === 'compact';
   const expandedSelection = compact ? undefined : location.state?.agentExpandedChatId;
-  const { conversations, activeId, messages, sending, lockReason, uncertain, retryUncertain, discardUncertain, historyLoading, historyError: historyApiError, threadLoading, threadError, newChat, selectChat, refreshList, deleteChat, renameChat, send, approval, hasPendingApproval, decisionError, dismissApproval, reopenApproval, decide, recover, stop, closeNvrApproval, clearExpiredApproval } = useAgentConversations({ loadHistory: !compact, restoreChat: !compact && expandedSelection === undefined, initialChatId: compact ? initialChatId : expandedSelection });
+  const { conversations, activeId, messages, sending, lockReason, uncertain, retryUncertain, discardUncertain, imageNotice, dismissImageNotice, historyLoading, historyError: historyApiError, threadLoading, threadError, newChat, selectChat, refreshList, deleteChat, renameChat, send, approval, hasPendingApproval, decisionError, dismissApproval, reopenApproval, decide, recover, stop, closeNvrApproval, clearExpiredApproval } = useAgentConversations({ loadHistory: !compact, restoreChat: !compact && expandedSelection === undefined, initialChatId: compact ? initialChatId : expandedSelection });
   const { channels, refreshChannels, cameras, detections, incidents, cameraBars, detectionBars, analyticsReady } = useAgentDashboardMetrics();
   const { permissions } = usePermissions();
   const canAddNvr = permissions?.NVR?.create === true && !isLocalSetup() && import.meta.env.VITE_KHANBAS !== 'true';
   const [nvrSetup, setNvrSetup] = useState(null);
   const [commandResult, setCommandResult] = useState(null);
   const [remoteCommands, setRemoteCommands] = useState([]);
+  const [imageLimits, setImageLimits] = useState(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    agentApi.capabilities(controller.signal).then((result) => {
+      if (!controller.signal.aborted) setImageLimits(getChatImageLimits((result?.body || result)?.chat_images));
+    }).catch(() => {});
+    return () => controller.abort();
+  }, []);
+  useEffect(() => { if (imageNotice?.kind === 'disabled') setImageLimits(null); }, [imageNotice]);
   const commandPending = useRef(false);
   const retryCommand = useRef(null);
   const needsDeviceNames = hasPendingApproval || messages.some((message) => message.role === 'assistant' && (
@@ -110,21 +120,34 @@ function LiveAgentUI({ mode = 'full', onClose, onExpand, panelPosition, onPanelP
     const timer = window.setInterval(() => setApprovalNow(Date.now()), 5000);
     return () => window.clearInterval(timer);
   }, [hasPendingApproval]);
-  const latestAssistant = [...messages].reverse().find((message) => message.role === 'assistant');
+  const latestAssistant = [...messages].reverse().find((message) => message.role === 'assistant' && (!message.error || message.runId));
   const proposalExpiry = Date.parse(latestAssistant?.proposal?.expiresAt);
   const expiredProposal = hasPendingApproval && latestAssistant?.status === 'approval_required'
     && Number.isFinite(proposalExpiry) && proposalExpiry <= approvalNow;
   const expiredActionId = expiredProposal ? latestAssistant.proposal?.actionId : undefined;
   const nvrApproval = approval?.proposals?.find((proposal) => proposal.kind === 'nvr' || proposal.proposal?.kind === 'nvr');
   const latestIsNvr = latestAssistant?.proposal?.kind === 'nvr';
+  const chatImageNotice = imageNotice?.conversationId === activeId ? imageNotice : null;
+  const imageNvrApproval = Boolean(chatImageNotice?.runId && chatImageNotice.runId === approval?.runId);
   const expiryRequest = useRef(null);
+  const [expiryState, setExpiryState] = useState(null);
+  const expiryStatus = expiryState?.actionId === expiredActionId ? expiryState : null;
   const continueExpiredChat = useCallback(async (actionId, isNvr = false) => {
     if (expiryRequest.current?.actionId === actionId) return expiryRequest.current.promise;
+    setExpiryState({ actionId, busy: true });
     const promise = isNvr ? closeNvrApproval(actionId) : clearExpiredApproval(actionId);
     const request = { actionId, promise };
     expiryRequest.current = request;
     try { await promise; }
-    finally { if (expiryRequest.current === request) expiryRequest.current = null; }
+    catch (error) {
+      if (expiryRequest.current === request) setExpiryState({ actionId, error: error.response ? 'Could not refresh the proposal status. Try again.' : error.message });
+      throw error;
+    } finally {
+      if (expiryRequest.current === request) {
+        expiryRequest.current = null;
+        setExpiryState((state) => state?.actionId === actionId && state.busy ? null : state);
+      }
+    }
   }, [clearExpiredApproval, closeNvrApproval]);
   useEffect(() => {
     if (expiredActionId && !nvrApproval) void continueExpiredChat(expiredActionId, latestIsNvr).catch(() => {});
@@ -140,8 +163,8 @@ function LiveAgentUI({ mode = 'full', onClose, onExpand, panelPosition, onPanelP
   useEffect(() => { if (threadError) showInputToast(threadError); }, [threadError]);
   useEffect(() => { if (historyError || historyApiError) showInputToast(historyError || historyApiError); }, [historyError, historyApiError]);
 
-  const composerLock = uncertain?.conversationId === activeId ? 'Delivery uncertain. Retry or discard to continue.'
-    : expiredProposal ? 'Clearing the expired proposal to continue in this chat.' : lockReason;
+  const composerLock = uncertain ? 'Retry or discard the pending message to continue.'
+    : expiredProposal && expiryStatus?.busy ? 'Checking the expired proposal…' : expiredProposal ? 'Send is unavailable in this chat.' : lockReason;
   const routeNvrRequest = (text) => {
     const kind = credentialKind(text);
     if (kind === 'account') {
@@ -195,7 +218,7 @@ function LiveAgentUI({ mode = 'full', onClose, onExpand, panelPosition, onPanelP
         .finally(() => setPopupHistoryLoading(false));
     }
   };
-  const startNew = useCallback(async () => { try { endVoice(); clearNewChatDraft(); await newChat(); setComposerVersion((version) => version + 1); setHistoryError(''); } catch { setHistoryError('Could not create a conversation. Try again.'); } }, [endVoice, newChat]);
+  const startNew = useCallback(async (keepDraft) => { try { endVoice(); if (keepDraft === true) copyDraftToNewChat(activeId); else clearNewChatDraft(); await newChat(); setComposerVersion((version) => version + 1); setHistoryError(''); } catch { setHistoryError('Could not create a conversation. Try again.'); } }, [activeId, endVoice, newChat]);
   useEffect(() => {
     const onShortcut = (event) => {
       if (event.ctrlKey && event.altKey && !event.shiftKey && !event.metaKey && !event.repeat && event.code === 'KeyN') {
@@ -295,8 +318,18 @@ function LiveAgentUI({ mode = 'full', onClose, onExpand, panelPosition, onPanelP
   };
   const ask = (question, options) => {
     endVoice();
-    return routeNvrRequest(question) || (commandName(question) !== null ? runCommand(question) : send(question, options));
+    return routeNvrRequest(question) || (commandName(question) !== null ? runCommand(question) : send(question, options).catch((error) => {
+      if (error.code === 'EXPIRED_PROPOSAL_BLOCKED' && expiredActionId) setExpiryState({ actionId: expiredActionId, error: error.message });
+      throw error;
+    }));
   };
+  const imageNoticeText = chatImageNotice && ({
+    nvr: 'The image contains recorder login details. Use the secure Add NVR form to review and enter them.',
+    account: 'The image appears to contain an account password, token, or verification code. The agent held it back.',
+    identity: 'The image appears to show an identity document or bank card. The agent held it back.',
+    'addresses-covered': 'The agent covered network addresses before processing the image.',
+    disabled: 'Image uploads are currently unavailable.',
+  }[chatImageNotice.kind] || 'The agent held back the image.');
   const downloadCommandExport = async (format) => {
     if (!commandResult?.conversationId) return;
     try {
@@ -367,7 +400,14 @@ function LiveAgentUI({ mode = 'full', onClose, onExpand, panelPosition, onPanelP
         <div className={`agent-app ${voiceView ? 'agent-voice-app' : ''} ${capabilitiesOpen ? 'show-capabilities' : ''}`}>{capabilitiesOpen && !isNarrow && !compact && <CapabilitiesDrawer onClose={() => setCapabilitiesOpen(false)} theme={theme} />}
           {!compact && !switchInSidebar && conversationSwitch}
           {voiceView ? <VoicePanel voice={voice} onShowChat={showChat} busy={sending || threadLoading || hasPendingApproval} lockReason={composerLock} />
-            : threadLoading ? <div className="agent-thread-state" role="status">Loading conversation…</div> : messages.length ? <ChatLog messages={messages} sending={sending} onSend={ask} onRecover={(id) => recover(id).catch((error) => showInputToast(error.message))} onStop={(id) => stop(id).catch((error) => showInputToast(error.message))} onReview={reopenApproval} onContinueExpired={(proposal) => continueExpiredChat(proposal.actionId, proposal.kind === 'nvr').catch((error) => showInputToast(error.message))} entityNames={entityNames} theme={theme} /> : <div className="agent-home-content"><Hero ticker={analyticsReady && showAnalyticsStatus ? 'Analytics report refreshed' : cameras === null ? 'Checking camera status…' : `Monitoring ${cameras} cameras live`} activeCard={activeCard} onAsk={ask} /><LiveStats cameras={cameras} detections={detections} incidents={incidents} cameraBars={cameraBars} detectionBars={detectionBars} /></div>}{uncertain?.conversationId === activeId && <div className="agent-pending-notice agent-delivery-notice" role="alert"><span className="agent-pending-icon"><CircleAlert size={17} /></span><span className="agent-pending-copy"><strong>Message delivery uncertain</strong><small>Retry safely uses the same message ID.</small></span><span className="agent-delivery-actions"><button type="button" onClick={() => retryUncertain().catch((error) => showInputToast(error.message))}>Retry</button><button type="button" onClick={discardUncertain}>Discard</button></span></div>}{hasPendingApproval && !approval && <div className="agent-pending-notice" role="status"><span className="agent-pending-icon"><CircleAlert size={16} /></span><span className="agent-pending-copy"><strong>{expiredProposal ? 'Proposal expired' : 'Change awaiting review'}</strong><small>{expiredProposal ? 'Continue here after clearing the expired change.' : 'Nothing has changed yet.'}</small></span><button type="button" onClick={expiredProposal ? () => continueExpiredChat(expiredActionId, latestIsNvr).catch((error) => showInputToast(error.message)) : reopenApproval}>{expiredProposal ? 'Continue chat' : 'Review'} <ArrowRight size={14} /></button></div>}{!voiceView && (!activeId || !threadLoading) && <ChatInput key={`${activeId || 'new'}-${composerVersion}`} onSend={ask} sending={sending} lockReason={composerLock} conversationId={activeId} commands={commands} onToast={showInputToast} />}</div>
+            : threadLoading ? <div className="agent-thread-state" role="status">Loading conversation…</div> : messages.length ? <ChatLog messages={messages} sending={sending} onSend={ask} onRecover={(id) => recover(id).catch((error) => showInputToast(error.message))} onStop={(id) => stop(id).catch((error) => showInputToast(error.message))} onReview={reopenApproval} entityNames={entityNames} theme={theme} /> : <div className="agent-home-content"><Hero ticker={analyticsReady && showAnalyticsStatus ? 'Analytics report refreshed' : cameras === null ? 'Checking camera status…' : `Monitoring ${cameras} cameras live`} activeCard={activeCard} onAsk={ask} /><LiveStats cameras={cameras} detections={detections} incidents={incidents} cameraBars={cameraBars} detectionBars={detectionBars} /></div>}
+          {uncertain && <div className="agent-pending-notice agent-delivery-notice" role="alert"><span className="agent-pending-icon"><CircleAlert size={17} /></span><span className="agent-pending-copy"><strong>{uncertain.problem === 'refused' ? 'Images waiting to send' : 'Message delivery uncertain'}</strong><small>{uncertain.error || 'Retry uses the same message ID.'}</small></span><span className="agent-delivery-actions"><button type="button" disabled={sending} onClick={() => retryUncertain().catch((error) => showInputToast(error.message))}>{sending ? 'Retrying…' : 'Retry'}</button><button type="button" disabled={sending} onClick={discardUncertain}>Discard</button></span></div>}
+          {chatImageNotice && !voiceView && <div className="agent-pending-notice" role="status">
+            <span className="agent-pending-icon"><CircleAlert size={16} /></span>
+            <span className="agent-pending-copy">{imageNoticeText}</span>
+            <button type="button" aria-label="Dismiss image notice" onClick={dismissImageNotice}><X size={16} /></button>
+          </div>}
+          {hasPendingApproval && !approval && <div className="agent-pending-notice" role="status"><span className="agent-pending-icon"><CircleAlert size={16} /></span><span className="agent-pending-copy"><strong>{expiredProposal ? 'Proposal expired' : 'Change awaiting review'}</strong><small>{expiredProposal ? (expiryStatus?.error ? 'This chat is still locked. Start a new chat to keep your message and attachments.' : 'Check whether this chat can accept new messages.') : 'Nothing has changed yet.'}</small></span>{expiryStatus?.error ? <button type="button" onClick={() => startNew(true)}>New chat</button> : <button type="button" disabled={Boolean(expiryStatus?.busy)} onClick={expiredProposal ? () => continueExpiredChat(expiredActionId, latestIsNvr).catch(() => {}) : reopenApproval}>{expiredProposal ? (expiryStatus?.busy ? 'Checking…' : 'Check chat status') : 'Review'} <ArrowRight size={14} /></button>}</div>}{!voiceView && (!activeId || !threadLoading) && <ChatInput key={`${activeId || 'new'}-${composerVersion}`} onSend={ask} sending={sending} lockReason={composerLock} submissionLocked={expiredProposal} conversationId={activeId} commands={commands} imageLimits={imageLimits} onToast={showInputToast} />}</div>
       </div>
     </main>
     <Toasts items={toasts} />
@@ -376,7 +416,9 @@ function LiveAgentUI({ mode = 'full', onClose, onExpand, panelPosition, onPanelP
       onDownload={downloadCommandExport} onReport={(command) => { setCommandResult(null); runCommand(command); }} />}
     {nvrSetup && canAddNvr && <AgentNvrForm initialMode={nvrSetup.mode} withheld={nvrSetup.withheld} onClose={() => setNvrSetup(null)} onChanged={refreshNvrInventory} />}
     {nvrApproval ? <AgentNvrForm key={nvrApproval.actionId}
-      actionId={nvrApproval.actionId} onDismiss={() => dismissApproval(nvrApproval.actionId)} onClose={(completed) => closeNvrApproval(nvrApproval.actionId, completed)}
+      actionId={nvrApproval.actionId} withheld={imageNvrApproval} prefill={imageNvrApproval ? chatImageNotice.prefill : undefined}
+      onDismiss={() => { if (imageNvrApproval) dismissImageNotice(); dismissApproval(nvrApproval.actionId); }}
+      onClose={async (completed) => { await closeNvrApproval(nvrApproval.actionId, completed); if (imageNvrApproval) dismissImageNotice(); }}
       onChanged={refreshNvrInventory} /> : <ApprovalDialog approval={approval} error={decisionError} entityNames={entityNames} onDecide={decide} onClose={dismissApproval} onEndVoice={voice.status ? endVoice : undefined} onContinueExpired={continueExpiredChat} theme={theme} />}
     {deleteTarget && <div className="agent-confirm-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDeleteTarget(null); }}><div className="agent-confirm" role="alertdialog" aria-modal="true" aria-labelledby="agent-delete-title" aria-describedby="agent-delete-desc"><button className="agent-confirm-close" type="button" aria-label="Cancel delete" onClick={() => setDeleteTarget(null)}><X size={17} /></button><h2 id="agent-delete-title">Delete conversation?</h2><p id="agent-delete-desc">This chat will be removed from your history, and you won’t be able to open it again here.</p><div><button type="button" onClick={() => setDeleteTarget(null)} disabled={deleting}>Cancel</button><button type="button" onClick={confirmDelete} disabled={deleting}>{deleting ? 'Deleting…' : 'Delete'}</button></div></div></div>}
   </div>;

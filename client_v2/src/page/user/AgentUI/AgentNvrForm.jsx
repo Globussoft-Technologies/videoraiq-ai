@@ -158,7 +158,7 @@ function Step({ number, label, reached, current }) {
   </div>;
 }
 
-export default function AgentNvrForm({ initialMode, withheld, onClose, onDismiss, onChanged, actionId }) {
+export default function AgentNvrForm({ initialMode, withheld, prefill, onClose, onDismiss, onChanged, actionId }) {
   const dialog = useRef(null);
   const pending = useRef(false);
   const nextRowId = useRef(1);
@@ -405,7 +405,7 @@ export default function AgentNvrForm({ initialMode, withheld, onClose, onDismiss
             </div> : <p>No cameras were discovered.</p>}
           </> : <>
             {withheld && <p role="status" className="rounded-[9px] border border-[var(--bd)] bg-[var(--bg2)] px-3 py-2 text-[var(--tx2)]">
-              Your connection details were withheld from chat. Enter them here to set up the recorder.
+              {prefill ? 'Review the connection details read from the image before submitting.' : 'Your connection details were withheld from chat. Enter them here to set up the recorder.'}
             </p>}
             <div className="flex items-center justify-between gap-4 rounded-[10px] border border-[var(--bd)] bg-[var(--bg2)] px-3 py-[11px]">
               <div>
@@ -461,11 +461,11 @@ export default function AgentNvrForm({ initialMode, withheld, onClose, onDismiss
                   onClick={() => setRows((current) => current.filter((item) => item.id !== row.id))}><Trash2 size={13} /></button>}
               </div>)}
             </section> : <div className="grid gap-x-3.5 gap-y-[13px] sm:grid-cols-2">
-              <div className="sm:col-span-2"><Field label="Public IP Address" name="ip" autoComplete="off" mono placeholder="e.g. 203.0.113.24 (no http:// or port)" /></div>
-              <Field label="Username" name="username" autoComplete="off" placeholder="admin" />
-              <Field label="Password" name="password" type="password" autoComplete="new-password" passwordToggle placeholder="password" />
-              <Field label="RTSP Port" name="rtspPort" type="text" inputMode="numeric" pattern="[0-9]{1,5}" mono placeholder="554" defaultValue="554" />
-              <Field label="HTTP Port" name="port" type="text" inputMode="numeric" pattern="[0-9]{1,5}" mono placeholder="80" defaultValue="80" />
+              <div className="sm:col-span-2"><Field label="Public IP Address" name="ip" autoComplete="off" mono placeholder="e.g. 203.0.113.24 (no http:// or port)" defaultValue={prefill?.ip ?? prefill?.address ?? prefill?.host} /></div>
+              <Field label="Username" name="username" autoComplete="off" placeholder="admin" defaultValue={prefill?.username} />
+              <Field label="Password" name="password" type="password" autoComplete="new-password" passwordToggle placeholder="password" defaultValue={prefill?.password} />
+              <Field label="RTSP Port" name="rtspPort" type="text" inputMode="numeric" pattern="[0-9]{1,5}" mono placeholder="554" defaultValue={prefill?.rtspPort ?? prefill?.rtsp_port ?? '554'} />
+              <Field label="HTTP Port" name="port" type="text" inputMode="numeric" pattern="[0-9]{1,5}" mono placeholder="80" defaultValue={prefill?.port ?? '80'} />
             </div>}
           </>}
           {error && <p role="alert" className="text-red-600 dark:text-red-400">{error}</p>}

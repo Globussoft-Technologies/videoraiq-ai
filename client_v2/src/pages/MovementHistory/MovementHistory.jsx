@@ -7,7 +7,6 @@ import { getEveryChannel } from '@/helpers/monitoring';
 import { getAuthorizedUsers } from '@/api/administer';
 import { useTimezone } from '@/context/TimezoneContext';
 import PresetDateRangePicker from '@/components/PresetDateRangePicker';
-import SingleDatePicker from '@/components/SingleDatePicker';
 import { mediaUrl } from '@/lib/format';
 import PaginationBar from '@/pages/DetectedUsers/components/PaginationBar';
 import AutoRefreshComponent from '@/pages/AttendanceLogs/components/AutoRefreshComponent';
@@ -239,10 +238,9 @@ function EmployeeAvatar({ name, urls, onPreview }) {
   const [index, setIndex] = useState(0);
   const url = urls[index];
   return (
-    <button type="button" disabled={!url} aria-label={url ? `Preview photo for ${name}` : `No photo available for ${name}`} onClick={() => onPreview(url, name)} className="group relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-[14px] bg-gradient-to-br from-[#7c3aed] to-[#b45cf6] text-base font-extrabold text-white ring-1 ring-violet-200 enabled:cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500 lg:size-[50px] dark:from-[#8b5cf6] dark:to-[#6d5df5] dark:ring-violet-400/30">
+    <button type="button" disabled={!url} aria-label={url ? `Preview photo for ${name}` : `No photo available for ${name}`} onClick={() => onPreview(url, name)} className="relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-[14px] bg-gradient-to-br from-[#7c3aed] to-[#b45cf6] text-base font-extrabold text-white ring-1 ring-violet-200 enabled:cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500 lg:size-[50px] dark:from-[#8b5cf6] dark:to-[#6d5df5] dark:ring-violet-400/30">
       <span aria-hidden="true">{initials(name)}</span>
       {url && <img key={url} src={url} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 size-full object-cover" onError={() => setIndex(current => current === index ? current + 1 : current)} />}
-      {url && <span aria-hidden="true" className="absolute inset-0 grid place-items-center bg-slate-950/45 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"><Search size={18} /></span>}
     </button>
   );
 }
@@ -282,8 +280,7 @@ export default function MovementHistory() {
   const personId = searchParams.get('personId') || '';
   const linkedDate = /^\d{4}-\d{2}-\d{2}-\d+$/.test(personId) && personId.slice(0, 10);
   const hasLinkedPerson = Boolean(linkedDate && moment(linkedDate, 'YYYY-MM-DD', true).isValid());
-  const demoAnonymous = import.meta.env.DEV && searchParams.get('demo') === 'anonymous';
-  const [selectedMode, setMode] = useState(() => demoAnonymous ? ANONYMOUS_TRACKING : FACE_TRACKING);
+  const [selectedMode, setMode] = useState(FACE_TRACKING);
   const mode = hasLinkedPerson ? ANONYMOUS_TRACKING : selectedMode;
   const clearLinkedPerson = () => {
     if (!hasLinkedPerson) return;
@@ -304,6 +301,9 @@ export default function MovementHistory() {
   const [dateRange, setDateRange] = useState(null);
   const [anonymousFilterReset, setAnonymousFilterReset] = useState(0);
   const [anonymousFiltersActive, setAnonymousFiltersActive] = useState(false);
+  const [anonymousSummaryTarget, setAnonymousSummaryTarget] = useState(null);
+  const [anonymousToolbarTarget, setAnonymousToolbarTarget] = useState(null);
+  const [anonymousSearchTarget, setAnonymousSearchTarget] = useState(null);
   const [exporting, setExporting] = useState(false);
   const [result, setResult] = useState({ status: 'idle' });
   const [preview, setPreview] = useState(null);
@@ -564,6 +564,7 @@ export default function MovementHistory() {
   return (
     <div className="flex w-full min-w-0 flex-auto flex-col bg-[linear-gradient(160deg,#f8f5ff,#eceeff_55%,#faf2ff)] p-3 text-sm leading-[1.45] text-[#1b1540] sm:p-5 dark:bg-[linear-gradient(160deg,#1b1450,#0b1220_34%)] dark:text-[#f8fafc]">
       <div className="flex w-full min-w-0 flex-auto flex-col">
+        {anonymous && !hasLinkedPerson && <div ref={setAnonymousSummaryTarget} />}
         {!anonymous && (
           <section className="mb-[18px] grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Movement summary" aria-busy={status === 'loading'}>
             {[
@@ -607,8 +608,9 @@ export default function MovementHistory() {
           </section>
         )}
         <div className="flex min-w-0 flex-auto flex-col">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-200/70 bg-white/55 p-2.5 dark:border-[#263653] dark:bg-[#111c35]/75">
+        <div className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-2.5 dark:border-[#263653] dark:bg-[#111c35]/75 ${anonymous ? 'border-blue-200/80 bg-blue-50/55' : 'border-violet-200/70 bg-white/55'}`}>
           <div className="flex min-w-0 flex-wrap items-center gap-3">
+            {anonymous && !hasLinkedPerson && <div ref={setAnonymousSearchTarget} />}
             {!anonymous && (
               <div className="flex h-10 w-56 max-w-full items-center gap-2 rounded-full border border-[#e4dcfa] bg-white/80 px-4 focus-within:border-violet-500 dark:border-[#263653] dark:bg-[#111c35]">
                 <Search size={15} className="shrink-0 text-[var(--tx3)]" aria-hidden="true" />
@@ -624,9 +626,9 @@ export default function MovementHistory() {
             )}
             <fieldset>
                     <legend className="sr-only">Tracking mode</legend>
-              <div className="inline-flex flex-wrap gap-1 rounded-xl border border-violet-200 bg-white/80 p-1 dark:border-[#263653] dark:bg-[#111c35]">
+              <div className={`inline-flex flex-wrap gap-1 rounded-xl border p-1 dark:border-[#263653] dark:bg-[#111c35] ${anonymous ? 'border-blue-200 bg-blue-50/80' : 'border-violet-200 bg-white/80'}`}>
                 {TRACKING_MODES.map(({ value }) => (
-                  <button key={value} type="button" aria-pressed={mode === value} onClick={() => { clearLinkedPerson(); setMode(value); }} className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-violet-900 transition-colors hover:bg-violet-100 aria-pressed:bg-gradient-to-r aria-pressed:from-[#7c3aed] aria-pressed:to-[#a855f7] aria-pressed:text-white aria-pressed:shadow-sm dark:text-violet-200 dark:hover:bg-violet-500/20">
+                  <button key={value} type="button" aria-pressed={mode === value} onClick={() => { clearLinkedPerson(); setMode(value); }} className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors aria-pressed:text-white aria-pressed:shadow-sm dark:text-violet-200 ${anonymous ? 'text-blue-900 hover:bg-blue-100 aria-pressed:bg-gradient-to-r aria-pressed:from-blue-600 aria-pressed:to-sky-500 dark:text-blue-100 dark:hover:bg-blue-500/20' : 'text-violet-900 hover:bg-violet-100 aria-pressed:bg-gradient-to-r aria-pressed:from-[#7c3aed] aria-pressed:to-[#a855f7] dark:hover:bg-violet-500/20'}`}>
                     {value === FACE_TRACKING ? <ShieldCheck size={17} aria-hidden="true" /> : <EyeOff size={17} aria-hidden="true" />}
                     {value === FACE_TRACKING ? 'With face auth' : 'Without face auth'}
                   </button>
@@ -634,17 +636,9 @@ export default function MovementHistory() {
               </div>
             </fieldset>
             {!anonymous && <div className="w-52"><EmployeePicker value={employee} onChange={setEmployee} /></div>}
-          <div role="group" aria-labelledby="movement-date-filter-label" className="[&_button:first-child]:rounded-full [&_button:first-child]:border-violet-200 [&_button:first-child]:bg-violet-50 [&_button:first-child]:text-violet-900 [&_button:first-child_svg]:text-violet-500 dark:[&_button:first-child]:border-violet-400/35 dark:[&_button:first-child]:bg-[#22183e] dark:[&_button:first-child]:text-violet-100 dark:[&_button:first-child_svg]:text-violet-300">
+          <div role="group" aria-labelledby="movement-date-filter-label" className={anonymous ? '[&_button:first-child]:rounded-full [&_button:first-child]:border-blue-200 [&_button:first-child]:bg-blue-50 [&_button:first-child]:text-blue-900 [&_button:first-child_svg]:text-blue-600 dark:[&_button:first-child]:border-blue-400/35 dark:[&_button:first-child]:bg-[#122548] dark:[&_button:first-child]:text-blue-100 dark:[&_button:first-child_svg]:text-blue-300' : '[&_button:first-child]:rounded-full [&_button:first-child]:border-violet-200 [&_button:first-child]:bg-violet-50 [&_button:first-child]:text-violet-900 [&_button:first-child_svg]:text-violet-500 dark:[&_button:first-child]:border-violet-400/35 dark:[&_button:first-child]:bg-[#22183e] dark:[&_button:first-child]:text-violet-100 dark:[&_button:first-child_svg]:text-violet-300'}>
             <span id="movement-date-filter-label" className="sr-only">Date</span>
-            {anonymous ? <SingleDatePicker
-              value={day}
-              maxDate={today}
-              minDate={moment.tz(displayTimezone).subtract(RETENTION_DAYS, 'days').format('YYYY-MM-DD')}
-              onChange={date => {
-                clearLinkedPerson();
-                setDateRange({ start: date, end: date });
-              }}
-            /> : <PresetDateRangePicker
+            <PresetDateRangePicker
               startDate={startDate}
               endDate={endDate}
               maxDate={today}
@@ -654,9 +648,9 @@ export default function MovementHistory() {
                 setMode(mode);
                 setDateRange(start && end ? { start: moment(start).format('YYYY-MM-DD'), end: moment(end).format('YYYY-MM-DD') } : null);
               }}
-            />}
+            />
           </div>
-            {hasActiveFilters && <button type="button" className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500 dark:border-rose-400/35 dark:bg-rose-950/40 dark:text-rose-200 dark:hover:bg-rose-900/50" onClick={() => {
+            {hasActiveFilters && <button type="button" className={`inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 ${anonymous ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 focus-visible:outline-blue-500 dark:border-blue-400/35 dark:bg-blue-950/40 dark:text-blue-200 dark:hover:bg-blue-900/50' : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 focus-visible:outline-rose-500 dark:border-rose-400/35 dark:bg-rose-950/40 dark:text-rose-200 dark:hover:bg-rose-900/50'}`} onClick={() => {
               clearLinkedPerson();
               setMode(mode);
               setSearchQuery('');
@@ -669,6 +663,7 @@ export default function MovementHistory() {
             }}><X size={14} aria-hidden="true" /> Clear</button>}
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-3">
+            {anonymous && !hasLinkedPerson && <div ref={setAnonymousToolbarTarget} />}
             {!anonymous && (
               <div className="[&>div>div]:rounded-xl [&>div>div]:border-violet-200 [&>div>div]:bg-violet-50 [&_button_svg]:text-violet-600 [&_button:hover]:bg-violet-100 dark:[&>div>div]:border-violet-400/35 dark:[&>div>div]:bg-[#22183e] dark:[&_button_svg]:text-violet-300 dark:[&_button:hover]:bg-violet-500/20">
                 <AutoRefreshComponent isActive={autoRefresh} onActiveChange={setAutoRefresh} refreshInterval={refreshInterval} onIntervalChange={setRefreshInterval} onManualRefresh={() => load()} />
@@ -754,7 +749,7 @@ export default function MovementHistory() {
           </section>
         )}
         {anonymous && !hasLinkedPerson && (
-          <AnonymousPeople key={`${day}:${anonymousFilterReset}`} date={day} isToday={day === today} demo={demoAnonymous} onFiltersActiveChange={setAnonymousFiltersActive} />
+          <AnonymousPeople key={`${startDate}:${endDate}:${anonymousFilterReset}`} startDate={startDate} date={endDate} isToday={isToday} summaryTarget={anonymousSummaryTarget} toolbarTarget={anonymousToolbarTarget} searchTarget={anonymousSearchTarget} onFiltersActiveChange={setAnonymousFiltersActive} />
         )}
         {!anonymous && status === 'loading' && (
           <Message><Loader2 className="w-7 h-7 text-[var(--brand)] motion-safe:animate-spin" /><span role="status">Loading movement history…</span></Message>
@@ -918,7 +913,13 @@ export default function MovementHistory() {
                           </div>}
                         </section>
                       )}
-                      <div className={`hidden items-center border-b border-[var(--bd)] py-2 text-[10px] font-bold tracking-wide text-[var(--tx2)] uppercase lg:grid ${sightingColumns}`} aria-hidden="true">
+                      <div
+                        className="max-h-[min(50dvh,30rem)] overflow-y-auto rounded-sm px-3 focus-visible:outline-2 focus-visible:outline-violet-500"
+                        role="region"
+                        aria-label={`Sightings for ${name}`}
+                        tabIndex={0}
+                      >
+                      <div className={`sticky top-0 z-10 hidden items-center border-b border-[var(--bd)] bg-[var(--bg1solid)] py-2 text-[10px] font-bold tracking-wide text-[var(--tx2)] uppercase lg:grid ${sightingColumns}`} aria-hidden="true">
                         <span>Image</span><span>Time range</span><span>Camera / NVR</span><span className="text-right">Duration</span>
                       </div>
                       <ul className="divide-y divide-[var(--bd)]">
@@ -937,6 +938,7 @@ export default function MovementHistory() {
                           );
                         })}
                       </ul>
+                      </div>
                       </div>
                     )}
                   </li>

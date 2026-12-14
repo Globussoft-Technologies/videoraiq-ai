@@ -8,6 +8,7 @@ import ProposalCard from './ProposalCard';
 import ZoneSnapshot from './ZoneSnapshot';
 import ActionResult from './ActionResult';
 import AgentExport from './AgentExport';
+import ChatImages from './ChatImages';
 
 const nvrHistoryLabels = {
   '[message withheld: contained NVR login details]': 'Message withheld because it contained NVR login details.',
@@ -78,7 +79,16 @@ function Question({ message, onSend, sending }) {
       <textarea ref={input} value={value} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setEditing(false); if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) submit(event); }} aria-label="Edit question" rows={3} />
       {error && <p role="alert">{error}</p>}
       <div className="agent-inline-edit-actions"><button type="button" onClick={() => { setEditing(false); setValue(message.text || ''); setError(''); }}>Cancel</button><button type="submit" disabled={!value.trim() || saving || sending}>{saving ? 'Sending…' : 'Send message'}</button></div>
-    </form> : <><div className="agent-message me"><span>{message.text}</span></div><div className="agent-message-actions"><button type="button" onClick={copyQuestion} title={copied ? 'Copied' : 'Copy question'} aria-label={copied ? 'Copied question' : 'Copy question'}>{copied ? <Check size={13} /> : <Copy size={13} />}</button><button type="button" onClick={() => setEditing(true)} title="Edit question" aria-label="Edit question"><Edit3 size={13} /></button></div></>}
+    </form> : <>
+      <ChatImages message={message} />
+      {message.text && <>
+        <div className="agent-message me"><span>{message.text}</span></div>
+        <div className="agent-message-actions">
+          <button type="button" onClick={copyQuestion} title={copied ? 'Copied' : 'Copy question'} aria-label={copied ? 'Copied question' : 'Copy question'}>{copied ? <Check size={13} /> : <Copy size={13} />}</button>
+          {!message.images?.length && !message.attachments?.length && !message.imageCount && <button type="button" onClick={() => setEditing(true)} title="Edit question" aria-label="Edit question"><Edit3 size={13} /></button>}
+        </div>
+      </>}
+    </>}
   </div>;
 }
 
@@ -175,7 +185,7 @@ function messageTime(value) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString([], { timeZone: 'Asia/Kolkata', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
-export default function ChatLog({ messages, sending, onSend, onRecover, onStop, onReview, onContinueExpired, entityNames = new Map(), theme }) {
+export default function ChatLog({ messages, sending, onSend, onRecover, onStop, onReview, entityNames = new Map(), theme }) {
   const logRef = useRef(null);
   const stickToBottom = useRef(true);
   const previousUserCount = useRef(messages.filter((message) => message.role === 'user').length);
@@ -213,7 +223,7 @@ export default function ChatLog({ messages, sending, onSend, onRecover, onStop, 
         {message.verificationPaused && <span role="status">Verification paused. The change has not been confirmed.</span>}
         {!message.report && !message.actionResult && message.text ? <MessageText text={message.text} role={message.role} entityNames={entityNames} theme={theme} /> : null}
         {message.status !== 'verification_pending' && message.errorCode && <div className={`agent-report-warning ${message.errorCode === 'CANCELLED' ? 'cancelled' : ''}`} role="alert">{message.errorMessage || 'Could not complete the request. Try again.'}</div>}
-        {message.status === 'approval_required' && message.proposal && <ProposalCard proposal={message.proposal} entityNames={entityNames} onReview={onReview} onContinueExpired={onContinueExpired} />}
+        {message.status === 'approval_required' && message.proposal && <ProposalCard proposal={message.proposal} entityNames={entityNames} onReview={onReview} />}
         {message.attachments?.length > 0 && <div className="agent-message-attachments">{message.attachments.map((attachment, index) => <div key={attachment.attachmentId || index}>{attachment.url && /^image\//.test(attachment.mimeType || attachment.type || '') ? <img src={attachment.url} alt={attachment.fileName || 'Attached image'} /> : <span>{attachment.fileName || attachment.name || 'Attachment'}</span>}</div>)}</div>}
       </div>}
       {message.report && <AgentReport report={message.report} actionResult={message.actionResult} entityNames={entityNames} theme={theme} exportUi={message.ui} />}

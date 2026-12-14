@@ -1,16 +1,29 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ImagePlus, Mic, Paperclip, Send, Square, X } from 'lucide-react';
+import { ImagePlus, Mic, Send, Square, X } from 'lucide-react';
 import { agentApi } from './agentApi';
+import AgentImagePreview from './AgentImagePreview';
+import { imageFileSizeLabel, readChatImage } from './chatImageFiles';
 import { credentialKind } from './credentialGuard';
 import { commandName } from './slashCommands';
 import { prompts } from './data';
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const drafts = new Map();
+const imageDrafts = new Map();
 const draftKey = (id) => id || 'new';
-export const clearNewChatDraft = () => drafts.delete('new');
+export const clearNewChatDraft = () => {
+  drafts.delete('new');
+  imageDrafts.delete('new');
+};
+export function copyDraftToNewChat(conversationId) {
+  const text = drafts.get(draftKey(conversationId));
+  const images = imageDrafts.get(draftKey(conversationId));
+  clearNewChatDraft();
+  if (text) drafts.set('new', text);
+  if (images?.length) imageDrafts.set('new', images);
+}
 
-export default function ChatInput({ onSend, sending, lockReason, conversationId, commands = [], onToast }) {
+export default function ChatInput({ onSend, sending, lockReason, submissionLocked, conversationId, commands = [], imageLimits, onToast }) {
   const existingChat = Boolean(conversationId);
   const [value, setValue] = useState(() => drafts.get(draftKey(conversationId)) || '');
   const [error, setError] = useState('');
@@ -39,19 +52,25 @@ export default function ChatInput({ onSend, sending, lockReason, conversationId,
     }
   }, []);
   const imageInput = useRef(null);
-  const pdfInput = useRef(null);
-  const notifyAttachmentsUnavailable = () => onToast?.('This Agent does not support uploading attachments yet.');
-  const handleFileSelection = (event) => {
-    if (event.currentTarget.files.length) notifyAttachmentsUnavailable();
-    event.currentTarget.value = '';
+  const key = draftKey(conversationId);
+  const [images, setImages] = useState(() => imageDrafts.get(key) || []);
+  const updateImages = (next) => {
+    if (next.length) imageDrafts.set(key, next);
+    else imageDrafts.delete(key);
+    setImages(next);
   };
-  const handlePaste = (event) => {
-    const clipboard = event.clipboardData;
-    const hasFile = clipboard?.files?.length || Array.from(clipboard?.items || []).some((item) => item.kind === 'file');
-    if (!hasFile) return;
-    if (!clipboard.getData('text/plain')) event.preventDefault();
-    notifyAttachmentsUnavailable();
-  };
+  const [previewId, setPreviewId] = useState(null);
+  const previewImage = images.find(({ id }) => id === previewId);
+  const [readingImages, setReadingImages] = useState(false);
+  const [isDragging, setDragging] = useState(false);
+  const mounted = useRef(false);
+  const reading = useRef(false);
+  const submitting = useRef(false);
+  const dragDepth = useRef(0);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const recorderRef = useRef(null); const streamRef = useRef(null); const chunksRef = useRef([]);
   const audioRef = useRef(null); const frameRef = useRef(null); const abortRef = useRef(null);
   const cancelledRef = useRef(false); const requestRef = useRef(0); const conversationRef = useRef(conversationId);
@@ -67,6 +86,74 @@ export default function ChatInput({ onSend, sending, lockReason, conversationId,
     activeCommandRef.current?.scrollIntoView({ block: 'nearest' });
   }, [activeCommandIndex, typedCommand]);
   const busy = sending || Boolean(lockReason) || ['starting', 'recording', 'processing'].includes(voiceState);
+  const addFiles = async (files) => {
+    if (!imageLimits || busy || reading.current || submitting.current || !files.length) return;
+    reading.current = true;
+    setReadingImages(true);
+    const { types, formatLabel, maxImages, maxBytes, maxTotalBytes } = imageLimits;
+    const added = [];
+    let problem = '';
+    let totalBytes = images.reduce((sum, image) => sum + image.size, 0);
+    for (const file of files) {
+      if (images.length + added.length >= maxImages) {
+        problem ||= `You can attach up to ${maxImages} ${maxImages === 1 ? 'image' : 'images'} per message.`;
+        break;
+      }
+      if (!file.size || !types.includes(file.type)) {
+        problem ||= `Choose a supported image (${formatLabel}).`;
+      } else if (file.size > maxBytes) {
+        problem ||= `Each image must be ${imageFileSizeLabel(maxBytes)} or smaller.`;
+      } else if (totalBytes + file.size > maxTotalBytes) {
+        problem ||= `Images must total ${imageFileSizeLabel(maxTotalBytes)} or less.`;
+      } else {
+        try {
+          added.push(await readChatImage(file));
+          totalBytes += file.size;
+        } catch {
+          problem ||= 'Could not read an image. Choose the file again.';
+        }
+        if (!mounted.current) return;
+      }
+    }
+    if (added.length) updateImages([...images, ...added]);
+    if (problem) onToast?.(problem);
+    reading.current = false;
+    setReadingImages(false);
+  };
+
+  const handlePaste = (event) => {
+    if (!imageLimits) return;
+    const clipboard = event.clipboardData;
+    const files = Array.from(clipboard.files || []);
+    if (!files.length) {
+      for (const item of clipboard.items || []) {
+        const file = item.kind === 'file' && item.getAsFile();
+        if (file) files.push(file);
+      }
+    }
+    if (!files.length) return;
+    if (!clipboard.getData('text/plain')) event.preventDefault();
+    void addFiles(files);
+  };
+
+  const handleDrag = (event) => {
+    if (!Array.from(event.dataTransfer.types).includes('Files')) return;
+    event.preventDefault();
+    const canDrop = Boolean(imageLimits && !busy && !reading.current && !submitting.current);
+    if (event.type === 'dragenter') {
+      dragDepth.current += 1;
+      setDragging(canDrop);
+    } else if (event.type === 'dragleave') {
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (!dragDepth.current) setDragging(false);
+    } else if (event.type === 'dragover') {
+      event.dataTransfer.dropEffect = canDrop ? 'copy' : 'none';
+    } else {
+      dragDepth.current = 0;
+      setDragging(false);
+      if (canDrop) void addFiles(Array.from(event.dataTransfer.files));
+    }
+  };
 
   useEffect(() => {
     const chooseFromPanel = (event) => {
@@ -98,7 +185,30 @@ export default function ChatInput({ onSend, sending, lockReason, conversationId,
   useEffect(() => { if (conversationRef.current !== conversationId) { conversationRef.current = conversationId; cancelVoice(); setValue(drafts.get(draftKey(conversationId)) || ''); } }, [conversationId]);
   useEffect(() => () => { cancelledRef.current = true; abortRef.current?.abort(); if (recorderRef.current?.state === 'recording') recorderRef.current.stop(); stopTracks(); }, []);
 
-  const submit = async (event, chosen = value) => { event?.preventDefault(); const text = chosen.trim(); if (!text || (busy && !commandName(text)) || text.length > 16000) return; setError(''); drafts.delete(draftKey(conversationId)); setValue(''); try { const result = await onSend(text); if (!result) { drafts.set(draftKey(conversationId), text); setValue(text); setError('Message could not be sent. Try again.'); } } catch (failure) { drafts.set(draftKey(conversationId), text); setValue(text); setError(failure?.message || 'Message could not be sent. Try again.'); } };
+  const submit = async (event, chosen = value) => {
+    event?.preventDefault();
+    const text = chosen.trim();
+    const isCommand = commandName(text) !== null;
+    const attachments = !isCommand && imageLimits ? images : [];
+    if (submissionLocked || (!text && !attachments.length) || (!isCommand && (busy || (images.length && !imageLimits))) || reading.current || submitting.current || text.length > 16000) return;
+    submitting.current = true;
+    setError('');
+    drafts.delete(draftKey(conversationId));
+    setValue('');
+    if (attachments.length) updateImages([]);
+    try {
+      const result = await onSend(text, attachments.length ? { attachments } : undefined);
+      if (!result) throw new Error('Message could not be sent. Try again.');
+    } catch (failure) {
+      if (mounted.current) {
+        if (attachments.length) updateImages(attachments);
+        setValue((current) => current || (credentialKind(text) ? '' : text));
+        if (failure?.code !== 'EXPIRED_PROPOSAL_BLOCKED') setError(failure?.message || 'Message could not be sent. Try again.');
+      }
+    } finally {
+      submitting.current = false;
+    }
+  };
 
   const startVoice = async () => {
     if (busy) return; setError(''); cancelledRef.current = false; const request = ++requestRef.current; const chatId = conversationId; setVoiceState('starting');
@@ -174,20 +284,31 @@ export default function ChatInput({ onSend, sending, lockReason, conversationId,
       </div>
       <p className="px-4 pb-2 pt-1 text-[11px] text-[var(--agent-muted)]">↑ ↓ to pick · Enter to run · Tab to complete · Esc to close</p>
     </div>}
-    <div className="agent-input">
-      {voiceState !== 'idle' ? <div className={`agent-voice-state ${voiceState}`} role="status"><span className="agent-voice-dot" /><span>{voiceState === 'starting' ? 'Starting microphone…' : voiceState === 'recording' ? 'Listening…' : 'Processing…'}</span><div className="agent-waveform" aria-label="Audio activity">{Array.from({ length: 10 }, (_, index) => <i key={index} style={{ height: `${5 + voiceLevel * (8 + (index % 4) * 3)}px`, animationDelay: `${index * .07}s` }} />)}</div>{voiceState === 'recording' && <button type="button" onClick={stopVoice} aria-label="Stop recording"><Square size={14} />Stop</button>}<button type="button" onClick={cancelVoice} aria-label="Cancel recording"><X size={15} /></button></div> : <><textarea ref={textInput} onPaste={handlePaste} value={value} rows={1} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onChange={(event) => { setValue(event.target.value); setCommandIndex(0); setDismissCommands(false); }} onKeyDown={commandKeys} placeholder={placeholder} aria-label="Message VideoraAI" /><div className="agent-input-actions">
-        {/*
-        <div className="agent-input-tools">
-          <button type="button" className="agent-tool" title="Attach image" aria-label="Attach image" disabled={busy} onClick={() => imageInput.current?.click()}><ImagePlus size={18} /></button>
-          <button type="button" className="agent-tool" title="Attach PDF" aria-label="Attach PDF" disabled={busy} onClick={() => pdfInput.current?.click()}><Paperclip size={18} /></button>
+    <div className={`agent-input${isDragging ? ' agent-input-dragging' : ''}`} onDragEnter={handleDrag} onDragLeave={handleDrag} onDragOver={handleDrag} onDrop={handleDrag}>
+      {voiceState !== 'idle' ? <div className={`agent-voice-state ${voiceState}`} role="status"><span className="agent-voice-dot" /><span>{voiceState === 'starting' ? 'Starting microphone…' : voiceState === 'recording' ? 'Listening…' : 'Processing…'}</span><div className="agent-waveform" aria-label="Audio activity">{Array.from({ length: 10 }, (_, index) => <i key={index} style={{ height: `${5 + voiceLevel * (8 + (index % 4) * 3)}px`, animationDelay: `${index * .07}s` }} />)}</div>{voiceState === 'recording' && <button type="button" onClick={stopVoice} aria-label="Stop recording"><Square size={14} />Stop</button>}<button type="button" onClick={cancelVoice} aria-label="Cancel recording"><X size={15} /></button></div> : <>
+        {images.length > 0 && <ul className="agent-attachments" aria-label="Images to send">
+          {images.map((image, index) => <li key={image.id} className="agent-attachment">
+            <button type="button" className="agent-attachment-preview" aria-label={`Preview image ${index + 1}`} onClick={() => setPreviewId(image.id)}>
+              <img src={image.url} alt="" />
+            </button>
+            <button type="button" className="agent-attachment-remove" aria-label={`Remove image ${index + 1}`} disabled={busy || readingImages} onClick={() => updateImages(images.filter(({ id }) => id !== image.id))}><X size={12} /></button>
+          </li>)}
+        </ul>}
+        {readingImages && <span className="agent-image-reading" role="status">Reading images…</span>}
+        <textarea ref={textInput} onPaste={handlePaste} value={value} rows={1} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onChange={(event) => { setValue(event.target.value); setCommandIndex(0); setDismissCommands(false); }} onKeyDown={commandKeys} placeholder={placeholder} aria-label="Message VideoraAI" />
+        <div className="agent-input-actions">
+          {imageLimits && <div className="agent-input-tools">
+            <button type="button" className="agent-tool" title="Attach images, or paste or drop them here" aria-label="Attach images" disabled={busy || readingImages} onClick={() => imageInput.current?.click()}><ImagePlus size={18} /></button>
+            <input ref={imageInput} type="file" accept={imageLimits.types.join(',')} multiple={imageLimits.maxImages > 1} hidden onChange={(event) => {
+              void addFiles(Array.from(event.currentTarget.files || []));
+              event.currentTarget.value = '';
+            }} />
+          </div>}
+          <div className="agent-input-submit ml-auto">{!submissionLocked && <span className="agent-input-hint">Enter to send</span>}<button type="button" className="agent-tool" title="Record voice" aria-label="Start voice recording" disabled={busy || readingImages} onClick={startVoice}><Mic size={18} /></button><button className="agent-send" type="submit" title="Send message" aria-label="Send message" disabled={submissionLocked || (!value.trim() && !(imageLimits && images.length)) || value.trim().length > 16000 || readingImages || (!commandInput && (busy || Boolean(images.length && !imageLimits)))}>{sending ? <span className="agent-send-spinner" /> : <Send size={18} />}</button></div>
         </div>
-        */}
-        <div className="agent-input-submit ml-auto"><span className="agent-input-hint">Enter to send</span><button type="button" className="agent-tool" title="Record voice" aria-label="Start voice recording" disabled={busy} onClick={startVoice}><Mic size={18} /></button><button className="agent-send" type="submit" title="Send message" aria-label="Send message" disabled={!value.trim() || value.trim().length > 16000 || (busy && !commandInput)}>{sending ? <span className="agent-send-spinner" /> : <Send size={18} />}</button></div></div></>}
-      {/*
-      <input ref={imageInput} type="file" accept="image/jpeg,image/png" hidden onChange={handleFileSelection} />
-      <input ref={pdfInput} type="file" accept=".pdf,application/pdf" hidden onChange={handleFileSelection} />
-      */}
+      </>}
     </div>
+    {previewImage && <AgentImagePreview image={previewImage.url} title="Image preview" onClose={() => setPreviewId(null)} />}
     <p className="agent-composer-note"><strong>Type / for commands</strong>{' \u00b7 '}AI can make mistakes. Changes require your approval.</p>
     {(lockReason || sending) && <p className="agent-composer-note" role="status">{lockReason || 'Sending\u2026'}</p>}
     {value.length > 12800 && <small>{value.length}/16,000 characters</small>}

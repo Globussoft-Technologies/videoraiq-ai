@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { agentApi } from './agentApi';
+import { runChatImages } from './chatImageFiles';
 
 export const AGENT_WORKING_LOCK = 'The agent is working…';
 
@@ -22,13 +23,21 @@ const locks = new Set(['queued', 'running', 'approval_required', 'verification_p
 const timestamp = (value) => value == null ? new Date().toISOString()
   : typeof value === 'number' ? new Date(value * 1000).toISOString() : value;
 const requestId = () => crypto.randomUUID().replace(/-/g, '');
+const allProposalsExpired = (approval, latestRun, now = Date.now()) => Boolean(approval?.proposals.length && approval.proposals.every((proposal) => {
+  const latest = latestRun?.result?.proposal;
+  const expiry = Date.parse((latest?.actionId === proposal.actionId ? latest.expiresAt : undefined) ?? proposal.expiresAt);
+  return Number.isFinite(expiry) && expiry <= now;
+}));
 
 function publicError(error) {
   const code = error?.response?.data?.errorCode;
   const status = error?.response?.status;
   if (code === 'RUN_PENDING') return 'Another request is still in progress.';
-  if (code === 'IDEMPOTENCY_CONFLICT') return 'That message id was already used for different text.';
+  if (code === 'IDEMPOTENCY_CONFLICT') return 'That message ID was already used for different content.';
+  if (code === 'IMAGES_DISABLED') return 'Image uploads are currently unavailable.';
+  if (code === 'INVALID_IMAGES' || code?.startsWith('IMAGE_') || status === 413) return error.response.data?.message || 'The agent could not accept these images.';
   if (code === 'CONSENT_REQUIRED') return 'Review the pending proposal to continue.';
+  if (status === 409) return 'The conversation changed on the agent. Refresh its status and try again.';
   if (code === 'AGENT_PROXY_KEY_REQUIRED') return 'VideoraAI service authentication needs to be configured. Contact your administrator.';
   if (code === 'AGENT_PROXY_KEY_REJECTED') return 'VideoraAI service gateway rejected its key. Contact your administrator.';
   if (code === 'AGENT_NOT_ENABLED_FOR_USER' || status === 403) return "The assistant isn't enabled for your account.";
@@ -47,14 +56,17 @@ function backendFailureMessage(request) {
   return /\bdisable\b/i.test(request || '') ? 'Could not disable detection. Try again.' : 'Could not complete the request. Try again.';
 }
 
-function runMessages(run, autoDownloadRunId = null) {
+function runMessages(run, autoDownloadRunId = null, conversationId = run.conversation_id) {
   const id = run.id || run.run_id;
   // Match the optimistic message keys so refreshing the result preserves both bubbles.
   const messageKey = run.request_id || run.requestId || id;
   const at = timestamp(run.created_at || run.createdAt);
+  const images = runChatImages(run.images);
+  const imageOnly = /^\[image\]$/i.test(run.message?.trim() || '');
+  const user = { id: `${messageKey}-user`, role: 'user', text: imageOnly ? '' : run.message || '', at, images, imageUnavailable: imageOnly && !images.length, conversationId };
   if (run.status === 'cancelled') {
     return [
-      { id: `${messageKey}-user`, role: 'user', text: run.message || '', at },
+      user,
       { id: `${messageKey}-agent`, role: 'assistant', at, runId: id, status: 'cancelled', text: 'Request stopped.' },
     ];
   }
@@ -91,15 +103,33 @@ function runMessages(run, autoDownloadRunId = null) {
     });
   const text = [answer, statusText, ...failures].filter(Boolean).join('\n\n');
   return [
-    { id: `${messageKey}-user`, role: 'user', text: run.message || '', at },
+    user,
 ...(text || report || actionResult || ui || locks.has(run.status) || run.result?.errorCode ? [{ id: `${messageKey}-agent`, role: 'assistant', text: errorText ? '' : text, at, report, sources: run.result?.sources || [], proposal: run.result?.proposal, actionResult, ui, zonePreviewActionId, status: run.status, missingProposal, runId: id, errorCode: run.result?.errorCode, errorMessage: errorText, error: run.status === 'failed', recoverableRunId: run.status === 'recoverable' ? id : null }] : []),
   ];
 }
 
-const toMessages = (conversation, autoDownloadRunId = null) => (conversation?.runs || []).flatMap((run) => runMessages(run, autoDownloadRunId));
+const toMessages = (conversation, autoDownloadRunId = null) => (conversation?.runs || []).flatMap((run) => runMessages(run, autoDownloadRunId, run.conversation_id || conversation.id || conversation.conversation_id));
+const firstMessageTitle = (run) => run?.message?.trim().replace(/\s+/g, ' ').slice(0, 80) || (runChatImages(run?.images).length ? 'Image question' : '');
+
+function keepImagePreview(message, previous) {
+  if (message.role !== 'user' || message.images?.length || !previous?.imageCount) return message;
+  return { ...message, images: previous.images, attachments: previous.attachments, imageCount: previous.imageCount };
+}
+
+function submitMessage({ conversationId, message, requestId, attachments, voiceTurn }) {
+  if (attachments?.length) return agentApi.sendImageMessage(conversationId, message, attachments.map(({ url }) => url), requestId);
+  return agentApi.send(conversationId, message, requestId, voiceTurn ? { timeout: 60_000 } : undefined);
+}
+
+function deliveryProblem(error, hasImages) {
+  const { status, data } = error.response || {};
+  if (hasImages && (status === 409 || status === 429 || data?.errorCode?.startsWith('IMAGE_CHECK_'))) return 'refused';
+  if (!status || status >= 500 && data?.errorCode !== 'IMAGES_DISABLED') return 'uncertain';
+  return null;
+}
 const toConversation = (item) => ({
   id: item.id || item.conversation_id,
-  title: item.title || item.runs?.[0]?.message?.slice(0, 50) || item.first_message?.slice?.(0, 50) || 'New chat',
+  title: item.title || firstMessageTitle(item.runs?.[0]) || item.first_message?.slice?.(0, 50) || 'New chat',
   preview: item.runs?.at(-1)?.message || '',
   messageCount: Array.isArray(item.runs) ? toMessages(item).length : item.messageCount ?? null,
   createdAt: timestamp(item.created_at || item.createdAt),
@@ -113,7 +143,8 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
   const [messages, setMessages] = useState([]);
   const [sending, setSending] = useState(false);
   const [lockReason, setLockReason] = useState('');
-  const [uncertain, setUncertain] = useState(null);
+  const [deliveries, setDeliveries] = useState(new Map());
+  const [imageNotice, setImageNotice] = useState(null);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState('');
   const [threadLoading, setThreadLoading] = useState(() => Boolean(activeId));
@@ -166,9 +197,14 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
   };
 
   const showSending = (id) => {
-    if (selected.current === id && mountedRef.current) setSending(sendingChats.current.has(id) || pendingRuns.current.has(id) || Boolean(uncertainRef.current?.conversationId === id));
+    if (selected.current === id && mountedRef.current) setSending(sendingChats.current.has(id || 'new') || pendingRuns.current.has(id));
   };
-  const uncertainRef = useRef(null);
+  const pendingDelivery = useRef(new Map());
+  const updateDelivery = (id, pending) => {
+    if (pending) pendingDelivery.current.set(id, pending);
+    else pendingDelivery.current.delete(id);
+    if (mountedRef.current) setDeliveries(new Map(pendingDelivery.current));
+  };
 
   const refreshList = useCallback(async () => {
     const revision = ++listRevision.current;
@@ -178,7 +214,7 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
       const detail = detailCache.current.get(id);
       const cachedTitle = (() => { try { return localStorage.getItem(`vq_agent_title_${id}`); } catch { return null; } })();
       const editedTitle = (() => { try { return localStorage.getItem(`vq_agent_edited_title_${id}`); } catch { return null; } })();
-      return { ...toConversation({ ...item, runs: detail?.runs || item.runs }), title: item.title || editedTitle || detail?.runs?.[0]?.message?.replace(/\s+/g, ' ').slice(0, 80) || cachedTitle || 'New chat', activeRun: item.active_run, createdAt: timestamp(item.created_at) };
+      return { ...toConversation({ ...item, runs: detail?.runs || item.runs }), title: item.title || editedTitle || firstMessageTitle((detail?.runs || item.runs)?.[0]) || cachedTitle || 'New chat', activeRun: item.active_run, createdAt: timestamp(item.created_at) };
     });
     if (revision !== listRevision.current) return items;
     setConversations((current) => {
@@ -202,7 +238,7 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
           try {
             const detail = await agentApi.get(id);
             detailCache.current.set(id, detail);
-            const title = detail.runs?.[0]?.message?.replace(/\s+/g, ' ').slice(0, 80) || 'New chat';
+            const title = firstMessageTitle(detail.runs?.[0]) || 'New chat';
             try { localStorage.setItem(`vq_agent_title_${id}`, title); } catch { /* Cache is optional. */ }
             const editedTitle = (() => { try { return localStorage.getItem(`vq_agent_edited_title_${id}`); } catch { return null; } })();
             return { ...toConversation({ ...item, runs: detail.runs }), title: detail.title || item.title || editedTitle || title };
@@ -242,6 +278,7 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
 
   const selectChat = useCallback(async (id, resolvedRun) => {
     if (!id) return;
+    if (selected.current !== id) setImageNotice(null);
     selected.current = id;
     const revision = ++watch.current;
     rememberAgentChat(id);
@@ -249,7 +286,7 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
     const cached = detailCache.current.get(id);
     setThreadLoading(!cached);
     setMessages(messageCache.current.get(id) || (cached ? toMessages(cached) : []));
-    setSending(sendingChats.current.has(id) || pendingRuns.current.has(id) || uncertainRef.current?.conversationId === id);
+    setSending(sendingChats.current.has(id) || pendingRuns.current.has(id));
     setThreadError('');
     setDecisionError('');
     const known = approvals.current.get(id);
@@ -263,13 +300,30 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
       if (selected.current !== id || watch.current !== revision) return;
       const latest = detail.runs?.at(-1);
       const latestId = latest?.id || latest?.run_id;
+      const expiry = Date.parse(latest?.result?.proposal?.expiresAt);
+      const inactiveExpired = detail.active_run === null && latest?.status === 'approval_required' && Number.isFinite(expiry) && expiry <= Date.now();
       const fresh = latestId && latestId === (resolvedRun?.id || resolvedRun?.run_id) ? resolvedRun
+        : inactiveExpired ? { ...latest, status: 'expired', result: { message: 'The proposal expired before it was approved.' } }
         : latest?.status === 'approval_required' ? await agentApi.run(latestId) : latest;
       if (selected.current !== id || watch.current !== revision) return;
       if (fresh && fresh !== latest) detail.runs = [...detail.runs.slice(0, -1), { ...latest, ...fresh }];
       detailCache.current.set(id, detail);
-      if (!sendingChats.current.has(id) && !pendingRuns.current.has(id)) showMessages(id, toMessages(detail).map((entry) => entry.status === 'verification_pending' && pausedVerifications.current.has(entry.runId) ? { ...entry, verificationPaused: true } : entry));
-      const title = detail.runs?.[0]?.message?.replace(/\s+/g, ' ').slice(0, 80) || 'New chat';
+      if (!sendingChats.current.has(id) && !pendingRuns.current.has(id)) {
+        const previous = new Map((messageCache.current.get(id) || []).map((entry) => [entry.id, entry]));
+        const next = toMessages(detail).map((entry) => entry.status === 'verification_pending' && pausedVerifications.current.has(entry.runId)
+          ? { ...entry, verificationPaused: true } : keepImagePreview(entry, previous.get(entry.id)));
+        const pending = pendingDelivery.current.get(id);
+        if (pending) {
+          const userKey = `${pending.requestId}-user`;
+          if (next.some((entry) => entry.id === userKey)) updateDelivery(id, null);
+          else {
+            const optimistic = messageCache.current.get(id)?.find((entry) => entry.id === userKey);
+            if (optimistic) next.push(optimistic);
+          }
+        }
+        showMessages(id, next);
+      }
+      const title = firstMessageTitle(detail.runs?.[0]) || 'New chat';
       try { localStorage.setItem(`vq_agent_title_${id}`, title); } catch { /* Cache is optional. */ }
       const editedTitle = (() => { try { return localStorage.getItem(`vq_agent_edited_title_${id}`); } catch { return null; } })();
       setConversations((current) => current.map((item) => item.id === id ? { ...item, title: detail.title || editedTitle || item.title || title, messageCount: toMessages(detail).length } : item));
@@ -311,9 +365,25 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
       try {
         // Retry a stalled status read without resubmitting the message.
         const timeout = consecutiveFailures === 0 ? 5_000 : consecutiveFailures === 1 ? 10_000 : 35_000;
-        const run = initialRun || await agentApi.run(runId, follower.controller.signal, timeout);
+        let run = initialRun || await agentApi.run(runId, follower.controller.signal, timeout);
         initialRun = undefined;
         if (!isFollowing()) return;
+        const user = messageCache.current.get(conversationId)?.find((entry) => entry.id === `${requestId}-user`);
+        if (!runChatImages(run.images).length && !running(run.status) && run.status !== 'verification_pending' && user?.imageCount) {
+          let images = user.images;
+          if (!images?.length) {
+            const detail = await agentApi.get(conversationId).catch(() => null);
+            if (!isFollowing()) return;
+            images = detail?.runs?.find((entry) => (entry.id || entry.run_id) === runId)?.images;
+          }
+          run = { ...run, images };
+        }
+        const savedImages = runChatImages(run.images);
+        if (user?.imageCount && savedImages.length && (user.attachments?.length || !user.images?.length)) {
+          const current = messageCache.current.get(conversationId) || [];
+          showMessages(conversationId, current.map((entry) => entry.id === user.id
+            ? { ...entry, images: savedImages, attachments: undefined } : entry));
+        }
         if (run.status === 'cancelled') {
           const cached = detailCache.current.get(conversationId);
           if (cached?.runs) {
@@ -323,9 +393,10 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
             });
           }
           const messages = messageCache.current.get(conversationId) || [];
-          showMessages(conversationId, messages.map((entry) => entry.runId === runId
-            ? { id: entry.id, role: 'assistant', at: entry.at, runId, status: 'cancelled', text: 'Request stopped.' }
-            : entry));
+          showMessages(conversationId, messages.map((entry) => {
+            if (entry.runId === runId) return { id: entry.id, role: 'assistant', at: entry.at, runId, status: 'cancelled', text: 'Request stopped.' };
+            return entry;
+          }));
           syncApproval(conversationId, run, cached?.timezone);
           endFollowing(conversationId);
           pausedVerifications.current.delete(runId);
@@ -362,7 +433,7 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
               runs: previous ? runs.map((entry) => entry === previous ? finalRun : entry) : [...runs, finalRun],
             });
           }
-          const resultMessages = runMessages(finalRun, runId);
+          const resultMessages = runMessages(finalRun, runId, conversationId).map((entry) => keepImagePreview(entry, user));
           const matchesRun = (entry) => entry.id === userKey || entry.id === agentKey || entry.runId === runId;
           const index = current.findIndex(matchesRun);
           const next = index < 0 ? [...current, ...resultMessages]
@@ -428,6 +499,7 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
     setThreadError('');
     setApproval(null);
     setHasPendingApproval(false);
+    setImageNotice(null);
     return null;
   }, []);
 
@@ -437,6 +509,8 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
     try { localStorage.removeItem(`vq_agent_edited_title_${id}`); } catch { /* Cache is optional. */ }
     detailCache.current.delete(id);
     messageCache.current.delete(id);
+    updateDelivery(id, null);
+    setImageNotice((notice) => notice?.conversationId === id ? null : notice);
     endFollowing(id);
     approvals.current.delete(id);
     const items = await refreshList();
@@ -577,10 +651,10 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
       try { await agentApi.nvrStep(actionId, 'cancel'); }
       catch (error) { cancelError = error; }
     }
-    let run = await agentApi.run(current.runId);
+    let run = await agentApi.run(current.runId).catch((error) => { throw new Error(publicError(error)); });
     const otherApproval = run.actions?.some((action) => action.actionId !== actionId && action.status === 'prepared');
     if (!completed && run.status === 'approval_required' && current.proposals.length === 1 && !otherApproval) {
-      await agentApi.cancel(current.runId);
+      await agentApi.cancel(current.runId).catch((error) => { if (error.response?.status !== 409) throw new Error(publicError(error)); });
       run = await agentApi.run(current.runId);
     }
     const stillPrepared = run.actions?.some((action) => action.actionId === actionId && action.status === 'prepared')
@@ -597,7 +671,7 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
     const id = selected.current;
     const current = approvals.current.get(id);
     if (!current?.proposals.some((proposal) => proposal.actionId === actionId)) return;
-    let run = await agentApi.run(current.runId);
+    let run = await agentApi.run(current.runId).catch((error) => { throw new Error(publicError(error)); });
     if (run.status === 'approval_required') {
       const prepared = (run.actions || []).filter((action) => action.status === 'prepared');
       const proposals = prepared.length ? prepared : current.proposals;
@@ -611,52 +685,122 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
       try {
         await agentApi.cancel(current.runId);
       } catch (error) {
-        run = await agentApi.run(current.runId);
-        if (run.status === 'approval_required') throw error;
+        if (error.response?.status !== 409) throw new Error(publicError(error));
       }
-      run = await agentApi.run(current.runId);
-      if (run.status === 'approval_required') throw new Error('The expired change is still pending. Try again.');
+      const detail = await agentApi.get(id).catch((error) => { throw new Error(publicError(error)); });
+      const latest = detail.runs?.at(-1);
+      if ((latest?.id || latest?.run_id) !== current.runId && latest) {
+        if (selected.current === id) await selectChat(id);
+        return;
+      }
+      if (latest && latest.status !== 'approval_required') run = latest;
+      else if (detail.active_run === null) {
+        run = { ...run, status: 'expired', result: { message: 'The proposal expired before it was approved.' } };
+      } else {
+        run = await agentApi.run(current.runId).catch((error) => { throw new Error(publicError(error)); });
+      }
+      if (run.status === 'approval_required') throw new Error('The agent still has this proposal open. Retry or start a new chat.');
     }
     if (selected.current === id) await selectChat(id, run);
   }, [selectChat]);
 
-  const retryUncertain = useCallback(async () => {
-    const pending = uncertainRef.current;
-    if (!pending) return;
+  function removeOptimistic(id, key) {
+    const next = (messageCache.current.get(id) || []).filter((entry) => entry.id !== `${key}-user` && entry.id !== `${key}-agent`);
+    showMessages(id, next);
+    return next;
+  }
+
+  async function deliver(pending) {
+    const { conversationId: id, message, requestId: key, attachments, voiceTurn } = pending;
+    const imageCount = attachments.length;
+    let accepted;
     try {
-      const accepted = await agentApi.send(pending.conversationId, pending.message, pending.requestId);
-      uncertainRef.current = null;
-      setUncertain(null);
-      showMessages(pending.conversationId, (messageCache.current.get(pending.conversationId) || []).map((entry) => entry.id === `${pending.requestId}-user` ? { ...entry, uncertain: false } : entry));
-      follow(accepted.run_id, pending.conversationId, pending.voiceTurn, pending.requestId);
+      accepted = await submitMessage(pending);
+      if (!accepted?.withheld && (typeof accepted?.run_id !== 'string' || !accepted.run_id)) throw new Error('Missing run ID.');
     } catch (error) {
-      if (error.response && error.response.status < 500 && error.response.status !== 504) {
-        uncertainRef.current = null;
-        setUncertain(null);
-        showSending(pending.conversationId);
-        throw new Error(publicError(error));
+      const problem = deliveryProblem(error, imageCount > 0);
+      if (!problem) {
+        if (error.response?.data?.errorCode === 'IMAGES_DISABLED') setImageNotice({ conversationId: id, kind: 'disabled' });
+        updateDelivery(id, null);
+        throw error;
       }
-      throw new Error('Delivery is still uncertain. Retry with the same message ID.');
+      showMessages(id, (messageCache.current.get(id) || []).filter((entry) => entry.id !== `${key}-agent`));
+      updateDelivery(id, { ...pending, problem, error: problem === 'refused' ? publicError(error) : '' });
+      return { uncertain: true, conversationId: id, requestId: key };
+    }
+    updateDelivery(id, null);
+    const at = new Date().toISOString();
+    if (accepted.withheld) {
+      const next = removeOptimistic(id, key);
+      const nvrRun = accepted.kind === 'nvr' && accepted.run_id;
+      if (imageCount) {
+        if (selected.current === id) setImageNotice({ conversationId: id, kind: accepted.kind || 'withheld', runId: nvrRun || null, prefill: nvrRun ? accepted.prefill : null });
+      }
+      if (nvrRun) {
+        showMessages(id, [...next,
+          { id: `${key}-user`, role: 'user', text: '[message withheld: contained NVR login details]', at },
+          { id: `${key}-agent`, role: 'assistant', text: '', status: 'queued', at, runId: nvrRun },
+        ]);
+        follow(nvrRun, id, false, key);
+      }
+      refreshList().catch(() => {});
+      return { withheld: true, conversationId: id, requestId: key };
+    }
+    if (imageCount && accepted.addresses_covered && selected.current === id) setImageNotice({ conversationId: id, kind: 'addresses-covered' });
+    const images = runChatImages(accepted.images);
+    const preview = imageCount && !images.length && !accepted.addresses_covered ? attachments : undefined;
+    const next = (messageCache.current.get(id) || []).filter((entry) => entry.id !== `${key}-user` && entry.id !== `${key}-agent`);
+    showMessages(id, [...next,
+      { id: `${key}-user`, role: 'user', text: message, at, images, attachments: preview, imageCount, conversationId: id },
+      { id: `${key}-agent`, role: 'assistant', text: '', status: 'queued', at, runId: accepted.run_id },
+    ]);
+    setConversations((current) => {
+      const existing = current.find((item) => item.id === id);
+      return [{ ...existing, id, title: existing?.title && existing.title !== 'New chat' ? existing.title : message.slice(0, 50) || 'Image question', preview: message, messageCount: (existing?.messageCount ?? 0) + 1, createdAt: existing?.createdAt || at, updatedAt: at, lastActivityAt: at }, ...current.filter((item) => item.id !== id)];
+    });
+    follow(accepted.run_id, id, voiceTurn, key);
+    return { ...accepted, conversationId: id, requestId: key };
+  }
+
+  const retryUncertain = useCallback(async () => {
+    const id = selected.current;
+    const pending = pendingDelivery.current.get(id);
+    if (!pending || sendingChats.current.has(id) || pendingRuns.current.has(id)) return;
+    sendingChats.current.add(id);
+    showSending(id);
+    try {
+      await deliver(pending);
+    } catch (error) {
+      removeOptimistic(id, pending.requestId);
+      throw new Error(publicError(error));
+    } finally {
+      sendingChats.current.delete(id);
+      showSending(id);
     }
   }, []);
   const discardUncertain = useCallback(() => {
-    const id = uncertainRef.current?.conversationId;
-    uncertainRef.current = null;
-    setUncertain(null);
-    if (id) { showMessages(id, (messageCache.current.get(id) || []).filter((entry) => !entry.uncertain)); showSending(id); }
+    const id = selected.current;
+    const pending = pendingDelivery.current.get(id);
+    if (!pending || sendingChats.current.has(id)) return;
+    updateDelivery(id, null);
+    removeOptimistic(id, pending.requestId);
+    showSending(id);
   }, []);
 
   const send = useCallback(async (raw, { attachments = [], voiceTurn = false, voiceRequestId, canSubmit } = {}) => {
     const message = String(raw || '').trim();
     const origin = selected.current;
     const chatKey = origin || 'new';
-    if (origin && approvals.current.has(origin)) { reopenApproval(); return false; }
     const latestRun = detailCache.current.get(origin)?.runs?.at(-1);
+    const pendingApproval = approvals.current.get(origin);
+    const expiredApproval = allProposalsExpired(pendingApproval, latestRun);
+    if (pendingApproval && !expiredApproval) { reopenApproval(); return false; }
     const waitingPaused = pausedVerifications.current.has(latestRun?.id || latestRun?.run_id);
-    const blocked = origin && (pendingRuns.current.has(origin) || (!waitingPaused && locks.has(latestRun?.status)));
-    if (!message || uncertainRef.current?.conversationId === origin || sendingChats.current.has(chatKey) || blocked) return false;
-    if (attachments.length) throw new Error('The agent chat API does not support attachments.');
+    const blocked = origin && (pendingRuns.current.has(origin) || (!waitingPaused && locks.has(latestRun?.status)
+      && !(latestRun.status === 'approval_required' && expiredApproval)));
+    if ((!message && !attachments.length) || pendingDelivery.current.has(origin) || sendingChats.current.has(chatKey) || blocked) return false;
     if (message.length > 16000) throw new Error('Messages must be 16,000 characters or fewer.');
+    setImageNotice((notice) => notice?.conversationId === origin ? null : notice);
     sendingChats.current.add(chatKey);
     showSending(origin);
     let id = origin;
@@ -666,6 +810,7 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
         const created = await agentApi.create(voiceTurn ? { timeout: 60_000 } : undefined);
         if (canSubmit && !canSubmit()) return false;
         id = created.conversation_id;
+        if (!id) throw new Error('Missing conversation ID.');
         if (selected.current === origin) {
           selected.current = id;
           rememberAgentChat(id);
@@ -673,51 +818,34 @@ export function useAgentConversations({ restoreChat = true, initialChatId, loadH
         }
       }
       if (canSubmit && !canSubmit()) return false;
-      sendingChats.current.delete(chatKey);
+      if (!origin) sendingChats.current.delete(chatKey);
       sendingChats.current.add(id);
       showSending(id);
       const at = new Date().toISOString();
       showMessages(id, [
         ...(messageCache.current.get(id) || toMessages(detailCache.current.get(id))),
-        { id: `${key}-user`, role: 'user', text: message, at, uncertain: true },
+        { id: `${key}-user`, role: 'user', text: message, at, attachments, conversationId: id },
         { id: `${key}-agent`, role: 'assistant', text: '', status: 'queued', at },
       ]);
-      let accepted;
-      try {
-        accepted = await agentApi.send(id, message, key, voiceTurn ? { timeout: 60_000 } : undefined);
-        if (typeof accepted?.run_id !== 'string' || !accepted.run_id) throw new Error('Missing run ID.');
-      }
-      catch (error) {
-        if (error.response && error.response.status < 500 && error.response.status !== 504) throw error;
-        showMessages(id, (messageCache.current.get(id) || []).filter((entry) => entry.id !== `${key}-agent`));
-        uncertainRef.current = { conversationId: id, message, requestId: key, voiceTurn };
-        setUncertain(uncertainRef.current);
-        showSending(id);
-        return { uncertain: true, conversationId: id, requestId: key };
-      }
-      showMessages(id, (messageCache.current.get(id) || []).map((entry) => entry.id === `${key}-user` ? { ...entry, uncertain: false } : entry));
-      setConversations((current) => {
-        const existing = current.find((item) => item.id === id);
-        const now = new Date().toISOString();
-        return [{ ...existing, id, title: existing?.title && existing.title !== 'New chat' ? existing.title : message.slice(0, 50), preview: message, messageCount: (existing?.messageCount ?? 0) + 1, createdAt: existing?.createdAt || now, updatedAt: now, lastActivityAt: now }, ...current.filter((item) => item.id !== id)];
-      });
-      showMessages(id, (messageCache.current.get(id) || []).map((entry) => entry.id === `${key}-agent` ? { ...entry, runId: accepted.run_id } : entry));
-      follow(accepted.run_id, id, voiceTurn, key);
-      return { ...accepted, conversationId: id, requestId: key };
+      return await deliver({ conversationId: id, message, requestId: key, attachments, voiceTurn });
     } catch (error) {
       const code = error?.response?.data?.errorCode;
+      if (expiredApproval && error.response?.status === 409) {
+        if (id) removeOptimistic(id, key);
+        throw Object.assign(new Error('The agent still has this expired proposal open. Continue in a new chat with your draft.'), { code: 'EXPIRED_PROPOSAL_BLOCKED' });
+      }
       const message = waitingPaused && ['RUN_PENDING', 'CONSENT_REQUIRED'].includes(code)
         ? 'The previous change is still awaiting confirmation. Check its status before sending another message in this chat.'
         : publicError(error);
       if (id) showMessages(id, [...(messageCache.current.get(id) || []).filter((entry) => entry.id !== `${key}-user` && entry.id !== `${key}-agent`), { id: `${key}-error`, role: 'assistant', text: message, at: new Date().toISOString(), error: true }]);
       throw new Error(message);
     } finally {
-      sendingChats.current.delete(chatKey);
-      if (id) sendingChats.current.delete(id);
+      sendingChats.current.delete(id || chatKey);
       showSending(id || origin);
     }
   }, [reopenApproval]);
 
-  return { conversations, activeId, messages, sending, lockReason, uncertain, retryUncertain, discardUncertain, historyLoading, historyError, threadLoading, threadError,
+  return { conversations, activeId, messages, sending, lockReason, uncertain: deliveries.get(activeId), retryUncertain, discardUncertain,
+    imageNotice, dismissImageNotice: () => setImageNotice(null), historyLoading, historyError, threadLoading, threadError,
     newChat, selectChat, refreshList, deleteChat, renameChat, send, approval, hasPendingApproval, decisionError, dismissApproval, reopenApproval, decide, recover, stop, closeNvrApproval, clearExpiredApproval };
 }

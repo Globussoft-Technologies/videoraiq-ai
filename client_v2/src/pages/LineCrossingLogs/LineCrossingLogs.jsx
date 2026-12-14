@@ -1066,6 +1066,19 @@ export default function LineCrossingLogs() {
     setFullscreenCamera(camera);
   }, [filteredEnabledCameras, fullscreenStreamsPerPage]);
 
+  const closeFullscreenCamera = useCallback(() => setFullscreenCamera(null), []);
+
+  useEffect(() => {
+    if (!fullscreenCamera) return;
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') closeFullscreenCamera();
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [fullscreenCamera, closeFullscreenCamera]);
+
   const goToFullscreenPage = (page) => {
     const nextPage = (page + fullscreenPageCount) % fullscreenPageCount;
     setFullscreenPage(nextPage);
@@ -1618,7 +1631,7 @@ export default function LineCrossingLogs() {
           )}
           <button
             type="button"
-            onClick={() => setFullscreenCamera(null)}
+            onClick={closeFullscreenCamera}
             aria-label="Close fullscreen"
             style={{
               position: 'absolute',

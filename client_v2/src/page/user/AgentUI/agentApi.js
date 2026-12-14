@@ -24,6 +24,12 @@ export const agentApi = {
   get: (id) => api.get(endpoint(`/conversations/${encodeURIComponent(id)}`)).then(data),
   remove: (id) => api.delete(endpoint(`/conversations/${encodeURIComponent(id)}`)).then(data),
   send: (id, message, requestId, options) => api.post(endpoint(`/conversations/${encodeURIComponent(id)}/messages`), { request_id: requestId, message }, options).then(data),
+  sendImageMessage: (id, message, images, requestId) => api.post(endpoint(`/conversations/${encodeURIComponent(id)}/image-messages`), {
+    request_id: requestId, message, images,
+  }, { timeout: 95_000 }).then(data),
+  chatImage: (id, imageId, signal) => api.get(endpoint(`/conversations/${encodeURIComponent(id)}/images/${encodeURIComponent(imageId)}`), {
+    responseType: 'blob', signal,
+  }).then(data),
   run: (id, signal, timeout = 35_000) => api.get(endpoint(`/runs/${encodeURIComponent(id)}`), { timeout, signal }).then(data),
   cancel: (id) => api.post(endpoint(`/runs/${encodeURIComponent(id)}/cancel`)).then(data),
   recover: (id) => api.post(endpoint(`/runs/${encodeURIComponent(id)}/recover`)).then(data),
