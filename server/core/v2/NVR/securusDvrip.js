@@ -566,7 +566,9 @@ export async function openSecurusPlaybackSource({
             }
           }
         }
-        if (!stopped) assembler.finish();
+        // Once a complete keyframe has been emitted, let FFmpeg flush the
+        // usable video even if the recorder cut off the final frame.
+        if (!stopped) assembler.finish({ discardIncomplete: settledCodec });
         media.destroy();
         media = null;
       }

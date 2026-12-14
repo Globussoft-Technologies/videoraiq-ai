@@ -5,7 +5,7 @@
     "title": "EMP Surveillance API's — v2",
     "description": "API Documentation for v2 endpoints"
   },
-  "host": "localhost:5001",
+  "host": "dev-api.videoraiq.com",
   "basePath": "/",
   "schemes": [
     "http",
@@ -4697,6 +4697,16 @@
       }
     },
     "/api/v2/incidents/logs/machine-ops-detection": {
+      "get": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v2/incidents/logs/theft": {
       "get": {
         "description": "",
         "responses": {

@@ -18,11 +18,12 @@ export function createSecurusMediaAssembler() {
           if (buffered.length < 4) break;
           const type = buffered[3];
           if (buffered[0] !== 0 || buffered[1] !== 0 || buffered[2] !== 1
-              || ![0xfc, 0xfd, 0xfe, 0xfa, 0xf9].includes(type)) {
+              || ![0xfc, 0xfd, 0xfe, 0xf0, 0xfa, 0xf9].includes(type)) {
             throw new Error('Invalid Securus media frame header');
           }
           // Securus FD/FE keyframes have a 16-byte header; FC interframes
-          // have an 8-byte header. Audio/info are length-delimited too.
+          // have an 8-byte header. Non-video packets, including 0xF0 on
+          // some recorders, carry a 16-bit length in the 8-byte header.
           const keyframe = type === 0xfd || type === 0xfe;
           const headerSize = keyframe ? 16 : 8;
           if (buffered.length < headerSize) break;
@@ -51,8 +52,12 @@ export function createSecurusMediaAssembler() {
       }
       return frames;
     },
-    finish() {
-      if (frame || buffered.length) throw new Error('Incomplete Securus media frame');
+    finish({ discardIncomplete = false } = {}) {
+      if (!discardIncomplete && (frame || buffered.length)) {
+        throw new Error('Incomplete Securus media frame');
+      }
+      frame = null;
+      buffered = Buffer.alloc(0);
     },
   };
 }

@@ -355,6 +355,101 @@ describe("hybrid installer onboarding", () => {
 });
 
 
+describe("Securus Manage Cameras", () => {
+  it("returns from discovery and Save while stream registration is pending", async () => {
+    const stream = await import("../../../utils/rtspStream.js");
+    const admin = await makeAdmin(2);
+    const discoveredCamera = { channelId: "1", name: "Camera 1" };
+    const discover = vi.spyOn(NVRService, "_fetchCamerasFromNvr").mockResolvedValueOnce({
+      cameras: [discoveredCamera],
+    });
+    // This suite uses the local camera schema. Simulate the cloud camera write.
+    const createCamera = vi.spyOn(Channel, "create").mockResolvedValueOnce({
+      _id: new mongoose.Types.ObjectId(),
+      ...discoveredCamera,
+    });
+    let resolveRegistration;
+    const pendingRegistration = new Promise((resolve) => { resolveRegistration = resolve; });
+    const register = vi.spyOn(stream, "registerCameraStream").mockReturnValue(pendingRegistration);
+
+    try {
+      const onboarding = serviceCtx({ user_id: USER_ID, adminId: admin._id, body: {
+        brand: "securus", nvrName: "Test recorder", location: "HQ", ip: "192.0.2.1",
+        port: 80, rtspPort: 554, username: "admin", password: "test-password",
+      } });
+      await NVRService.registerAndFetchCameras(onboarding.req, onboarding.res, onboarding.next);
+      expect(onboarding.res.statusCode).toBe(201);
+      expect(payload(onboarding.res).data.cameras).toHaveLength(1);
+
+      const nvrId = payload(onboarding.res).data.nvr._id;
+      const camera = await makeCamera(nvrId, false);
+      const selection = serviceCtx({ user_id: USER_ID, body: {
+        nvrId: String(nvrId), cameraIds: [camera.localChannelId],
+      } });
+      await NVRService.addSelectedCameras(selection.req, selection.res, selection.next);
+      expect(selection.res.statusCode).toBe(200);
+      expect(payload(selection.res).data.cameraCount).toBe(1);
+      expect(register).toHaveBeenCalledTimes(2);
+    } finally {
+      resolveRegistration();
+      register.mockRestore();
+      createCamera.mockRestore();
+      discover.mockRestore();
+    }
+  }, 5000);
+
+  it.each([
+    ["securus", 25],
+    ["hikvision", 4],
+    ["prama", 4],
+    ["cpplus", 4],
+    ["dahua", 4],
+    ["tiandy", 4],
+    ["honeywell", 4],
+    ["uniview", 4],
+  ])("returns the expected camera list when %s discovery reports four channels", async (brand, expectedCount) => {
+    const { encrypt } = await import("../../../utils/cryptoUtils.js");
+    const stream = await import("../../../utils/rtspStream.js");
+    const nvr = await makeNvr({ brand, localNvrId: undefined });
+    const cameras = await Channel.insertMany(Array.from({ length: 25 }, (_, index) => ({
+      nvrId: nvr._id,
+      userId: USER_ID,
+      localChannelId: String(index + 1),
+      streamingPath: `stream/camera-${index + 1}/playlist.m3u8`,
+      name: `Camera ${index + 1}`,
+      isAdded: index !== 24,
+    })));
+    const findNvr = vi.spyOn(NVR, "findOne").mockResolvedValueOnce({
+      ...nvr.toObject(),
+      ip: encrypt("192.0.2.1"),
+      password: encrypt("test-password"),
+    });
+    const discover = vi.spyOn(NVRService, "_fetchCamerasFromNvr").mockResolvedValueOnce({
+      cameras: cameras.slice(0, 4).map((camera) => ({ channelId: camera.localChannelId, name: camera.name })),
+    });
+    const register = vi.spyOn(stream, "registerCameraStream").mockResolvedValue();
+
+    try {
+      const ctx = serviceCtx({ user_id: USER_ID, params: { nvrId: String(nvr._id) } });
+      await NVRService.editNvrCameras(ctx.req, ctx.res, ctx.next);
+
+      expect(ctx.res.statusCode).toBe(200);
+      const availableCameras = payload(ctx.res).data.availableCameras;
+      expect(availableCameras).toHaveLength(expectedCount);
+      expect(availableCameras).toEqual(expect.arrayContaining(cameras.slice(0, expectedCount).map((camera) => expect.objectContaining({
+        channelId: camera.localChannelId,
+        name: camera.name,
+        isAdded: camera.isAdded,
+        dbId: camera._id,
+      }))));
+    } finally {
+      register.mockRestore();
+      discover.mockRestore();
+      findNvr.mockRestore();
+    }
+  });
+});
+
 describe("hybrid playback routing", () => {
   it.each([true, false])("uses the owning server and camera ID (installer=%s)", async (installer) => {
     const { default: ChannelsService } = await import("../../../core/v2/channels/channels.service.js");

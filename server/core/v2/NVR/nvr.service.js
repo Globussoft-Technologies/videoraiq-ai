@@ -1177,7 +1177,8 @@ class NVRService {
       }
 
       // Tiandy NVR password fields are capped at 15 chars — store trimmed value so RTSP URLs authenticate correctly
-      const storedPassword = brand.toLowerCase() === "tiandy" ? password.slice(0, 15) : password;
+      const normalizedBrand = brand.toLowerCase();
+      const storedPassword = normalizedBrand === "tiandy" ? password.slice(0, 15) : password;
 
       // Save NVR
       const savedNvr = await NVR.create({
@@ -1188,7 +1189,7 @@ class NVRService {
         port,
         rtspPort,
         nvrName,
-        brand: brand.toLowerCase(),
+        brand: normalizedBrand,
         deviceName: camerasData.deviceInfo?.deviceName || "",
         model: camerasData.deviceInfo?.model || "",
         serialNumber: camerasData.deviceInfo?.serialNumber || "",
@@ -1215,15 +1216,18 @@ class NVRService {
           rtspChannels: cam.rtspChannels || [],
         });
 
-        try {
-          const uid = `${savedNvr._id}-${savedCam._id}`;
-          const rtspUrl = buildRTSPUrl(savedNvr, savedCam, "main");
-          await registerCameraStream(uid, rtspUrl, savedNvr?.userId);
-        } catch (streamError) {
-          // Channel had no stream ID (camera unreachable at discovery) — keep
-          // the camera saved so it shows up for retry, just skip registration.
-          logger.error(`Failed to register stream for camera ${savedCam._id}:`, streamError);
-        }
+        const registration = (async () => {
+          try {
+            const uid = `${savedNvr._id}-${savedCam._id}`;
+            const rtspUrl = buildRTSPUrl(savedNvr, savedCam, "main");
+            await registerCameraStream(uid, rtspUrl, savedNvr?.userId);
+          } catch (streamError) {
+            // Keep the saved camera available for retry if its preview fails.
+            logger.error(`Failed to register stream for camera ${savedCam._id}:`, streamError);
+          }
+        })();
+        // Securus camera discovery is complete even if preview registration is pending.
+        if (normalizedBrand !== "securus") await registration;
         savedCameras.push(savedCam);
       }
 
@@ -2321,7 +2325,7 @@ class NVRService {
       // camera's stream. Re-register every selected camera here; the
       // streaming server treats it as an idempotent upsert on the same uid.
       const newlySelected = isInstallerManaged(nvr) ? [] : allCameras.filter((cam) => selectedSet.has(channelKey(cam)));
-      await Promise.all(
+      const registrations = Promise.all(
         newlySelected.map(async (cam) => {
           try {
             const uid = `${nvr._id}-${cam._id}`;
@@ -2332,6 +2336,7 @@ class NVRService {
           }
         }),
       );
+      if (nvr.brand !== "securus") await registrations;
 
       // Fetch all updated cameras (including inactive for complete state)
       const cameras = await Camera.find({ nvrId }).setOptions({ includeInactive: true });
@@ -2480,6 +2485,25 @@ class NVRService {
         isAdded: addedMap.has(channelKey(cam)) ? addedMap.get(channelKey(cam)).isAdded : false,
         dbId: addedMap.has(channelKey(cam)) ? addedMap.get(channelKey(cam))._id : null,
       }));
+
+      if (String(nvr.brand || "").toLowerCase() === "securus") {
+        // Discovery can report fewer channels than are saved. Save submits the
+        // full selection, so include saved channels to preserve their state.
+        const listedChannels = new Set(availableCameras.map(channelKey));
+        for (const camera of addedCameras) {
+          const channelId = channelKey(camera);
+          if (!channelId || listedChannels.has(channelId)) continue;
+
+          availableCameras.push({
+            channelId,
+            name: camera.name,
+            rtspChannels: camera.rtspChannels,
+            isAdded: camera.isAdded,
+            dbId: camera._id,
+          });
+          listedChannels.add(channelId);
+        }
+      }
 
       return res.status(200).json(
         Response.userSuccessResp("Edit cameras retrieved successfully", { nvr, availableCameras }),
