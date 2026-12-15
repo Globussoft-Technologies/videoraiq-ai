@@ -20,9 +20,10 @@ export default function HygieneReports({ data, trend, cameraName, filters, today
   const scope = JSON.stringify([type, filters, sort]);
   const pagination = useSolderPagination(sorted, scope);
   const headers = Object.keys(rows[0] || {});
-  const period = `${filters.startDate} - ${filters.endDate}`;
+  const period = filters.startDate ? `${filters.startDate} - ${filters.endDate}` : 'Lifetime';
   const filename = `hygiene-${type}-${filters.startDate}-${filters.endDate}`;
   const periods = [
+    ['Lifetime', '', ''],
     ['Today', today, today],
     ['Yesterday', moment(today).subtract(1, 'day').format('YYYY-MM-DD'), moment(today).subtract(1, 'day').format('YYYY-MM-DD')],
     ['Last 7 days', moment(today).subtract(6, 'days').format('YYYY-MM-DD'), today],

@@ -1,3 +1,4 @@
+import { formatLogTime } from '@/pages/AttendanceLogs/components/timeUtils';
 import { getAccessTimes } from './accessTimes';
 import moment from 'moment-timezone';
 import * as XLSX from 'xlsx-js-style';
@@ -9,12 +10,6 @@ import { getAllAccessLogsDetails } from './Api';
 import { reportLogoOnDark as logoUrl, reportLogoOnLight, drawReportLogo, loadCustomReportLogo, REPORT_BRAND_NAME, drawBrandedReportBanner, reportPdfColor } from '@/lib/reportBranding';
 import { embedImagesInWorksheet } from '@/pages/LiveDemo/xlsxImageEmbed';
 
-const convertToUTC = (date, time, region) => {
-  if (!date || !time) return null;
-  const hasAmPm = /am|pm/i.test(time);
-  const format = hasAmPm ? 'YYYY-MM-DD hh:mm A' : 'YYYY-MM-DD HH:mm';
-  return moment.tz(`${date} ${time}`, format, region).utc().format('HH:mm');
-};
 
 const getSingleImageUrl = (item) => {
   const img =
@@ -85,8 +80,8 @@ const fetchAllForExport = async (params) => {
     region,
   } = params;
 
-  const utcFromTime = convertToUTC(startDate, fromTime, region);
-  const utcToTime = convertToUTC(startDate, toTime, region);
+  const apiFromTime = formatLogTime(startDate, fromTime, region);
+  const apiToTime = formatLogTime(startDate, toTime, region);
 
   const payload = {
     startDate,
@@ -102,7 +97,7 @@ const fetchAllForExport = async (params) => {
     employeeLocations,
     removeUnknown,
     isExport: true,
-    ...(fromTime && toTime && { fromTime: utcFromTime, toTime: utcToTime }),
+    ...(fromTime && toTime && { fromTime: apiFromTime, toTime: apiToTime }),
   };
 
   const res = await getAllAccessLogsDetails(payload);

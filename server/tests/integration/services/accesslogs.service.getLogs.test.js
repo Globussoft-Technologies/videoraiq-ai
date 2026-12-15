@@ -41,6 +41,9 @@ vi.mock("../../../socket.js", () => ({
 const { default: AccessLogsService } = await import(
   "../../../core/v1/accesslogs/accesslogs.service.js"
 );
+const { default: AccessLogsServiceV2 } = await import(
+  "../../../core/v2/accesslogs/accesslogs.service.js"
+);
 const { default: Admin } = await import(
   "../../../core/v1/admin/admin.model.js"
 );
@@ -155,6 +158,32 @@ async function seedLog({
 // ---------------------------------------------------------------------------
 // getLogs
 // ---------------------------------------------------------------------------
+describe("AccessLogsService (v2) lifetime history", () => {
+  it("returns older logs and applies the time-of-day filter to lifetime results", async () => {
+    const morning = new Date("2025-01-02T04:00:00.000Z");
+    const afternoon = new Date("2025-01-07T09:00:00.000Z");
+    for (const timestamp of [morning, afternoon]) {
+      const log = await seedLog({ timestamp });
+      await OptimizedAccessLogs.collection.updateOne(
+        { _id: log._id },
+        { $set: { createdAt: timestamp, lastCreatedAt: timestamp } },
+      );
+    }
+
+    const run = async (body) => {
+      const { req, res, next } = serviceCtx({ adminId: admin._id, body });
+      req.verified.userData["timezone"] = "Asia/Kolkata";
+      await AccessLogsServiceV2.getLogs(req, res, next);
+      expect(payload(res).status).toBe("success");
+      return payload(res).data;
+    };
+    expect((await run({ allTime: true })).total).toBe(2);
+    const filtered = await run({ allTime: true, fromTime: "09:00", toTime: "10:00" });
+    expect(filtered.total).toBe(1);
+    expect(filtered.usersLogs[0].lastCreatedAt).toEqual(morning);
+  });
+});
+
 describe("AccessLogsService.getLogs", () => {
   it("returns 400 when adminId is missing", async () => {
     const { req, res, next } = serviceCtx({ body: {} });

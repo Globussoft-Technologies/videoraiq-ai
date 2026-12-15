@@ -16,7 +16,10 @@ const jsonHeaders = () => ({
 export const getAllAccessLogsDetails = async (data) => {
   const { sortField, sortOrder, ...bodyData } = data;
   const url = `${HOST}/accessLogs/get?sortField=${sortField}&sortOrder=${sortOrder}`;
-  return axios.post(url, bodyData, { headers: jsonHeaders() });
+  return axios.post(url, {
+    ...bodyData,
+    ...(!bodyData.startDate && !bodyData.endDate && { allTime: true }),
+  }, { headers: jsonHeaders() });
 };
 
 /** Departments list for the filter dropdown. */

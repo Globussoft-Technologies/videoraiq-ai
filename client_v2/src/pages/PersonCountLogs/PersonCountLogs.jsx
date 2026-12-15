@@ -53,8 +53,8 @@ const PersonCountLogs = () => {
   const [error, setError] = useState(null);
   const [totalCount, setTotalCount] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
-  const [startDate, setStartDate] = useState(() => initialFilter.date || moment().format('YYYY-MM-DD'));
-  const [endDate, setEndDate] = useState(() => initialFilter.date || moment().format('YYYY-MM-DD'));
+  const [startDate, setStartDate] = useState(() => initialFilter.date || '');
+  const [endDate, setEndDate] = useState(() => initialFilter.date || '');
 
   // NVR / Camera filter — lets the user pick specific camera(s) instead of
   // relying on pagination to happen to surface them.
@@ -223,12 +223,6 @@ const PersonCountLogs = () => {
               let e = range.end ? toIso(range.end) : null;
               if (s && !e) e = s;
               if (!s && e) s = e;
-              // Clearing resets to today (empty dates would return all data).
-              if (!s && !e) {
-                const today = moment().format('YYYY-MM-DD');
-                s = today;
-                e = today;
-              }
               setStartDate(s);
               setEndDate(e);
             }}

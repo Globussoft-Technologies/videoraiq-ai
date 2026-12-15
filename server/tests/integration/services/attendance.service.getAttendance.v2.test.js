@@ -242,6 +242,30 @@ describe("AttendanceService (v2) getAttendance", () => {
     expect(data.statusCounts.checkoutLogs).toBe(1);
   });
 
+  it("includes older attendance when lifetime is selected and honors an explicit day", async () => {
+    const seeded = await seed();
+    const older = new Date("2025-01-02T10:00:00.000Z");
+    const newer = new Date("2025-01-07T10:00:00.000Z");
+    for (const date of [older, newer]) {
+      await seedAttendance(seeded, {
+        createdAt: date,
+        checkinAt: date,
+        checkoutAt: new Date(date.getTime() + 3600000),
+      });
+    }
+
+    const lifetime = serviceCtx({ adminId: seeded.admin._id, query: { allTime: "true" } });
+    await AttendanceService.getAttendance(lifetime.req, lifetime.res);
+    expect(payload(lifetime.res).data.attendanceLogs).toHaveLength(2);
+
+    const dated = serviceCtx({
+      adminId: seeded.admin._id,
+      query: { startDate: "2025-01-02", endDate: "2025-01-02" },
+    });
+    await AttendanceService.getAttendance(dated.req, dated.res);
+    expect(payload(dated.res).data.attendanceLogs).toHaveLength(1);
+  });
+
   it("filters by name (case-insensitive regex on employee.fullName) without affecting status tile counts", async () => {
     const seeded = await seed();
     await seedAttendance(seeded);

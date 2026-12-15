@@ -657,7 +657,7 @@ async getLogs(req, res, next) {
           return res.status(400).json(Response.errorResp("Missing adminId"));
         }
 
-        let { skip = 0, limit = 10, startDate, endDate, searchQuery, departmentIds, channelIds, nvrIds ,removeUnknown, fromTime, toTime,isExport=false,employeeLocations=[],tag,liveDemoData,videoId} = req.body;
+        let { skip = 0, limit = 10, startDate, endDate, searchQuery, departmentIds, channelIds, nvrIds ,removeUnknown, fromTime, toTime,isExport=false,employeeLocations=[],tag,liveDemoData,videoId,allTime} = req.body;
         const shouldRemoveUnknown = ["true", true, 1, "1", "yes"].includes(removeUnknown);
         skip = Number(skip);
         limit = Number(limit);
@@ -686,6 +686,7 @@ async getLogs(req, res, next) {
 
         let { sortOrder = "desc", sortField = "lastCreatedAt" } = req.query;
 
+        const lifetime = allTime === true && !startDate && !endDate;
         const formattedFromTime = fromTime ? fromTime.padStart(5, "0") : null;
         const formattedToTime = toTime ? toTime.padStart(5, "0") : null;
 
@@ -796,10 +797,10 @@ async getLogs(req, res, next) {
               ...(videoId && mongoose.Types.ObjectId.isValid(videoId)
                 ? { videoId: new ObjectId(videoId) }
                 : {}),
-              createdAt: {
+              ...(lifetime ? {} : { createdAt: {
                 $gte: !startDate ? moment.tz(timezone).startOf("day").toDate() : moment.tz(startDate, timezone).startOf("day").toDate(),
                 $lte: !endDate ? moment.tz(timezone).endOf("day").toDate() : moment.tz(endDate, timezone).endOf("day").toDate()
-              },
+              } }),
               // Both the empty-sessions check and the session-time filter read
               // the indexed field when sessions aren't being filtered.
               ...(sessionFilterActive ? {} : {
@@ -860,6 +861,14 @@ async getLogs(req, res, next) {
           if (fromDateTime && toDateTime) {
             pipeline.push({ $match: { lastCreatedAt: { $gte: fromDateTime, $lte: toDateTime } } });
           }
+        }
+
+        if (lifetime && formattedFromTime && formattedToTime) {
+          const timeOfDay = { $dateToString: { format: "%H:%M", date: "$lastCreatedAt", timezone } };
+          pipeline.push({ $match: { $expr: { $and: [
+            { $gte: [timeOfDay, formattedFromTime] },
+            { $lte: [timeOfDay, formattedToTime] },
+          ] } } });
         }
 
         // Add sorting and pagination

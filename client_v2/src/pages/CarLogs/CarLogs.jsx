@@ -327,7 +327,6 @@ const getVehicleNumbers = (search) =>
 
 const CarLogs = () => {
   const displayTitle = useDetectionLabels().logPermission('carLogs');
-  const todayISO = moment().format('YYYY-MM-DD');
   const maxDateDefault = useMemo(() => moment().endOf('day').toDate(), []);
 
   const [rows, setRows] = useState([]);
@@ -339,8 +338,8 @@ const CarLogs = () => {
   const [sortField, setSortField] = useState('');
   const [sortOrder, setSortOrder] = useState('');
   const [searchInput, setSearchInput] = useState('');
-  const [startDate, setStartDate] = useState(todayISO);
-  const [endDate, setEndDate] = useState(todayISO);
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [nvrList, setNvrList] = useState([]);
   const [cameraList, setCameraList] = useState([]);
   const [nvrIds, setNvrIds] = useState([]);
@@ -927,10 +926,6 @@ const CarLogs = () => {
           let e = end ? toIso(end) : null;
           if (s && !e) e = s;
           if (!s && e) s = e;
-          if (!s && !e) {
-            s = todayISO;
-            e = todayISO;
-          }
           if (moment(s).isAfter(moment(e))) {
             const tmp = s;
             s = e;

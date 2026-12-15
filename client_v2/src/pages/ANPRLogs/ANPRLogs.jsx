@@ -501,13 +501,6 @@ const ANPRLogs = () => {
           let e = end ? toIso(end) : null;
           if (s && !e) e = s;
           if (!s && e) s = e;
-          // Clearing the range resets to "today" instead of an empty filter
-          // (empty dates make the backend return all/incoming data).
-          if (!s && !e) {
-            const today = moment().format('YYYY-MM-DD');
-            s = today;
-            e = today;
-          }
           if (moment(s).isAfter(moment(e))) {
             const tmp = s;
             s = e;

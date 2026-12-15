@@ -20,6 +20,7 @@ const TYPES = [
   ['total', 'Total report', 'Box details and packing times for the selected cameras'],
 ];
 const rangeLabel = (range, timezone) => {
+  if (!range.startDate) return 'Lifetime';
   const start = moment.tz(range.startDate, timezone).format('DD MMM YYYY');
   const end = moment.tz(range.endDate, timezone).format('DD MMM YYYY');
   return start === end ? start : start + ' – ' + end;
@@ -27,7 +28,7 @@ const rangeLabel = (range, timezone) => {
 const presets = (today, timezone) => {
   const end = moment.tz(today, timezone).startOf('day');
   const make = (title, start, finish) => ({ title, startDate: start.format('YYYY-MM-DD'), endDate: finish.format('YYYY-MM-DD') });
-  return [make('Today', end.clone(), end.clone()), make('Yesterday', end.clone().subtract(1, 'day'), end.clone().subtract(1, 'day')), make('Last 7 days', end.clone().subtract(6, 'days'), end.clone()), make('This month', end.clone().startOf('month'), end.clone())];
+  return [{ title: 'Lifetime', startDate: '', endDate: '' }, make('Today', end.clone(), end.clone()), make('Yesterday', end.clone().subtract(1, 'day'), end.clone().subtract(1, 'day')), make('Last 7 days', end.clone().subtract(6, 'days'), end.clone()), make('This month', end.clone().startOf('month'), end.clone())];
 };
 
 const timeToMinutes = (value) => {

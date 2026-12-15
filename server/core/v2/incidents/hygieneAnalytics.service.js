@@ -45,16 +45,17 @@ export function hygieneQuery(req) {
   const today = moment.tz(timezone).format('YYYY-MM-DD');
   const { startDate = today, endDate = startDate, camera = '', zone = '', category = '', severity = '', status = '', page = '1' } = req.query || {};
   if (typeof startDate !== 'string' || typeof endDate !== 'string') throw invalid('Invalid dates.');
+  const allTime = startDate === '' && endDate === '';
   const start = moment.tz(startDate, 'YYYY-MM-DD', true, timezone);
   const end = moment.tz(endDate, 'YYYY-MM-DD', true, timezone);
-  if (!start.isValid() || !end.isValid() || end.isBefore(start) || end.diff(start, 'days') > 365) throw invalid('Choose a valid date range of up to 366 days.');
+  if (!allTime && (!start.isValid() || !end.isValid() || end.isBefore(start) || end.diff(start, 'days') > 365)) throw invalid('Choose a valid date range of up to 366 days.');
   if (camera && !validId(camera)) throw invalid('Invalid camera.');
   if (typeof zone !== 'string' || zone.length > 200) throw invalid('Invalid zone.');
   if (category && !HYGIENE_CATEGORIES.includes(category)) throw invalid('Invalid category.');
   if (severity && !['low', 'moderate', 'high'].includes(severity)) throw invalid('Invalid severity.');
   if (status && !['open', 'resolved'].includes(status)) throw invalid('Invalid status.');
   if (!/^\d+$/.test(String(page)) || Number(page) < 1 || Number(page) > 100000) throw invalid('Invalid page.');
-  const base = { userId, incidentType: 'hygieneSanitationFoodSafetyDetection', timeOfIncident: { $gte: start.startOf('day').toDate(), $lte: end.endOf('day').toDate() } };
+  const base = { userId, incidentType: 'hygieneSanitationFoodSafetyDetection', ...(!allTime && { timeOfIncident: { $gte: start.startOf('day').toDate(), $lte: end.endOf('day').toDate() } }) };
   const authorized = req?.verified?.authorizedChannel?.channels;
   if (Array.isArray(authorized)) base.channelId = { $in: authorized.map(String).filter(validId).map(objectId) };
   // Keep the authorization predicate even when a caller chooses a camera.

@@ -71,18 +71,27 @@ describe("solder line panels and overview", () => {
     await SolderLineService.getSolderLine(ctx.req, ctx.res, ctx.next);
     const data = payload(ctx.res).data;
 
-    expect(data.pointsPerZone).toBe(3);
+    expect(data.pointsPerPanel).toBe(6);
     expect(data.stations.map((s) => s._id)).toEqual([channel._id.toString()]);
     expect(data.absences).toHaveLength(1);
-    expect(data.missed).toEqual([expect.objectContaining({ panelId: "PNL-0002", zone: "worker_zone_right", done: 2 })]);
+    expect(data.missed).toEqual([expect.objectContaining({ panelId: "PNL-0002", missedJoints: 1 })]);
     expect(data.hourly).toEqual([{
       channelId: channel._id.toString(),
       hour: "2026-10-07T06",
       panels: 2,
+      requiredJoints: 12,
+      missedJoints: 1,
       zones: expect.arrayContaining([
-        { zone: "worker_zone_left", joints: 6, solderSec: 26.3, missed: 0 },
-        { zone: "worker_zone_right", joints: 5, solderSec: 22.8, missed: 1 },
+        { zone: "worker_zone_left", joints: 6, solderSec: 26.3 },
+        { zone: "worker_zone_right", joints: 5, solderSec: 22.8 },
       ]),
     }]);
+
+    await record(panel("PNL-PREVIOUS", "2026-09-03T00:40:00Z", [14.3, 3], [12.8, 3]));
+    const lifetime = serviceCtx({ user_id: admin.user_id, adminId: admin._id, query: { startDate: "", endDate: "" } });
+    await SolderLineService.getSolderLine(lifetime.req, lifetime.res, lifetime.next);
+    const history = payload(lifetime.res).data;
+    expect(history.startDate).toBe("2026-09-03");
+    expect(history.panels.map(({ panelId }) => panelId)).toEqual(["PNL-PREVIOUS", "PNL-0001", "PNL-0002"]);
   });
 });

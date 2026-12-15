@@ -17,7 +17,7 @@ import AutoRefreshComponent from '@/pages/AttendanceLogs/components/AutoRefreshC
 import LogEmployeeProfileDialog from '@/pages/AttendanceLogs/components/LogEmployeeProfileDialog';
 import ActionCameraPreview from '@/pages/AttendanceLogs/components/ActionCameraPreview';
 
-import { initialState, reducer, todayISO, maxDateDefault, mapAccessLog } from './taggedState';
+import { initialState, reducer, maxDateDefault, mapAccessLog } from './taggedState';
 import { buildColumns, renderAccessCard } from './taggedColumns';
 import { handleTaggedExport } from './taggedExport';
 import {
@@ -49,8 +49,8 @@ const TaggedUsers = () => {
 
   const [state, dispatch] = useReducer(reducer, {
     ...initialState,
-    startDate: todayISO,
-    endDate: todayISO,
+    startDate: '',
+    endDate: '',
   });
 
   const [autoRefresh, setAutoRefresh] = useState(() => {

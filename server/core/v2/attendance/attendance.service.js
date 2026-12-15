@@ -990,13 +990,16 @@ class AttendanceService {
       const matchStage = { user: new mongoose.Types.ObjectId(userId) };
 
       const shiftTimezone = await resolveShiftTimezone(adminId, getRequestTimezone(req));
-      const start = startDate
-        ? moment.tz(startDate, "YYYY-MM-DD", shiftTimezone).startOf("day").toDate()
-        : moment.tz(shiftTimezone).startOf("day").toDate();
-      const end = endDate
-        ? moment.tz(endDate, "YYYY-MM-DD", shiftTimezone).endOf("day").toDate()
-        : moment(start).tz(shiftTimezone).endOf("day").toDate();
-      matchStage.createdAt = { $gte: start, $lte: end };
+      const lifetime = req.query.allTime === "true" && !startDate && !endDate;
+      if (!lifetime) {
+        const start = startDate
+          ? moment.tz(startDate, "YYYY-MM-DD", shiftTimezone).startOf("day").toDate()
+          : moment.tz(shiftTimezone).startOf("day").toDate();
+        const end = endDate
+          ? moment.tz(endDate, "YYYY-MM-DD", shiftTimezone).endOf("day").toDate()
+          : moment(start).tz(shiftTimezone).endOf("day").toDate();
+        matchStage.createdAt = { $gte: start, $lte: end };
+      }
 
       // Apply the location filtering restriction if employeeLocations is provided
       if (employeeLocations?.length) {
@@ -1349,6 +1352,7 @@ class AttendanceService {
                                 {
                                   $dateToString: {
                                     format: "%H:%M",
+                                    ...(lifetime && { timezone: getRequestTimezone(req) }),
                                     date:
                                       timeType === "checkout"
                                         ? "$lastCheckOut"
@@ -1367,6 +1371,7 @@ class AttendanceService {
                                 {
                                   $dateToString: {
                                     format: "%H:%M",
+                                    ...(lifetime && { timezone: getRequestTimezone(req) }),
                                     date:
                                       timeType === "checkout"
                                         ? "$lastCheckOut"

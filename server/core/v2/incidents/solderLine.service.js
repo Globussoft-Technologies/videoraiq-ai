@@ -62,10 +62,11 @@ class SolderLineService {
 
       const timezone = getRequestTimezone(req);
       const today = momentTZ.tz(timezone).format("YYYY-MM-DD");
-      const { startDate = today, endDate = startDate } = req.query || {};
+      const { startDate: requestedStart = today, endDate: requestedEnd = requestedStart } = req.query || {};
+      const allTime = requestedStart === "" && requestedEnd === "";
       const range = {
-        $gte: momentTZ.tz(startDate, timezone).startOf("day").toDate(),
-        $lte: momentTZ.tz(endDate, timezone).endOf("day").toDate(),
+        $gte: momentTZ.tz(requestedStart, timezone).startOf("day").toDate(),
+        $lte: momentTZ.tz(requestedEnd, timezone).endOf("day").toDate(),
       };
       const authorized = req?.verified?.authorizedChannel?.channels;
       const scope = Array.isArray(authorized) ? { $in: toObjectIds(authorized) } : null;
@@ -73,7 +74,7 @@ class SolderLineService {
       const [events, throughput, latestPanels, panelRecords] = await Promise.all([
         DeskSolarShoulderDetectionIncident.find({
           userId,
-          timeOfIncident: range,
+          ...(!allTime && { timeOfIncident: range }),
           ...(scope && { channelId: scope }),
         })
           .select("eventType zone zones panelId requiredJoints timeOfIncident returnedAt durationSec Image description channelId personCount capacity thresholdSec")
@@ -81,7 +82,7 @@ class SolderLineService {
           .limit(MAX_EVENTS)
           .lean(),
         SolderPanel.aggregate([
-          { $match: { userId, time: range, ...(scope && { channelId: scope }) } },
+          { $match: { userId, ...(!allTime && { time: range }), ...(scope && { channelId: scope }) } },
           { $set: { hour: { $dateToString: { format: "%Y-%m-%dT%H", date: "$time", timezone } },
             panelRequired: { $ifNull: ["$requiredJoints", DEFAULT_REQUIRED_JOINTS] },
             panelMissed: { $max: [0, { $subtract: [{ $ifNull: ["$requiredJoints", DEFAULT_REQUIRED_JOINTS] }, { $sum: "$zones.done" }] }] },
@@ -103,7 +104,7 @@ class SolderLineService {
           },
         ]),
         SolderPanel.aggregate([
-          { $match: { userId, time: range, ...(scope && { channelId: scope }) } },
+          { $match: { userId, ...(!allTime && { time: range }), ...(scope && { channelId: scope }) } },
           { $sort: { time: -1, _id: -1 } },
           { $group: { _id: "$channelId", panel: { $first: "$$ROOT" } } },
           // Older panel samples did not store their snapshot. Retrieve only
@@ -125,7 +126,7 @@ class SolderLineService {
           } },
           { $project: { _id: 1, "panel._id": 1, "panel.panelId": 1, "panel.time": 1, "panel.zones": 1, "panel.Image": 1, "panel.requiredJoints": 1, incidentImage: { $arrayElemAt: ["$snapshot.Image", 0] } } },
         ]),
-        SolderPanel.find({ userId, time: range, ...(scope && { channelId: scope }) })
+        SolderPanel.find({ userId, ...(!allTime && { time: range }), ...(scope && { channelId: scope }) })
           .select('channelId panelId time zones Image requiredJoints')
           .sort({ time: 1, _id: 1 }).limit(MAX_EVENTS + 1).lean(),
       ]);
@@ -206,6 +207,12 @@ class SolderLineService {
       );
       stations.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 
+      const orderedHourly = [...hourly.values()].sort((a, b) => a.hour.localeCompare(b.hour));
+      const firstEventDate = events.length ? momentTZ.tz(events[0].timeOfIncident, timezone).format("YYYY-MM-DD") : today;
+      const firstPanelDate = orderedHourly[0]?.hour.slice(0, 10) || today;
+      const startDate = allTime ? [firstEventDate, firstPanelDate].sort()[0] : requestedStart;
+      const endDate = allTime ? today : requestedEnd;
+
       return res.status(200).send(
         Response.userSuccessResp("Solder line fetched successfully", {
           timezone,
@@ -216,7 +223,7 @@ class SolderLineService {
           absences,
           missed,
           panels,
-          hourly: [...hourly.values()].sort((a, b) => a.hour.localeCompare(b.hour)),
+          hourly: orderedHourly,
           truncated: events.length >= MAX_EVENTS || panelRecords.length > MAX_EVENTS,
         }),
       );

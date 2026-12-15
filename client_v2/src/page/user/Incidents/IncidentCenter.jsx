@@ -3,7 +3,6 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import moment from 'moment-timezone';
-import { nowInConfiguredTimezone } from '../../../utils/timezone';
 import { Search, X, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowUpDown, ArrowUp, ArrowDown, SlidersHorizontal, Maximize2, Minimize2, Flag, Trash2, Check, Clock, Car, Building2, CalendarClock, Hash, Server, Video, Minus, Plus, RotateCcw, LayoutGrid, List, FileText, FileSpreadsheet, Loader2, ImageOff, PlayCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { AsyncBoundary } from '../../../components/States';
@@ -1778,8 +1777,8 @@ export default function IncidentCenter() {
   const showsCashZoneRole = detTypes.has(CASH_MOVEMENT_INCIDENT);
   const [sevSet,     setSevSet]     = useState(() => new Set(initialSeverityFilter ? [initialSeverityFilter] : []));
   const [statusSet,  setStatusSet]  = useState(() => new Set(initialStatusFilter ? [initialStatusFilter] : []));
-  const [dateFrom,   setDateFrom]   = useState(() => initialAllTime ? '' : initialDate || nowInConfiguredTimezone().format('YYYY-MM-DD'));
-  const [dateTo,     setDateTo]     = useState(() => initialAllTime ? '' : initialDate || nowInConfiguredTimezone().format('YYYY-MM-DD'));
+  const [dateFrom,   setDateFrom]   = useState(() => initialAllTime ? '' : initialDate || '');
+  const [dateTo,     setDateTo]     = useState(() => initialAllTime ? '' : initialDate || '');
   const [nvrIds,     setNvrIds]     = useState(() => location.state?.nvrId ? [location.state.nvrId] : []);
   const [channelIds, setChannelIds] = useState([]);
   const [deptIds,    setDeptIds]    = useState([]);

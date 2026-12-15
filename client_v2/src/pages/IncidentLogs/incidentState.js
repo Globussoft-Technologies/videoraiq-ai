@@ -1,5 +1,3 @@
-import moment from 'moment-timezone';
-
 export const IST_ZONE = 'Asia/Kolkata';
 
 export const styles = {
@@ -20,8 +18,8 @@ export const initialState = {
 
   // search / date
   searchInput: '',
-  startDate: moment().format('YYYY-MM-DD'),
-  endDate: moment().format('YYYY-MM-DD'),
+  startDate: '',
+  endDate: '',
 
   // NVR / channel
   nvrList: [],

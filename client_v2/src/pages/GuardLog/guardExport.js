@@ -20,6 +20,7 @@ const prepareLogs = (channels) => {
       const [inTime, outTime] = timeRange.split(' - ');
       finalLogs.push({
         channelId: channel.channelId,
+        date: channel.date,
         inTime,
         outTime,
         duration: calculateDuration(inTime, outTime),
@@ -46,6 +47,7 @@ export const downloadLogsExcel = async (channels, selectedDate, displayTitle) =>
   Object.keys(grouped).forEach((camera) => {
     const data = grouped[camera].map((log, index) => ({
       Camera: index === 0 ? camera : '',
+      Date: log.date,
       'IN Time': log.inTime,
       'OUT Time': log.outTime,
       Duration: log.duration,
@@ -64,6 +66,6 @@ export const downloadLogsExcel = async (channels, selectedDate, displayTitle) =>
     XLSX.utils.book_append_sheet(workbook, worksheet, safeSheetName);
   });
 
-  XLSX.writeFile(workbook, `camera_logs_${selectedDate}.xlsx`);
+  XLSX.writeFile(workbook, `camera_logs_${selectedDate || 'lifetime'}.xlsx`);
   return true;
 };

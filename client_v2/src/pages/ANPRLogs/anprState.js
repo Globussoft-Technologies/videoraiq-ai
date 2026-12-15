@@ -1,5 +1,3 @@
-import moment from 'moment-timezone';
-
 export const REFRESH_KEY = 'anpr_auto_refresh_enabled';
 export const INTERVAL_KEY = 'anpr_auto_refresh_interval';
 
@@ -23,8 +21,8 @@ export const initialState = {
 
   // search / date
   searchInput: '',
-  startDate: moment().format('YYYY-MM-DD'),
-  endDate: moment().format('YYYY-MM-DD'),
+  startDate: '',
+  endDate: '',
 
   // NVR / channel
   nvrList: [],

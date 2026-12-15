@@ -1,3 +1,5 @@
+import moment from 'moment-timezone';
+
 // Generate hour options (1-12 for 12-hour format)
 export const generateHourOptions = () => {
   const options = [];
@@ -49,4 +51,15 @@ export const formatTime = (hour, minute, period) => {
     return `${h}:${m} ${period}`;
   }
   return '';
+};
+
+// Dated requests keep the existing UTC API contract. Lifetime requests send
+// local time so each historical record uses the applicable timezone offset.
+export const formatLogTime = (date, time, timezone) => {
+  if (!time) return '';
+  const format = /am|pm/i.test(time) ? 'hh:mm A' : 'HH:mm';
+  const value = date
+    ? moment.tz(date + ' ' + time, 'YYYY-MM-DD ' + format, timezone).utc()
+    : moment(time, format, true);
+  return value.isValid() ? value.format('HH:mm') : '';
 };

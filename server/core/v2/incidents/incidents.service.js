@@ -3067,13 +3067,16 @@ class IncidentsService {
         );
       }
 
-      //startDate from start of the day enddate is till end of the day
-     let startDate, endDate;
-      startDate = new Date(date);
-      endDate = new Date(date);
-      startDate.setHours(0, 0, 0, 0);
-      endDate.setHours(23, 59, 59, 999);
-      
+      const allTime = req.body.allTime === true && !date;
+      const timezone = getRequestTimezone(req);
+      const day = momentTZ.tz(date ?? "", timezone);
+      const groupId = allTime ? {
+        camera: "$channelId",
+        date: { $dateToString: { format: "%Y-%m-%d", date: "$timeOfIncident", timezone } },
+      } : "$channelId";
+      const dateFilter = allTime ? {} : {
+        timeOfIncident: { $gte: day.clone().startOf("day").toDate(), $lte: day.endOf("day").toDate() },
+      };
 
       let isAdminExist = await adminModel.findOne({ _id: data.adminId });
       if (!isAdminExist) {
@@ -3098,10 +3101,7 @@ class IncidentsService {
         $match: {
           userId: isAdminExist.user_id.toString(),
           incidentType: "deskAbsence",
-          timeOfIncident: {
-            $gte: new Date(startDate),
-            $lte: new Date(endDate),
-          },
+          ...dateFilter,
         },
       },
       // lookup nvr with limited details
@@ -3181,7 +3181,7 @@ class IncidentsService {
       // group by only cameraId and give other data
       {
         $group: {
-          _id: "$channelId",
+          _id: groupId,
           incidents: { $push: "$$ROOT" },
 
         },
@@ -3194,6 +3194,7 @@ class IncidentsService {
       //     incidents: 1,
       //   },
       // },
+      ...(allTime ? [{ $sort: { "_id.date": -1, "_id.camera": 1 } }] : []),
       ...(!exportMode ? [{ $skip: parseInt(skip) }, { $limit: parseInt(limit) }] : []),
     ];
 
@@ -3273,10 +3274,7 @@ const result = await Incident.aggregate(pipeline);
           $match: {
             userId: isAdminExist.user_id.toString(),
             incidentType: "deskAbsence",
-            timeOfIncident: {
-              $gte: new Date(startDate),
-              $lte: new Date(endDate),
-            },
+            ...dateFilter,
           },
         },
         // lookup nvr with limited details and lookup department which is in channel
@@ -3329,7 +3327,7 @@ const result = await Incident.aggregate(pipeline);
         { $match: searchCondition },
         {
           $group: {
-            _id: "$channelId",
+            _id: groupId,
           },
         },
         { $count: "totalCount" },
@@ -3358,13 +3356,16 @@ const result = await Incident.aggregate(pipeline);
         );
       }
 
-      //startDate from start of the day enddate is till end of the day
-     let startDate, endDate;
-      startDate = new Date(date);
-      endDate = new Date(date);
-      startDate.setHours(0, 0, 0, 0);
-      endDate.setHours(23, 59, 59, 999);
-      
+      const allTime = req.body.allTime === true && !date;
+      const timezone = getRequestTimezone(req);
+      const day = momentTZ.tz(date ?? "", timezone);
+      const groupId = allTime ? {
+        camera: "$channelId",
+        date: { $dateToString: { format: "%Y-%m-%d", date: "$timeOfIncident", timezone } },
+      } : "$channelId";
+      const dateFilter = allTime ? {} : {
+        timeOfIncident: { $gte: day.clone().startOf("day").toDate(), $lte: day.endOf("day").toDate() },
+      };
 
       let isAdminExist = await adminModel.findOne({ _id: data.adminId });
       if (!isAdminExist) {
@@ -3387,10 +3388,7 @@ const result = await Incident.aggregate(pipeline);
     const matchStage = {
           userId: isAdminExist.user_id.toString(),
           incidentType: "guardAbsence",
-          timeOfIncident: {
-            $gte: new Date(startDate),
-            $lte: new Date(endDate),
-          },
+          ...dateFilter,
         };
 
       // Filter by nvrIds
@@ -3494,7 +3492,7 @@ const result = await Incident.aggregate(pipeline);
       // group by only cameraId and give other data
       {
         $group: {
-          _id: "$channelId",
+          _id: groupId,
           incidents: { $push: "$$ROOT" },
 
         },
@@ -3507,6 +3505,7 @@ const result = await Incident.aggregate(pipeline);
       //     incidents: 1,
       //   },
       // },
+      ...(allTime ? [{ $sort: { "_id.date": -1, "_id.camera": 1 } }] : []),
       ...(!exportMode ? [{ $skip: parseInt(skip) }, { $limit: parseInt(limit) }] : []),
     ];
 
@@ -3515,7 +3514,7 @@ const result = await Incident.aggregate(pipeline);
 
 const result = await Incident.aggregate(pipeline);
 
-console.log(result,'result');
+
 
 
     // Calculate total presence and absence time based on actual incidents
@@ -3638,7 +3637,7 @@ console.log(result,'result');
         { $match: searchCondition },
         {
           $group: {
-            _id: "$channelId",
+            _id: groupId,
           },
         },
         { $count: "totalCount" },

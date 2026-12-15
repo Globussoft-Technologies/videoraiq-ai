@@ -91,10 +91,7 @@ export default function DoorAccessLogs() {
   const { timezone } = useTimezone();
   const [tab, setTab] = useState('authorized');
   const [sort, setSort] = useState({ sortField: 'timeOfIncident', sortOrder: 'desc' });
-  const [dates, setDates] = useState(() => {
-    const day = moment.tz(timezone).format('YYYY-MM-DD');
-    return { startDate: day, endDate: day };
-  });
+  const [dates, setDates] = useState({ startDate: '', endDate: '' });
   const [filters, setFilters] = useState({});
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -368,7 +365,7 @@ export default function DoorAccessLogs() {
         recentlyViewedId={photo || profile ? null : recentlyViewed.id}
         recentlyViewedPulse={recentlyViewed.pulse}
         startDate={startDate} endDate={endDate} datePickerVariant="preset" onDateRangeChange={({ start, end }) => {
-          const firstDay = start ? moment(start).format('YYYY-MM-DD') : moment.tz(timezone).format('YYYY-MM-DD');
+          const firstDay = start ? moment(start).format('YYYY-MM-DD') : '';
           setDates({ startDate: firstDay, endDate: end ? moment(end).format('YYYY-MM-DD') : firstDay });
           setPage(1);
         }} attendanceLogsCount={result.totalCount} currentPage={page} setCurrentPage={setPage}

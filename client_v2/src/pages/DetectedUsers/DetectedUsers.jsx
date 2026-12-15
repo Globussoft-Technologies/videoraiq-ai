@@ -37,11 +37,7 @@ const DetectedUsers = () => {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 400);
 
-  // Date-range filter (by group latestCreatedAt). Defaults to today.
-  const [dateRange, setDateRange] = useState(() => {
-    const today = new Date();
-    return { start: today, end: today };
-  });
+  const [dateRange, setDateRange] = useState({ start: null, end: null });
   const startDate = dateRange.start ? moment(dateRange.start).format('YYYY-MM-DD') : '';
   const endDate = dateRange.end ? moment(dateRange.end).format('YYYY-MM-DD') : '';
 

@@ -38,7 +38,7 @@ export default function HygieneAnalytics() {
   const tab = TABS.some(t => t.id === params.get('tab')) ? params.get('tab') : 'overview';
   const timezone = getConfiguredTimezone();
   const today = moment.tz(timezone).format('YYYY-MM-DD');
-  const [filters, setFilters] = useState(() => ({ startDate: moment.tz(timezone).subtract(6, 'days').format('YYYY-MM-DD'), endDate: today, camera: '', zone: '', category: '', severity: '', status: '' }));
+  const [filters, setFilters] = useState(() => ({ startDate: '', endDate: '', camera: '', zone: '', category: '', severity: '', status: '' }));
   const [page, setPage] = useState(1);
   const [reportType, setReportType] = useState('categories');
   const [data, setData] = useState(null);
@@ -108,7 +108,7 @@ export default function HygieneAnalytics() {
   }, [filters, page]);
   useEffect(() => { load(); return () => request.current?.abort(); }, [load]);
   useEffect(() => {
-    if (filters.endDate < today) return undefined;
+    if (filters.endDate && filters.endDate < today) return undefined;
     const timer = setInterval(() => { if (!document.hidden) load(true); }, 30000);
     return () => clearInterval(timer);
   }, [load, filters.endDate, today]);
@@ -118,6 +118,7 @@ export default function HygieneAnalytics() {
   const cameraName = id => cameras.find(c => c.id === String(id))?.name || 'Unavailable camera';
   const trend = useMemo(() => {
     if (!data) return [];
+    if (!filters.startDate) return data.trend || [];
     const rows = new Map(data.trend.map(row => [row._id, row]));
     const values = [];
     const day = moment(filters.startDate); const last = moment(filters.endDate);
@@ -143,10 +144,10 @@ export default function HygieneAnalytics() {
       }}>
         {TABS.map(({ id, label, icon: Icon }) => <button key={id} type="button" role="tab" id={`hy-tab-${id}`} aria-selected={tab === id} aria-controls="hy-panel" tabIndex={tab === id ? 0 : -1} className={tab === id ? 'active' : ''} onClick={() => switchTab(id)}><Icon size={15} />{label}</button>)}
       </div>
-      <div className="hy-actions"><button type="button" className="hy-icon-button" aria-label="Refresh hygiene analytics" disabled={loading} onClick={() => load()}><RefreshCw size={15} className={loading ? 'hy-spin' : ''} /></button><PresetDateRangePicker startDate={filters.startDate} endDate={filters.endDate} maxDate={today} onRangeChange={({ start, end }) => change({ startDate: start ? moment(start).format('YYYY-MM-DD') : today, endDate: end ? moment(end).format('YYYY-MM-DD') : start ? moment(start).format('YYYY-MM-DD') : today })} /></div>
+      <div className="hy-actions"><button type="button" className="hy-icon-button" aria-label="Refresh hygiene analytics" disabled={loading} onClick={() => load()}><RefreshCw size={15} className={loading ? 'hy-spin' : ''} /></button><PresetDateRangePicker startDate={filters.startDate} endDate={filters.endDate} maxDate={today} onRangeChange={({ start, end }) => change({ startDate: start ? moment(start).format('YYYY-MM-DD') : '', endDate: end ? moment(end).format('YYYY-MM-DD') : start ? moment(start).format('YYYY-MM-DD') : '' })} /></div>
     </div>
     <div className="hy-content">
-      <div className="hy-period-heading"><span>Hygiene monitoring <b>{moment(filters.startDate).format('DD MMM')} – {moment(filters.endDate).format('DD MMM YYYY')}</b></span><span>{updated && `Updated ${moment(updated).tz(data?.timezone || timezone).format('HH:mm:ss')} · `}{data?.timezone || timezone}</span></div>
+      <div className="hy-period-heading"><span>Hygiene monitoring <b>{filters.startDate ? [moment(filters.startDate).format('DD MMM'), moment(filters.endDate).format('DD MMM YYYY')].join(' – ') : 'Lifetime'}</b></span><span>{updated && `Updated ${moment(updated).tz(data?.timezone || timezone).format('HH:mm:ss')} · `}{data?.timezone || timezone}</span></div>
       <div className="hy-filters"><SlidersHorizontal size={16} /><label>Camera<select value={filters.camera} onChange={e => change({ camera: e.target.value })}><option value="">All cameras</option>{cameras.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}{filters.camera && !cameras.some(c => c.id === filters.camera) && <option value={filters.camera}>Selected camera</option>}</select></label><label>Zone<select value={filters.zone} onChange={e => change({ zone: e.target.value })}><option value="">All zones</option>{[...new Set([...(data?.options?.zones || []), ...(filters.zone ? [filters.zone] : [])])].map(z => <option key={z}>{z}</option>)}</select></label><label>Category<select value={filters.category} onChange={e => change({ category: e.target.value })}><option value="">All categories</option>{HYGIENE_CATEGORY_OPTIONS.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label><label>Severity<select value={filters.severity} onChange={e => change({ severity: e.target.value })}><option value="">All severities</option>{['high', 'moderate', 'low'].map(s => <option key={s}>{s}</option>)}</select></label><label>Status<select value={filters.status} onChange={e => change({ status: e.target.value })}><option value="">All statuses</option><option value="open">Unresolved</option><option value="resolved">Resolved</option></select></label>{activeFilters > 0 && <button type="button" className="hy-link" onClick={() => change({ camera: '', zone: '', category: '', severity: '', status: '' })}>Clear ({activeFilters})</button>}</div>
       {error && <div className="hy-error" role="alert">{error}<button type="button" onClick={() => load()}>Retry</button></div>}
       {loading ? <div className="hy-empty" role="status"><LoaderCircle className="hy-spin" size={30} /><span>Loading hygiene insights…</span></div> : data && <>

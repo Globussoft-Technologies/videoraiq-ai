@@ -79,7 +79,6 @@ export const initialState = {
   // constants
   BASE_URL: import.meta.env.VITE_BACKEND + '/uploads',
   USER_AVTAR_INITIALS: import.meta.env.VITE_INITIALS_URL,
-  todayISO: moment().format('YYYY-MM-DD'),
 };
 
 export function reducer(state, action) {
@@ -97,9 +96,9 @@ export function reducer(state, action) {
         toTime: '',
         timeType: '',
         employeeLocations: [],
-        dateRange: { start: state.todayISO, end: state.todayISO },
-        startDate: state.todayISO,
-        endDate: state.todayISO,
+        dateRange: { start: '', end: '' },
+        startDate: '',
+        endDate: '',
       };
     case 'SET_SELECTED_LOG':
       return { ...state, selectedLog: action.value };

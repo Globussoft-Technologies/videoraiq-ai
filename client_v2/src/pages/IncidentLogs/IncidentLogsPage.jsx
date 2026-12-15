@@ -109,7 +109,7 @@ function PdfViewPopover({ open, exportingFormat, onOpenChange, onSelect }) {
  * unauthorized-access).
  * Behaviour is identical to the ANPR log page; the `config` prop selects the
  * endpoint, title, columns, filters and export naming. Route it with a `key`
- * so navigating between log types remounts (resetting filters to today).
+ * so navigating between log types remounts (resetting filters).
  */
 const IncidentLogsPage = ({ config }) => {
   const maxDateDefault = useMemo(() => moment().endOf('day').toDate(), []);
@@ -1014,13 +1014,6 @@ const IncidentLogsPage = ({ config }) => {
           let e = end ? toIso(end) : null;
           if (s && !e) e = s;
           if (!s && e) s = e;
-          // Clearing the range resets to "today" instead of an empty filter
-          // (empty dates make the backend return all/incoming data).
-          if (!s && !e) {
-            const today = moment().format('YYYY-MM-DD');
-            s = today;
-            e = today;
-          }
           if (moment(s).isAfter(moment(e))) {
             const tmp = s;
             s = e;

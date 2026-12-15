@@ -7,6 +7,9 @@ import { transform } from 'esbuild';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { UNIFORM_CONFIG } from '../src/pages/IncidentLogs/configs.js';
+import * as cashMovement from '../src/helpers/cashMovement.js';
+import * as machineOpsDetection from '../src/helpers/machineOpsDetection.js';
+import * as doorIncident from '../src/pages/IncidentLogs/doorIncident.js';
 
 // Render the real column/card functions, stubbing only unrelated page widgets.
 const require = createRequire(import.meta.url);
@@ -15,6 +18,10 @@ const { code } = await transform(source, { loader: 'jsx', format: 'cjs', jsx: 'a
 const Image = props => React.createElement('img', { src: props.src, alt: props.alt });
 const mocks = {
   '@/utils/timezone': { getConfiguredTimezone: () => 'Asia/Kolkata' },
+  '@/helpers/cashMovement': cashMovement,
+  '@/lib/format': { detectionLabel: value => value },
+  '../../helpers/machineOpsDetection': machineOpsDetection,
+  './doorIncident': doorIncident,
   './incidentState': { styles: { text: '' } },
   './stockMovement': {}, './boxPacking': {},
   '@/pages/AttendanceLogs/components/ImageWithLoader': Image,
@@ -32,7 +39,7 @@ const row = {
 test('Uniform list shows the snapshot, NVR, camera, severity and incident time', () => {
   const columns = buildColumns(UNIFORM_CONFIG, { onSort() {}, onPreview() {} });
   assert.deepEqual(Array.from(columns, column => column.accessorKey || column.id), [
-    'snap', 'nvrName', 'channelName', 'severity', 'createdAt',
+    'snap', 'nvrName', 'channelName', 'description', 'severity', 'createdAt',
   ]);
   const markup = columns.map(column => renderToStaticMarkup(React.createElement(column.cell, { row: { original: row } }))).join('');
   for (const value of ['Warehouse NVR', 'Main Gate', 'moderate', '29/10/2026 03:05 PM', row.incidentImageUrl]) assert.ok(markup.includes(value), value);

@@ -231,7 +231,7 @@ function HourlyPackingLog({ rows, dateRange }) {
     downloadBoxPackingXlsx(rows, {
       title: `Box Packing ${period.label} Activity`, filenamePrefix: 'box-packing-activity-report',
       reportType: 'activity', timezone: getConfiguredTimezone(),
-      periodLabel: `${dateRange.startDate} – ${dateRange.endDate}`,
+      periodLabel: dateRange.startDate ? `${dateRange.startDate} – ${dateRange.endDate}` : 'Lifetime',
       columns: [periodColumn, 'Boxes packed', 'Total time', 'Active workers'], records,
     });
   };
@@ -264,7 +264,7 @@ function formatPackingHour(hour) {
 function packingPeriod(range) {
   const start = moment.tz(range?.startDate, getConfiguredTimezone()).startOf('day');
   const end = moment.tz(range?.endDate, getConfiguredTimezone()).startOf('day');
-  const days = Math.max(1, end.diff(start, 'days') + 1);
+  const days = start.isValid() && end.isValid() ? Math.max(1, end.diff(start, 'days') + 1) : Infinity;
   if (days <= 1) return { unit: 'hour', label: 'hour', tableLabel: 'HOUR' };
   if (days <= 31) return { unit: 'day', label: 'day', tableLabel: 'DAY' };
   if (days <= 366) return { unit: 'month', label: 'month', tableLabel: 'MONTH' };
@@ -684,25 +684,21 @@ export default function BoxPackingLogs() {
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [grid, setGrid] = useState(true);
-  const [analytics, setAnalytics] = useState(isAnalyticsRoute);
   const { timezone } = useTimezone();
   const today = moment.tz(timezone).format('YYYY-MM-DD');
-  const [dateRange, setDateRange] = useState({ startDate: today, endDate: today });
-  const previousTimezone = useRef(timezone);
-  useEffect(() => {
-    if (previousTimezone.current !== timezone) {
-      const previousToday = moment.tz(previousTimezone.current).format('YYYY-MM-DD');
-      setDateRange((current) => current.startDate === previousToday && current.endDate === previousToday
-        ? { startDate: today, endDate: today } : current);
-      previousTimezone.current = timezone;
-    }
-  }, [timezone, today]);
+  const [dateRange, setDateRange] = useState({ startDate: '', endDate: '' });
   const [timeRange, setTimeRange] = useState({ fromTime: '', toTime: '' });
-  const selectedPeriodLabel = dateRange.startDate === dateRange.endDate
+  const selectedPeriodLabel = !dateRange.startDate ? 'Lifetime' : dateRange.startDate === dateRange.endDate
     ? moment.tz(dateRange.startDate, timezone).format('DD MMM YYYY')
     : `${moment.tz(dateRange.startDate, timezone).format('DD MMM YYYY')} – ${moment.tz(dateRange.endDate, timezone).format('DD MMM YYYY')}`;
-  const [analyticsRange, setAnalyticsRange] = useState({ startDate: today, endDate: today });
+  const [analyticsRange, setAnalyticsRange] = useState({ startDate: '', endDate: '' });
   const [analyticsRefresh, setAnalyticsRefresh] = useState(0);
+  const showAnalytics = isAnalyticsRoute;
+  const { startDate, endDate } = showAnalytics ? analyticsRange : dateRange;
+  const refreshVersion = showAnalytics ? analyticsRefresh : 0;
+  const hasTimeRange = !showAnalytics && timeRange.fromTime && timeRange.toTime;
+  const fromTime = hasTimeRange ? timeRange.fromTime : '';
+  const toTime = hasTimeRange ? timeRange.toTime : '';
   const [analyticsFiltersOpen, setAnalyticsFiltersOpen] = useState(false);
   const [analyticsStatus, setAnalyticsStatus] = useState('all');
   const [analyticsZone, setAnalyticsZone] = useState('all');
@@ -718,37 +714,38 @@ export default function BoxPackingLogs() {
     // internal view in lockstep with the URL so the sidebar and top tabs never
     // highlight different Box Packing pages.
     setView(routeView);
-    setAnalytics(routeView === 'analytics');
   }, [routeView]);
   useEffect(() => {
     let active = true;
+    let loadedForRange = false;
     if (!hasLoadedRows.current) setDbLoading(true);
     const stop = watchPackingIncidents({
       socket, adminId: user?.adminId,
       isLive: () => {
         const now = moment.tz(timezone).format('YYYY-MM-DD');
-        return dateRange.startDate <= now && dateRange.endDate >= now;
+        return !endDate || (startDate <= now && endDate >= now);
       },
-      refresh: () => fetchIncidentLogs({ endpoint: BOX_PACKING_CONFIG.endpoint, skip: 0, limit: 500, startDate: dateRange.startDate, endDate: dateRange.endDate, fromTime: timeRange.fromTime && timeRange.toTime ? timeRange.fromTime : '', toTime: timeRange.fromTime && timeRange.toTime ? timeRange.toTime : '', sortField: 'timeOfIncident', sortOrder: 'desc' })
+      refresh: () => fetchIncidentLogs({ endpoint: BOX_PACKING_CONFIG.endpoint, skip: 0, limit: 500, startDate, endDate, fromTime, toTime, sortField: 'timeOfIncident', sortOrder: 'desc' })
       .then((res) => {
         if (!active) return;
         const payload = res?.data?.body?.data;
         const list = Array.isArray(payload) ? payload : payload?.data;
         setDbRows((Array.isArray(list) ? list : []).map(apiRowToPackingRow));
+        loadedForRange = true;
         hasLoadedRows.current = true;
         setDbError(null);
       })
       .catch((error) => {
         if (!active) return;
         // A transient background error must not replace a valid live view.
-        if (hasLoadedRows.current) return;
+        if (loadedForRange) return;
         setDbRows([]);
         setDbError(error?.response?.data?.body?.message || error?.response?.data?.message || error?.message || 'Unable to load Box Packing data.');
       })
       .finally(() => { if (active) setDbLoading(false); }),
     });
     return () => { active = false; stop(); };
-  }, [dateRange.startDate, dateRange.endDate, timeRange.fromTime, timeRange.toTime, socket, user?.adminId, timezone]);
+  }, [startDate, endDate, refreshVersion, fromTime, toTime, socket, user?.adminId, timezone]);
   useEffect(() => {
     let active = true;
     Promise.allSettled([getChannels({ limit: 500, engines: 'boxPackingDetectionSettings' }), getNvrs(0, 500)])
@@ -783,9 +780,8 @@ export default function BoxPackingLogs() {
     setActiveCameraIndex((index) => filteredStreamChannels.length ? Math.min(index, filteredStreamChannels.length - 1) : 0);
   }, [filteredStreamChannels.length]);
   const stats = packingStats(dbRows);
-  const showAnalytics = view === 'analytics' || isAnalyticsRoute || analytics;
   const analyticsZones = useMemo(() => [...new Set(dbRows.map(packingWorkerId))], [dbRows]);
-  const analyticsRows = useMemo(() => dbRows.filter((row) => moment(row.time).isBetween(moment(analyticsRange.startDate).startOf('day'), moment(analyticsRange.endDate).endOf('day'), undefined, '[]')).filter((row) => analyticsStatus === 'all' || row.status === analyticsStatus).filter((row) => analyticsZone === 'all' || packingWorkerId(row) === analyticsZone), [dbRows, analyticsRange, analyticsRefresh, analyticsStatus, analyticsZone]);
+  const analyticsRows = useMemo(() => dbRows.filter((row) => analyticsStatus === 'all' || row.status === analyticsStatus).filter((row) => analyticsZone === 'all' || packingWorkerId(row) === analyticsZone), [dbRows, analyticsStatus, analyticsZone]);
   const analyticsStats = packingStats(analyticsRows);
   if (loading && !logs) return <PageLoader />;
   // With licensing disabled, the provider intentionally leaves logs null.
@@ -799,14 +795,14 @@ export default function BoxPackingLogs() {
   return <div style={{ width: '100%' }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '0 clamp(12px, 3vw, 22px)', position: 'sticky', top: 0, zIndex: 40, background: 'var(--bg1solid)', borderBottom: '1px solid var(--bd)' }}>
       {[['overview', 'Overview', '/box-packing'], ['alerts', alertLogsLabel, '/box-packing/alerts'], ['reports', 'Reports', '/box-packing/reports']].map(([key, text, to]) => { const active = routeView === key || (key === 'overview' && routeView === 'analytics'); const reviewCount = dbRows.filter((row) => row.status === 'review').length; return <button key={key} type="button" onClick={() => { setView(key); navigate(to); }} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '11px 14px 10px', fontSize: 13.5, fontWeight: 600, color: active ? 'var(--tx)' : 'var(--tx3)', border: 0, borderBottom: `2px solid ${active ? 'var(--blue)' : 'transparent'}`, background: 'transparent', cursor: 'pointer' }}>{text}{key === 'alerts' && reviewCount > 0 && <span style={{ ...mono, fontSize: 10, fontWeight: 700, color: '#fff', background: WARN, borderRadius: 8, padding: '1px 6px' }}>{reviewCount}</span>}</button>; })}
-      <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', flexWrap: 'wrap', minWidth: 0, maxWidth: '100%', gap: 12, padding: '5px 0' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '5px 11px', borderRadius: 999, border: `1px solid ${OK}66`, background: `${OK}1a` }}><span style={{ width: 7, height: 7, borderRadius: '50%', background: OK }} /><span style={{ ...mono, fontSize: 10, fontWeight: 700, letterSpacing: '.1em', color: OK }}>LIVE</span></span><PresetDateRangePicker startDate={dateRange.startDate} endDate={dateRange.endDate} maxDate={today} onRangeChange={({ start, end }) => { const nextStart = start ? moment(start).format('YYYY-MM-DD') : today; const nextEnd = end ? moment(end).format('YYYY-MM-DD') : nextStart; setDateRange({ startDate: nextStart, endDate: nextEnd }); }} /></div>
+      <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', flexWrap: 'wrap', minWidth: 0, maxWidth: '100%', gap: 12, padding: '5px 0' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '5px 11px', borderRadius: 999, border: `1px solid ${OK}66`, background: `${OK}1a` }}><span style={{ width: 7, height: 7, borderRadius: '50%', background: OK }} /><span style={{ ...mono, fontSize: 10, fontWeight: 700, letterSpacing: '.1em', color: OK }}>LIVE</span></span><PresetDateRangePicker startDate={startDate} endDate={endDate} maxDate={today} onRangeChange={({ start, end }) => { const nextStart = start ? moment(start).format('YYYY-MM-DD') : ''; const nextEnd = end ? moment(end).format('YYYY-MM-DD') : nextStart; (showAnalytics ? setAnalyticsRange : setDateRange)({ startDate: nextStart, endDate: nextEnd }); }} /></div>
     </div>
     <div style={{ width: '100%', padding: 'clamp(12px, 3vw, 22px)', boxSizing: 'border-box' }}><div style={{ maxWidth: 1560, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 18 }}>
-     {showAlerts ? <BoxPackingAlertLogs rows={dbRows} periodLabel={selectedPeriodLabel} timezone={timezone} timeRange={timeRange} onTimeRangeChange={setTimeRange} startDate={dateRange.startDate} endDate={dateRange.endDate} maxDate={today} onDateRangeChange={({ start, end }) => { const nextStart = start ? moment(start).format('YYYY-MM-DD') : today; const nextEnd = end ? moment(end).format('YYYY-MM-DD') : nextStart; setDateRange({ startDate: nextStart, endDate: nextEnd }); }} /> : view === 'reports' || isReportsRoute ? <BoxPackingReports rows={dbRows} channels={filteredStreamChannels} range={dateRange} today={today} timezone={timezone} timeRange={timeRange} onTimeRangeChange={setTimeRange} onRangeChange={({ startDate, endDate }) => setDateRange({ startDate, endDate })} /> : <>
+     {showAlerts ? <BoxPackingAlertLogs rows={dbRows} periodLabel={selectedPeriodLabel} timezone={timezone} timeRange={timeRange} onTimeRangeChange={setTimeRange} startDate={dateRange.startDate} endDate={dateRange.endDate} maxDate={today} onDateRangeChange={({ start, end }) => { const nextStart = start ? moment(start).format('YYYY-MM-DD') : ''; const nextEnd = end ? moment(end).format('YYYY-MM-DD') : nextStart; setDateRange({ startDate: nextStart, endDate: nextEnd }); }} /> : view === 'reports' || isReportsRoute ? <BoxPackingReports rows={dbRows} channels={filteredStreamChannels} range={dateRange} today={today} timezone={timezone} timeRange={timeRange} onTimeRangeChange={setTimeRange} onRangeChange={({ startDate, endDate }) => setDateRange({ startDate, endDate })} /> : <>
      {!showAnalytics && <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}><span style={{ fontFamily: 'var(--disp)', fontWeight: 700, fontSize: 21 }}>Box Packing Overview</span><span style={{ fontSize: 12.5, color: 'var(--tx3)' }}>Completed packing activity, box counts and confirmation evidence</span></div>}
      {view === 'overview' ? <PackingOverview rows={dbRows} streamChannels={filteredStreamChannels} activeCameraIndex={activeCameraIndex} setActiveCameraIndex={setActiveCameraIndex} dateRange={dateRange} onOpenAlerts={() => { setView('alerts'); navigate('/box-packing/alerts'); }} /> : null}
      {showAnalytics && view === 'analytics' ? <>
-       <div style={{ display: 'flex', alignItems: 'center', gap: 13, flexWrap: 'wrap', padding: '14px 20px', borderRadius: 18, color: '#fff', background: 'linear-gradient(125deg, #2563eb 0%, #4f46e5 52%, #7c3aed 100%)', boxShadow: '0 12px 28px rgba(79,70,229,.22)', position: 'relative', overflow: 'visible' }}><div style={{ position: 'absolute', width: 300, height: 300, right: 90, top: -205, borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,.22), transparent 68%)' }} /><div style={{ position: 'absolute', width: 200, height: 200, left: -70, bottom: -155, borderRadius: '50%', background: 'radial-gradient(circle, rgba(34,211,238,.22), transparent 70%)' }} /><div style={{ flex: 1, minWidth: 280, position: 'relative' }}><div style={{ ...mono, fontSize: 9, letterSpacing: '.14em', color: '#e0e7ff', display: 'flex', alignItems: 'center', gap: 6 }}><Sparkles size={12} /> PACKING OPERATIONS INTELLIGENCE</div><div style={{ fontFamily: 'var(--disp)', fontWeight: 700, fontSize: 21, marginTop: 4 }}>Box Packing Analytics</div><div style={{ fontSize: 11, color: '#eef2ff', marginTop: 2 }}>Throughput, cycle time and review queue across packing workers.</div></div><div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', position: 'relative' }}><PresetDateRangePicker startDate={analyticsRange.startDate} endDate={analyticsRange.endDate} maxDate={today} onRangeChange={({ start, end }) => { const nextStart = start ? moment(start).format('YYYY-MM-DD') : today; const nextEnd = end ? moment(end).format('YYYY-MM-DD') : nextStart; setAnalyticsRange({ startDate: nextStart, endDate: nextEnd }); }} /><AnalyticsFilters open={analyticsFiltersOpen} setOpen={setAnalyticsFiltersOpen} status={analyticsStatus} setStatus={setAnalyticsStatus} zone={analyticsZone} setZone={setAnalyticsZone} zones={analyticsZones} /><button type="button" onClick={() => setAnalyticsRefresh((value) => value + 1)} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, height: 40, padding: '0 15px', borderRadius: 9, border: '1px solid rgba(255,255,255,.38)', color: '#fff', background: 'rgba(255,255,255,.13)', cursor: 'pointer', fontSize: 14, fontWeight: 700, boxShadow: 'inset 0 1px 0 rgba(255,255,255,.15)' }}><RefreshCw size={16} />Refresh</button></div></div>
+       <div style={{ display: 'flex', alignItems: 'center', gap: 13, flexWrap: 'wrap', padding: '14px 20px', borderRadius: 18, color: '#fff', background: 'linear-gradient(125deg, #2563eb 0%, #4f46e5 52%, #7c3aed 100%)', boxShadow: '0 12px 28px rgba(79,70,229,.22)', position: 'relative', overflow: 'visible' }}><div style={{ position: 'absolute', width: 300, height: 300, right: 90, top: -205, borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,.22), transparent 68%)' }} /><div style={{ position: 'absolute', width: 200, height: 200, left: -70, bottom: -155, borderRadius: '50%', background: 'radial-gradient(circle, rgba(34,211,238,.22), transparent 70%)' }} /><div style={{ flex: 1, minWidth: 280, position: 'relative' }}><div style={{ ...mono, fontSize: 9, letterSpacing: '.14em', color: '#e0e7ff', display: 'flex', alignItems: 'center', gap: 6 }}><Sparkles size={12} /> PACKING OPERATIONS INTELLIGENCE</div><div style={{ fontFamily: 'var(--disp)', fontWeight: 700, fontSize: 21, marginTop: 4 }}>Box Packing Analytics</div><div style={{ fontSize: 11, color: '#eef2ff', marginTop: 2 }}>Throughput, cycle time and review queue across packing workers.</div></div><div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', position: 'relative' }}><PresetDateRangePicker startDate={analyticsRange.startDate} endDate={analyticsRange.endDate} maxDate={today} onRangeChange={({ start, end }) => { const nextStart = start ? moment(start).format('YYYY-MM-DD') : ''; const nextEnd = end ? moment(end).format('YYYY-MM-DD') : nextStart; setAnalyticsRange({ startDate: nextStart, endDate: nextEnd }); }} /><AnalyticsFilters open={analyticsFiltersOpen} setOpen={setAnalyticsFiltersOpen} status={analyticsStatus} setStatus={setAnalyticsStatus} zone={analyticsZone} setZone={setAnalyticsZone} zones={analyticsZones} /><button type="button" onClick={() => setAnalyticsRefresh((value) => value + 1)} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, height: 40, padding: '0 15px', borderRadius: 9, border: '1px solid rgba(255,255,255,.38)', color: '#fff', background: 'rgba(255,255,255,.13)', cursor: 'pointer', fontSize: 14, fontWeight: 700, boxShadow: 'inset 0 1px 0 rgba(255,255,255,.15)' }}><RefreshCw size={16} />Refresh</button></div></div>
        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 14 }}><AnalyticsMetric icon={PackageCheck} label="Completed events" value={analyticsStats.total - analyticsStats.review} sub="Confirmed packing cycles" color="#2563eb" points="0,19 11,19 20,11 29,16 39,8 49,13 58,4 64,4" /><AnalyticsMetric icon={Boxes} label="Boxes packed" value={analyticsStats.boxes} sub="Across all workers" color="#00a878" points="0,20 10,20 18,14 27,17 37,8 46,13 55,5 64,3" /><AnalyticsMetric icon={ShieldAlert} label="Review queue" value={analyticsStats.review} sub="Events needing attention" color="#f97316" points="0,7 10,10 19,8 29,16 38,12 47,19 56,14 64,18" /><AnalyticsMetric icon={Clock3} label="Total time" value={formatPackingTotalTime(analyticsRows)} sub="Recorded packing time" color="#7c3aed" points="0,17 10,16 19,18 29,11 38,14 47,8 56,12 64,5" /></div>
      </> : null}
      {view === 'analytics' && <Panel style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '12px 14px' }}><span style={label}>Status</span>{[['all', 'ALL', '#475569'], ['completed', 'COMPLETED', OK], ['review', 'NEEDS REVIEW', WARN]].map(([value, text, color]) => <Chip key={value} on={filter === value} color={color} onClick={() => setFilter(value)}>{text}<span style={{ opacity: .7 }}>{value === 'all' ? dbRows.length : dbRows.filter((row) => row.status === value).length}</span></Chip>)}</Panel>}

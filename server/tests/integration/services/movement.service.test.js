@@ -204,6 +204,16 @@ describe("API 2: movement for one employee and day", () => {
     expect([day2.durationSec, day2.clippedStart, day2.clippedEnd, day2.start]).toEqual([2700, true, false, "2026-12-02T00:00:00+05:30"]);
   });
 
+  it("returns the complete duration of historical visits for a lifetime request", async () => {
+    const start = new Date(Date.now() - 7 * 86400000);
+    const end = new Date(start.getTime() + 75 * 60000);
+    await stored(office, "Office", start, end);
+    const { status, body } = await query({ date: undefined, allTime: "true" });
+    expect(status).toBe(200);
+    expect(body.data.visits).toHaveLength(1);
+    expect(body.data.visits[0]).toMatchObject({ durationSec: 4500, clippedStart: false, clippedEnd: false });
+  });
+
   it("excludes cancelled visits and sums repeat visits per camera (cases 3, 6)", async () => {
     await stored(office, "Office", "2026-12-01T04:00:00Z", "2026-12-01T05:00:00Z");
     await stored(office, "Office", "2026-12-01T06:00:00Z", "2026-12-01T06:30:00Z");

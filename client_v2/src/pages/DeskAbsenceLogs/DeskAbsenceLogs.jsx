@@ -71,13 +71,13 @@ const DeskAbsenceLogs = () => {
   const [totalCount, setTotalCount] = useState(0);
   const [imageSummary, setImageSummary] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const [startDate, setStartDate] = useState(moment().format('YYYY-MM-DD'));
-  const [endDate, setEndDate] = useState(moment().format('YYYY-MM-DD'));
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [drilldownStack, setDrilldownStack] = useState([]);
 
   const baseView = useMemo(() => {
     const rangeDays = Math.max(1, moment(endDate).diff(moment(startDate), 'days') + 1);
-    const granularity = rangeDays === 1 ? 'time' : rangeDays > 90 ? 'month' : 'day';
+    const granularity = !startDate || !endDate || rangeDays > 90 ? 'month' : rangeDays === 1 ? 'time' : 'day';
     return {
       granularity,
       startDate,
@@ -331,12 +331,12 @@ const DeskAbsenceLogs = () => {
     rangeEnd: activeView.endDate,
   })) : [];
 
-  const viewRangeLabel = activeView.startDate === activeView.endDate
+  const viewRangeLabel = !activeView.startDate ? 'Lifetime' : activeView.startDate === activeView.endDate
     ? moment(activeView.startDate).format('DD MMMM YYYY')
     : `${moment(activeView.startDate).format('DD MMM YYYY')} - ${moment(activeView.endDate).format('DD MMM YYYY')}`;
 
-  const propStart = useMemo(() => moment(startDate).startOf('day').toDate(), [startDate]);
-  const propEnd = useMemo(() => moment(endDate).startOf('day').toDate(), [endDate]);
+  const propStart = useMemo(() => startDate ? moment(startDate).startOf('day').toDate() : null, [startDate]);
+  const propEnd = useMemo(() => endDate ? moment(endDate).startOf('day').toDate() : null, [endDate]);
 
   // Smart pagination pages array
   const getPaginationPages = () => {
@@ -385,12 +385,6 @@ const DeskAbsenceLogs = () => {
         let e = range.end ? toIso(range.end) : null;
         if (s && !e) e = s;
         if (!s && e) s = e;
-        // Clearing resets to today (empty dates would return all data).
-        if (!s && !e) {
-          const today = moment().format('YYYY-MM-DD');
-          s = today;
-          e = today;
-        }
         setStartDate(s);
         setEndDate(e);
       }}

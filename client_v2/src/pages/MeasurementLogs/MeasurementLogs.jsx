@@ -30,9 +30,7 @@ const MeasurementLogs = () => {
   const [rows, setRows] = useState([]);
   const [reportRows, setReportRows] = useState([]);
 
-  // Global date-range filter. Start with today selected by default.
-  const today = moment().format('YYYY-MM-DD');
-  const [dateRange, setDateRange] = useState({ from: today, to: today });
+  const [dateRange, setDateRange] = useState({ from: '', to: '' });
 
   const [analytics, setAnalytics] = useState(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(true);

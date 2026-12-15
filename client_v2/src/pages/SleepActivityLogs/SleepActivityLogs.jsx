@@ -90,8 +90,8 @@ const SleepActivityLogs = () => {
   const [viewMode, setViewMode] = useState('grid');
   const fetchRequestId = useRef(0);
 
-  const [startDate, setStartDate] = useState(moment().format('YYYY-MM-DD'));
-  const [endDate, setEndDate] = useState(moment().format('YYYY-MM-DD'));
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
 
   const [nvrList, setNvrList] = useState([]);
   const [cameraList, setCameraList] = useState([]);
@@ -375,11 +375,6 @@ const SleepActivityLogs = () => {
           let e = end ? toIso(end) : null;
           if (s && !e) e = s;
           if (!s && e) s = e;
-          if (!s && !e) {
-            const today = moment().format('YYYY-MM-DD');
-            s = today;
-            e = today;
-          }
           if (moment(s).isAfter(moment(e))) {
             const tmp = s;
             s = e;

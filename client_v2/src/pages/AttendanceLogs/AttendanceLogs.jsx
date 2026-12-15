@@ -1,3 +1,4 @@
+import { formatLogTime } from '@/pages/AttendanceLogs/components/timeUtils';
 import { useDetectionLabels } from '@/context/DetectionDisplayNamesContext';
 import useMetadataEffect from '@/hooks/useMetadataEffect';
 import { latestAttendanceCapture } from './components/latestCapture';
@@ -52,13 +53,6 @@ const convertToRegionTime = (utcTime, region) => {
   return moment.utc(utcTime).tz(region).format('hh:mm:ss A');
 };
 
-const convertToUTC = (date, time, region) => {
-  if (!date || !time) return null;
-  const hasAmPm = /am|pm/i.test(time);
-  const format = hasAmPm ? 'YYYY-MM-DD hh:mm A' : 'YYYY-MM-DD HH:mm';
-  return moment.tz(`${date} ${time}`, format, region).utc().format('HH:mm');
-};
-
 const cameraNamesForAttendance = (item) => {
   const names = [
     item?.checkinCam,
@@ -94,8 +88,8 @@ const AttendanceLogs = () => {
   const navState = location.state || {};
   const [state, dispatch] = useReducer(reducer, {
     ...initialState,
-    startDate: navState.startDate || initialState.todayISO,
-    endDate: navState.endDate || initialState.todayISO,
+    startDate: navState.startDate || '',
+    endDate: navState.endDate || '',
     statusFilter: navState.statusFilter || '',
     employeeLocations: Array.isArray(navState.employeeLocations) ? navState.employeeLocations : [],
   });
@@ -287,8 +281,8 @@ const AttendanceLogs = () => {
     const requestId = ++attendanceRequestRef.current;
     if (!background) dispatch({ type: 'SET_LOADING', value: true });
     const departmentIds = selectedDepartments.join(',');
-    const utcFromTime = convertToUTC(startDate, fromTime, region);
-    const utcToTime = convertToUTC(startDate, toTime, region);
+    const apiFromTime = formatLogTime(startDate, fromTime, region);
+    const apiToTime = formatLogTime(startDate, toTime, region);
     const nvrIdStr = Array.isArray(nvrIds) ? nvrIds.join(',') : '';
     const cameraIdStr = Array.isArray(cameraId) ? cameraId.join(',') : '';
 
@@ -305,8 +299,8 @@ const AttendanceLogs = () => {
           sortField,
           sortOrder,
           departmentIds,
-          utcFromTime,
-          utcToTime,
+          apiFromTime,
+          apiToTime,
           timeType,
           false,
           employeeLocations,
@@ -327,8 +321,8 @@ const AttendanceLogs = () => {
           sortField,
           sortOrder,
           departmentIds,
-          utcFromTime,
-          utcToTime,
+          apiFromTime,
+          apiToTime,
           timeType,
           false,
           employeeLocations,
@@ -752,10 +746,6 @@ const AttendanceLogs = () => {
           let e = end ? toIso(end) : null;
           if (s && !e) e = s;
           if (!s && e) s = e;
-          if (!s && !e) {
-            s = state.todayISO;
-            e = state.todayISO;
-          }
           if (moment(s).isAfter(moment(e))) {
             const tmp = s;
             s = e;

@@ -171,8 +171,8 @@ const VehicleCheckInOutLogs = () => {
   const [cameraList, setCameraList] = useState([]);
   const [vehicleNumberList, setVehicleNumberList] = useState([]);
   const [vehicleNumbersLoading, setVehicleNumbersLoading] = useState(false);
-  const [startDate, setStartDate] = useState(moment().format('YYYY-MM-DD'));
-  const [endDate, setEndDate] = useState(moment().format('YYYY-MM-DD'));
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   // Empty field = server default (newest first).

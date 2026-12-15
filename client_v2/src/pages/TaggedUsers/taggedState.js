@@ -38,7 +38,6 @@ export const initialState = {
   locationList: [],
 };
 
-export const todayISO = moment().format('YYYY-MM-DD');
 export const maxDateDefault = moment().endOf('day').toDate();
 
 /**

@@ -1,7 +1,8 @@
+import { useTimezone } from '@/context/TimezoneContext';
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowDownUp } from 'lucide-react';
-import moment from 'moment';
+import moment from 'moment-timezone';
 import { usePermissions } from '@/context/PermissionContext';
 import AccessDenied from '@/components/AccessDenied';
 import ReusableTablePage from '@/pages/AttendanceLogs/components/ReusableTablePage';
@@ -34,7 +35,8 @@ const VisibilityLog = () => {
   const [zoom, setZoom] = useState(1);
   const timelineRef = useRef(null);
 
-  const [selectedDate, setSelectedDate] = useState(moment().format('YYYY-MM-DD'));
+  const [selectedDate, setSelectedDate] = useState('');
+  const { timezone } = useTimezone();
 
   const handleWheelZoom = (e) => {
     e.preventDefault();
@@ -55,37 +57,46 @@ const VisibilityLog = () => {
 
   useEffect(() => {
     if (!canView) return;
+    let active = true;
     const fetchChannels = async () => {
       setLoading(true);
       try {
         const response = await getDeskChannelGraph(searchQuery, (currentPage - 1) * LIMIT, LIMIT, {
           date: selectedDate,
+          allTime: !selectedDate,
         });
 
+        if (!active) return;
         const result = response?.data?.body?.data?.result || [];
         const total = response?.data?.body?.data?.totalCount || 0;
 
         const mappedData = result.map((channel) => ({
-          id: channel._id,
+          id: channel._id?.date ? [channel._id.camera, channel._id.date].join(":") : channel._id,
+          date: channel._id?.date || selectedDate,
           channelId: channel?.incidents?.[0]?.channel?.name || `Channel ${channel._id}`,
           department: channel?.incidents?.[0]?.department?.departmentName || '-',
-          segments: buildSegmentsFromIncidents(channel.incidents || []),
+          segments: buildSegmentsFromIncidents(channel.incidents || [], timezone),
         }));
 
         setChannels(mappedData);
         setTotalCount(total);
       } catch (error) {
-        console.error('Error fetching channels:', error);
+        if (active) console.error('Error fetching channels:', error);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchChannels();
-  }, [currentPage, selectedDate, searchQuery, canView]);
+    return () => { active = false; };
+  }, [currentPage, selectedDate, searchQuery, canView, timezone]);
 
   const columns = useMemo(
     () => [
+      {
+        accessorKey: 'date',
+        header: 'Date',
+      },
       {
         accessorKey: 'channelId',
         header: () => (
@@ -159,7 +170,7 @@ const VisibilityLog = () => {
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 w-full">
           <SingleDatePicker
             value={selectedDate}
-            maxDate={moment().format('YYYY-MM-DD')}
+            maxDate={moment.tz(timezone).format('YYYY-MM-DD')}
             onChange={(date) => {
               setCurrentPage(1);
               setSelectedDate(date);

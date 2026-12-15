@@ -560,10 +560,7 @@ export default function LineCrossingLogs() {
     const today = moment().tz(getConfiguredTimezone()).format('YYYY-MM-DD');
     return { startDate: today, endDate: today, nvrIds: [], cameraIds: [] };
   });
-  const [dateFilter, setDateFilter] = useState(() => {
-    const today = moment().tz(getConfiguredTimezone()).format('YYYY-MM-DD');
-    return { startDate: today, endDate: today };
-  });
+  const [dateFilter, setDateFilter] = useState({ startDate: '', endDate: '' });
   const lineAudioMutedRef = useRef(true);
   const audioContextRef = useRef(null);
   const dragRef = useRef(null);

@@ -71,7 +71,7 @@ const FolderGridView = ({
           )}
         </div>
 
-        {/* Date-range filter (by group latestCreatedAt), defaults to today */}
+        {/* Date-range filter by group latestCreatedAt */}
         <DateRangePicker
           startDate={dateRange.start}
           endDate={dateRange.end}

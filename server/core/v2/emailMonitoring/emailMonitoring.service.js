@@ -57,6 +57,9 @@ function getRange(query = {}, timezone = REPORT_TZ) {
     return describeRange(start, end, "custom");
   }
 
+  if (preset === "lifetime") {
+    return { preset, startDate: null, endDate: null, days: null };
+  }
   if (preset === "yesterday") {
     return describeRange(now.clone().subtract(1, "day").startOf("day"), now.clone().subtract(1, "day").endOf("day"), preset);
   }
@@ -95,7 +98,7 @@ function previousRange(range) {
 }
 
 function buildMatch(query = {}, range = getRange(query)) {
-  const match = {
+  const match = range.preset === "lifetime" ? {} : {
     timestamp: {
       $gte: range.start.toDate(),
       $lte: range.end.toDate(),
@@ -188,7 +191,7 @@ class EmailMonitoringService {
         totalActivity,
       ] = await Promise.all([
         this._counts(match),
-        this._counts(buildMatch(req.query, previousRange(range))),
+        range.preset === "lifetime" ? null : this._counts(buildMatch(req.query, previousRange(range))),
         this._hourly(match, timezone),
         this._daily(match, range, timezone),
         this._statusDistribution(match),
@@ -203,10 +206,8 @@ class EmailMonitoringService {
       const received = currentCounts.received;
       const failed = currentCounts.failed;
       const pending = currentCounts.pending;
-      const previousSent = previousCounts.sent;
-      const previousReceived = previousCounts.received;
       const deliveryRate = sent > 0 ? Math.round(((sent - failed) / sent) * 1000) / 10 : 0;
-      const previousDeliveryRate = previousCounts.sent > 0
+      const previousDeliveryRate = previousCounts?.sent > 0
         ? Math.round(((previousCounts.sent - previousCounts.failed) / previousCounts.sent) * 1000) / 10
         : 0;
 
@@ -219,13 +220,13 @@ class EmailMonitoringService {
           timezone,
         },
         kpis: {
-          sent: { count: sent, trend: trend(sent, previousSent) },
-          received: { count: received, trend: trend(received, previousReceived) },
-          failed: { count: failed, trend: trend(failed, previousCounts.failed) },
-          pending: { count: pending, trend: trend(pending, previousCounts.pending) },
+          sent: { count: sent, trend: previousCounts ? trend(sent, previousCounts.sent) : null },
+          received: { count: received, trend: previousCounts ? trend(received, previousCounts.received) : null },
+          failed: { count: failed, trend: previousCounts ? trend(failed, previousCounts.failed) : null },
+          pending: { count: pending, trend: previousCounts ? trend(pending, previousCounts.pending) : null },
           deliveryRate: {
             value: deliveryRate,
-            trend: trend(deliveryRate, previousDeliveryRate),
+            trend: previousCounts ? trend(deliveryRate, previousDeliveryRate) : null,
           },
         },
         charts: {
@@ -352,6 +353,8 @@ class EmailMonitoringService {
       entry[direction] = row.count;
       byDate.set(date, entry);
     });
+
+    if (range.preset === "lifetime") return [...byDate.values()];
 
     return Array.from({ length: range.days }, (_, index) => {
       const date = range.start.clone().add(index, "days").format("YYYY-MM-DD");

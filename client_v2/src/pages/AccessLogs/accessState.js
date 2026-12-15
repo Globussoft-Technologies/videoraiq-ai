@@ -47,7 +47,6 @@ export const initialState = {
 
   // constants
   region: getConfiguredTimezone(),
-  todayISO: moment().format('YYYY-MM-DD'),
   maxDateDefault: moment().endOf('day').toDate(),
 };
 

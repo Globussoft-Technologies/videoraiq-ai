@@ -26,6 +26,7 @@ function periods(today) {
   const t = moment.tz(today, getConfiguredTimezone());
   const d = (m) => m.format('YYYY-MM-DD');
   return [
+    ['Lifetime', '', ''],
     ['Today', today, today],
     ['Yesterday', d(t.clone().subtract(1, 'day')), d(t.clone().subtract(1, 'day'))],
     ['Last 7 days', d(t.clone().subtract(6, 'days')), today],
@@ -97,7 +98,7 @@ export default function Reports({ model, selected, onSelect, range, today, onRan
   const s = model.stations[Math.min(selected, model.stations.length - 1)];
   const typeMeta = TYPES.find((t) => t.v === type);
   const period = periods(today).find(([, a, b]) => a === range.startDate && b === range.endDate);
-  const periodLabel = period ? period[0] : `${range.startDate} → ${range.endDate}`;
+  const periodLabel = !range.startDate ? "Lifetime" : period ? period[0] : `${range.startDate} → ${range.endDate}`;
   const rawRows = useMemo(() => s ? buildSolderReportRows(type, s, mediaUrl) : [], [type, s]);
   const scope = JSON.stringify([type, s?._id, range.startDate, range.endDate]);
   const sorting = useTableSort(rawRows, scope);

@@ -31,6 +31,7 @@ import {
 } from '../../../helpers/emailMonitoring';
 
 const RANGE_OPTIONS = [
+  { label: 'Lifetime', value: 'lifetime' },
   { label: 'Today', value: 'today' },
   { label: 'Yesterday', value: 'yesterday' },
   { label: 'Last 7 Days', value: 'last7' },
@@ -385,7 +386,7 @@ export default function EmailMonitoringDashboard() {
   const [loginError, setLoginError] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
 
-  const [activeRange, setActiveRange] = useState('today');
+  const [activeRange, setActiveRange] = useState('lifetime');
   const [adminId, setAdminId] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
@@ -525,7 +526,7 @@ export default function EmailMonitoringDashboard() {
   const metrics = useMemo(() => buildKpis(dashboard?.kpis), [dashboard?.kpis]);
   const performanceKpis = useMemo(() => buildPerformanceKpis(dashboard?.performanceKpis, dashboard?.kpis), [dashboard?.performanceKpis, dashboard?.kpis]);
 
-  const selectedRangeLabel = RANGE_OPTIONS.find((item) => item.value === activeRange)?.label || 'Today';
+  const selectedRangeLabel = RANGE_OPTIONS.find((item) => item.value === activeRange)?.label || 'Lifetime';
   const selectedOrganization = adminId === 'all'
     ? 'All Organizations'
     : organizations.find((org) => org.adminId === adminId)?.name || 'Selected Organization';

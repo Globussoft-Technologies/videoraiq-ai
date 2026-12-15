@@ -39,7 +39,7 @@ export default function SolderLine() {
   const visibleTabs = TABS.filter((tab) => isModuleAllowed({ moduleKey: 'solarLineQc', modulePageKey: tab.modulePageKey }, modules));
   const canOpenLogs = isModuleAllowed({ moduleKey: 'solarLineQc', modulePageKey: 'solderAlertLogs' }, modules);
   const today = moment.tz(getConfiguredTimezone()).format('YYYY-MM-DD');
-  const [range, setRange] = useState({ startDate: today, endDate: today });
+  const [range, setRange] = useState({ startDate: '', endDate: '' });
   const [raw, setRaw] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -89,7 +89,7 @@ export default function SolderLine() {
   }, [load]);
   // Live while the range includes today: new alerts and closed absences show up.
   useEffect(() => {
-    if (range.endDate < today) return undefined;
+    if (range.endDate && range.endDate < today) return undefined;
     const t = setInterval(() => load(true), REFRESH_MS);
     return () => clearInterval(t);
   }, [load, range.endDate, today]);
@@ -128,7 +128,7 @@ export default function SolderLine() {
             endDate={range.endDate}
             maxDate={today}
             onRangeChange={({ start, end }) => {
-              const startDate = start ? moment(start).format('YYYY-MM-DD') : today;
+              const startDate = start ? moment(start).format('YYYY-MM-DD') : '';
               changeRange({ startDate, endDate: end ? moment(end).format('YYYY-MM-DD') : startDate });
             }}
           />

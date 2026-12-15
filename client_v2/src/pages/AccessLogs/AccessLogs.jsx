@@ -1,9 +1,9 @@
+import { formatLogTime } from '@/pages/AttendanceLogs/components/timeUtils';
 import useMetadataEffect from '@/hooks/useMetadataEffect';
 import useLogPolling from '@/hooks/useLogPolling';
 import { getAccessTimes } from './accessTimes';
 import React, { useEffect, useCallback, useMemo, useReducer, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import moment from 'moment-timezone';
 import { usePermissions } from '@/context/PermissionContext';
 import AccessDenied from '@/components/AccessDenied';
 import unknownimg from '@/assets/unknownimg.jpg';
@@ -32,23 +32,12 @@ const ACCESS_REFRESH_KEY = 'access_auto_refresh_enabled';
 const ACCESS_INTERVAL_KEY = 'access_auto_refresh_interval';
 const ACCESS_VIEW_MODE_KEY = 'access_view_mode';
 
-const convertToUTC = (date, time, region) => {
-  if (!date || !time) return null;
-  const hasAmPm = /am|pm/i.test(time);
-  const format = hasAmPm ? 'YYYY-MM-DD hh:mm A' : 'YYYY-MM-DD HH:mm';
-  return moment.tz(`${date} ${time}`, format, region).utc().format('HH:mm');
-};
-
 const AccessLogs = () => {
   const nasUrl = import.meta.env.VITE_BACKEND || '';
   const { timezone: region } = useTimezone();
   const [limit, setLimit] = useState(12);
 
-  const [state, dispatch] = useReducer(reducer, {
-    ...initialState,
-    startDate: initialState.todayISO,
-    endDate: initialState.todayISO,
-  });
+  const [state, dispatch] = useReducer(reducer, initialState);
 
   const [autoRefresh, setAutoRefresh] = useState(() => {
     const saved = localStorage.getItem(ACCESS_REFRESH_KEY);
@@ -207,8 +196,8 @@ const AccessLogs = () => {
     dispatch({ type: 'SET_ERROR', value: null });
 
     try {
-      const utcFromTime = convertToUTC(startDate, fromTime, region);
-      const utcToTime = convertToUTC(startDate, toTime, region);
+      const apiFromTime = formatLogTime(startDate, fromTime, region);
+      const apiToTime = formatLogTime(startDate, toTime, region);
       const payload = {
         startDate,
         endDate,
@@ -223,7 +212,7 @@ const AccessLogs = () => {
         employeeLocations,
         removeUnknown,
         isExport: false,
-        ...(fromTime && toTime && { fromTime: utcFromTime, toTime: utcToTime }),
+        ...(fromTime && toTime && { fromTime: apiFromTime, toTime: apiToTime }),
       };
 
       const authorizedPayload = {

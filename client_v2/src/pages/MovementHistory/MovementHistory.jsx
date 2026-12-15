@@ -321,7 +321,9 @@ export default function MovementHistory() {
   const displayTimezone = anonymous ? 'Asia/Kolkata' : timezone;
   const today = moment.tz(displayTimezone).format('YYYY-MM-DD');
   const endDate = hasLinkedPerson ? linkedDate : dateRange?.end || today;
-  const startDate = hasLinkedPerson ? linkedDate : dateRange?.start || endDate;
+  const allTime = !hasLinkedPerson && !dateRange;
+  // Anonymous tracking retains at most 90 days.
+  const startDate = hasLinkedPerson ? linkedDate : dateRange?.start || moment.tz(displayTimezone).subtract(90, 'days').format('YYYY-MM-DD');
   const day = endDate;
   const isToday = endDate === today;
   const autoRefresh = autoRefreshPreference ?? isToday;
@@ -334,6 +336,16 @@ export default function MovementHistory() {
     if (anonymous) return;
     if (!quiet) setResult({ status: 'loading', key: resultKey });
     try {
+      if (allTime) {
+        const response = await api.get('/movement', {
+          params: { allTime: true, userId: selectedId || undefined, tz: displayTimezone },
+        });
+        const namedDays = await resolveCameraNames([unwrap(response)]);
+        if (id !== requestId.current) return;
+        cachedDays.current = { key: resultKey, days: namedDays };
+        setResult({ status: 'ready', key: resultKey, data: mergeMovementDays(namedDays) });
+        return;
+      }
       const reuseHistory = latestOnly && cachedDays.current?.key === resultKey;
       const days = reuseHistory ? cachedDays.current.days.slice(0, -1) : [];
       for (let cursor = moment(reuseHistory ? endDate : startDate); cursor.format('YYYY-MM-DD') <= endDate;) {
@@ -357,7 +369,7 @@ export default function MovementHistory() {
       if (quiet && !denied) return; // a failed background refresh keeps the last data on screen
       setResult({ status: denied ? 'denied' : 'error', key: resultKey });
     }
-  }, [anonymous, selectedId, startDate, endDate, displayTimezone, resultKey]);
+  }, [anonymous, allTime, selectedId, startDate, endDate, displayTimezone, resultKey]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -399,7 +411,7 @@ export default function MovementHistory() {
   const cameraOptions = new Map(nvrVisits.filter(visit => visit.cameraId != null).map(visit => [String(visit.cameraId), visit.cameraName]));
   const activeFilterCount = nvrFilter.length + cameraFilter.length;
   const query = searchQuery.trim().toLocaleLowerCase();
-  const hasActiveFilters = startDate !== today || endDate !== today || hasLinkedPerson ||
+  const hasActiveFilters = !allTime ||
     (anonymous ? anonymousFiltersActive || day !== endDate : Boolean(query || employee || activeFilterCount));
   const visits = nvrVisits.filter(visit => {
     if (cameraFilter.length && !cameraFilter.includes(String(visit.cameraId))) return false;
@@ -422,7 +434,7 @@ export default function MovementHistory() {
   const pageCount = Math.max(1, Math.ceil(firstVisits.length / rowsPerPage));
   const visiblePage = Math.min(page, pageCount - 1);
   const orderedVisits = firstVisits;
-  const rangeLabel = startDate === endDate ? moment(startDate).format('DD MMM YYYY') : `${moment(startDate).format('DD MMM YYYY')} – ${moment(endDate).format('DD MMM YYYY')}`;
+  const rangeLabel = allTime ? 'the lifetime of retained records' : startDate === endDate ? moment(startDate).format('DD MMM YYYY') : `${moment(startDate).format('DD MMM YYYY')} – ${moment(endDate).format('DD MMM YYYY')}`;
   const timePattern = startDate === endDate ? 'h:mm:ss A' : 'DD MMM YYYY, h:mm:ss A';
   const exportLogs = async format => {
     setExporting(true);
@@ -639,8 +651,8 @@ export default function MovementHistory() {
           <div role="group" aria-labelledby="movement-date-filter-label" className={anonymous ? '[&_button:first-child]:rounded-full [&_button:first-child]:border-blue-200 [&_button:first-child]:bg-blue-50 [&_button:first-child]:text-blue-900 [&_button:first-child_svg]:text-blue-600 dark:[&_button:first-child]:border-blue-400/35 dark:[&_button:first-child]:bg-[#122548] dark:[&_button:first-child]:text-blue-100 dark:[&_button:first-child_svg]:text-blue-300' : '[&_button:first-child]:rounded-full [&_button:first-child]:border-violet-200 [&_button:first-child]:bg-violet-50 [&_button:first-child]:text-violet-900 [&_button:first-child_svg]:text-violet-500 dark:[&_button:first-child]:border-violet-400/35 dark:[&_button:first-child]:bg-[#22183e] dark:[&_button:first-child]:text-violet-100 dark:[&_button:first-child_svg]:text-violet-300'}>
             <span id="movement-date-filter-label" className="sr-only">Date</span>
             <PresetDateRangePicker
-              startDate={startDate}
-              endDate={endDate}
+              startDate={allTime ? null : startDate}
+              endDate={allTime ? null : endDate}
               maxDate={today}
               minDate={moment.tz(displayTimezone).subtract(RETENTION_DAYS, 'days').format('YYYY-MM-DD')}
               onRangeChange={({ start, end }) => {

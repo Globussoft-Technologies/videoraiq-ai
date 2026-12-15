@@ -1,3 +1,4 @@
+import { formatLogTime } from '@/pages/AttendanceLogs/components/timeUtils';
 import moment from 'moment-timezone';
 import jsPDF from 'jspdf';
 import { toast } from 'sonner';
@@ -18,12 +19,6 @@ import { reportLogoOnDark, drawReportLogo, REPORT_BRAND_NAME, drawWaveIqPdfHeade
 
 // The server's time-of-day filter compares against a UTC HH:mm, so convert the
 // picker's local time the same way the list request does before sending.
-const toUtcHhmm = (date, time, region) => {
-  if (!date || !time) return '';
-  const hasAmPm = /am|pm/i.test(time);
-  const format = hasAmPm ? 'YYYY-MM-DD hh:mm A' : 'YYYY-MM-DD HH:mm';
-  return moment.tz(`${date} ${time}`, format, region).utc().format('HH:mm');
-};
 const triggerDownload = (blob, filename) => {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -181,8 +176,8 @@ const exportToGridPDF = async (params) => {
     params.sortField,
     params.sortOrder,
     (params.selectedDepartments || []).join(','),
-    toUtcHhmm(params.startDate, params.fromTime, params.region),
-    toUtcHhmm(params.startDate, params.toTime, params.region),
+    formatLogTime(params.startDate, params.fromTime, params.region),
+    formatLogTime(params.startDate, params.toTime, params.region),
     params.timeType,
     true,
     params.employeeLocations,
@@ -294,8 +289,8 @@ export const handleAttendanceExport = async (format, params) => {
       sortField: params.sortField,
       sortOrder: params.sortOrder,
       departmentIds: (params.selectedDepartments || []).join(','),
-      fromTime: toUtcHhmm(params.startDate, params.fromTime, params.region),
-      toTime: toUtcHhmm(params.startDate, params.toTime, params.region),
+      fromTime: formatLogTime(params.startDate, params.fromTime, params.region),
+      toTime: formatLogTime(params.startDate, params.toTime, params.region),
       timeType: params.timeType,
       employeeLocations: params.employeeLocations,
       status: params.statusFilter,

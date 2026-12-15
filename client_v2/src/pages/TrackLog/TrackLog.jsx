@@ -26,7 +26,7 @@ const TrackLog = () => {
   const [selectedItem, setSelectedItem] = useState(null);
   const [search, setSearch] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [startDate, setStartDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [startDate, setStartDate] = useState('');
   const [trackData, setTrackData] = useState([]);
   const [activeFeed, setActiveFeed] = useState(null);
   const [selectedImageType, setSelectedImageType] = useState('face');

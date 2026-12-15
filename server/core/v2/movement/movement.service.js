@@ -37,7 +37,8 @@ const visitSchema = Joi.object({
 
 const querySchema = Joi.object({
   userId: objectId.optional(),
-  date: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required(),
+  date: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).when("allTime", { is: true, otherwise: Joi.required() }),
+  allTime: Joi.boolean().default(false),
   tz: Joi.string().required(),
 });
 
@@ -83,14 +84,14 @@ const formatIn = (date, tz) => moment(date).tz(tz).format(); // 2026-12-01T09:03
  * and (today only) the camera the person is on now. `visits` are sorted by start
  * and already exclude cancelled ones; `names` maps cameraId → current camera name.
  */
-export function summarizeDay({ visits, names = {}, date, tz, now = new Date() }) {
+export function summarizeDay({ visits, names = {}, date, tz, now = new Date(), allTime = false }) {
   const dayStart = moment.tz(date, "YYYY-MM-DD", tz).startOf("day").toDate();
   const dayEnd = moment.tz(date, "YYYY-MM-DD", tz).endOf("day").toDate();
   const nameOf = (visit) => names[String(visit.cameraId)] || visit.cameraName;
 
   const rows = visits.map((visit) => {
-    const clippedStart = visit.start < dayStart;
-    const clippedEnd = visit.end > dayEnd;
+    const clippedStart = !allTime && visit.start < dayStart;
+    const clippedEnd = !allTime && visit.end > dayEnd;
     const start = clippedStart ? dayStart : visit.start;
     const end = clippedEnd ? dayEnd : visit.end;
     return {
@@ -170,8 +171,9 @@ export async function getMovement(req, res, next) {
   try {
     const { value, error } = querySchema.validate(req.query);
     if (error) return res.status(400).json(Response.userFailResp(error.message));
-    const { userId, date, tz } = value;
+    const { userId, allTime, tz } = value;
     if (!moment.tz.zone(tz)) return res.status(400).json(Response.userFailResp("tz must be an IANA time zone, e.g. Asia/Kolkata"));
+    const date = allTime ? moment.tz(tz).format("YYYY-MM-DD") : value.date;
     if (!moment(date, "YYYY-MM-DD", true).isValid()) return res.status(400).json(Response.userFailResp("date must be a valid YYYY-MM-DD day"));
 
     const access = await getMovementHistoryAccess(req);
@@ -186,8 +188,10 @@ export async function getMovement(req, res, next) {
       adminId: access.adminId,
       ...(userId && { userId }),
       status: { $ne: "cancelled" },
-      start: { $lte: moment.tz(date, "YYYY-MM-DD", tz).endOf("day").toDate() },
-      end: { $gt: moment.tz(date, "YYYY-MM-DD", tz).startOf("day").toDate() },
+      ...(!allTime && {
+        start: { $lte: moment.tz(date, "YYYY-MM-DD", tz).endOf("day").toDate() },
+        end: { $gt: moment.tz(date, "YYYY-MM-DD", tz).startOf("day").toDate() },
+      }),
     };
     // Members only see visits on the cameras assigned to them.
     if (access.cameraIds) match.cameraId = { $in: access.cameraIds };
@@ -214,7 +218,7 @@ export async function getMovement(req, res, next) {
     const personName = employee
       ? [employee.firstName, employee.lastName].filter(Boolean).join(" ") || visits.at(-1)?.personName || ""
       : "All employees";
-    const summary = summarizeDay({ visits, names, date, tz });
+    const summary = summarizeDay({ visits, names, date, tz, allTime });
     const visitRows = summary.visits.map((visit, index) => ({
       ...visit,
       employeeId: String(visits[index].userId),

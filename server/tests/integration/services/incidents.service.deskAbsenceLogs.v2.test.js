@@ -12,6 +12,7 @@ vi.mock('../../../services/push.service.js', () => ({ sendIncidentPush: vi.fn() 
 vi.mock('../../../utils/logger.js', () => ({ default: { error: vi.fn(), info: vi.fn(), warn: vi.fn() } }));
 
 const { default: service } = await import('../../../core/v2/incidents/incidents.service.js');
+const { default: Admin } = await import('../../../core/v2/admin/admin.model.js');
 const { Incident } = await import('../../../core/v2/incidents/incidents.model.js');
 
 beforeAll(connectMongo);
@@ -26,6 +27,38 @@ async function getLogs(body, authorizedChannel) {
   expect(res.statusCode).toBe(200);
   return res._body.body.data;
 }
+
+describe('daily timeline history', () => {
+  it.each([
+    ['deskAbsenceData', 'deskAbsence'],
+    ['guardAbsenceData', 'guardAbsence'],
+  ])('%s groups lifetime results into the same account days used by the date filter', async (method, incidentType) => {
+    const admin = await Admin.create({ user_id: '100', login: 'timeline-admin', email: 'timeline@test.com' });
+    const channelId = new mongoose.Types.ObjectId();
+    const beforeMidnight = new Date('2026-06-24T18:20:00Z');
+    const afterMidnight = new Date('2026-06-24T18:40:00Z');
+    await Incident.collection.insertMany([beforeMidnight, afterMidnight].map(timeOfIncident => ({
+      userId: '100', incidentType, channelId, personPresent: true, timeOfIncident,
+    })));
+
+    const fetch = async body => {
+      const { req, res, next } = serviceCtx({
+        adminId: admin._id, user_id: '100', body, query: { limit: '1' },
+      });
+      req.verified.userData.timezone = 'Asia/Kolkata';
+      await service[method](req, res, next);
+      expect(res.statusCode).toBe(200);
+      return res._body.body.data;
+    };
+
+    const history = await fetch({ allTime: true });
+    expect(history.totalCount).toBe(2);
+    expect(history.result[0]._id.date).toBe('2026-06-25');
+    const dated = await fetch({ date: '2026-06-25' });
+    expect(dated.totalCount).toBe(1);
+    expect(dated.result[0].incidents.map(row => row.timeOfIncident)).toEqual([afterMidnight]);
+  });
+});
 
 describe('v2 desk absence image logs', () => {
   it('paginates matching image logs and returns a graph for the same filters', async () => {
