@@ -23,6 +23,7 @@ import { machineOpsSharedZones } from '../../../../../helpers/machineOpsDetectio
 import MachineOpsGroups from '../components/MachineOpsGroups';
 import TargetGenderSelect from '../components/TargetGenderSelect';
 import PostureSelect from '../components/PostureSelect';
+import SeatTargetSelect from '../components/SeatTargetSelect';
 import PpeItemsSelect from '../components/PpeItemsSelect';
 import { hygieneZoneErrors } from '../../../../../helpers/hygieneDetection';
 import { Popover, PopoverContent, PopoverTrigger } from '@/pages/AttendanceLogs/components/Popover';
@@ -85,6 +86,7 @@ export default function SaveDetectionAreaModal({
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [zoneDrafts, setZoneDrafts] = useState(() => (isMachineOps ? machineOpsSharedZones(zones) : zones).map(zone => ({
     ...zone,
+    ...(specialSettingType === 'personPostureDetectionSettings' ? { seat_targets: zone.seat_targets ?? initialSpecialSettings?.seat_targets ?? [] } : {}),
     ...(isLighting ? lightingZoneSettings(zone, initialLightingSettings) : {}),
     ...(isFireSmoke ? { fireOutsideZoneEnabled: zone.fireOutsideZoneEnabled ?? initialFireOutsideZoneEnabled } : {}),
   })));
@@ -208,7 +210,11 @@ export default function SaveDetectionAreaModal({
       ...((isPosture || isStack || isSittingOnCan || isSuspendedLoad) ? { specialSettings: {
         zone_name: outZones[0]?.name || '',
         trigger_notification: triggerNotification,
-        ...(isPosture ? { trigger_on: outZones.every(zone => zone.trigger_on === outZones[0]?.trigger_on) ? outZones[0]?.trigger_on || 'both' : 'both' } : {}),
+        ...(isPosture ? {
+          trigger_on: outZones.every(zone => zone.trigger_on === outZones[0]?.trigger_on) ? outZones[0]?.trigger_on || 'both' : 'both',
+          // Detector-level seat targets = union of every sitting-capable zone's selection.
+          seat_targets: [...new Set(outZones.filter(zone => zone.trigger_on !== 'standing').flatMap(zone => zone.seat_targets || []))],
+        } : {}),
         ...(isStack ? { layers: Number(layers) } : {}),
       } } : {}),
     });
@@ -463,6 +469,10 @@ export default function SaveDetectionAreaModal({
               {isPosture && <div>
                 <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--tx3)', marginBottom: 5 }}>Posture</div>
                 <PostureSelect value={z.trigger_on || initialSpecialSettings?.trigger_on || 'both'} onChange={value => updateZoneField(i, 'trigger_on', value)} disabled={saving} />
+                {(z.trigger_on || initialSpecialSettings?.trigger_on || 'both') !== 'standing' && <>
+                  <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--tx3)', margin: '10px 0 5px' }}>Seat target</div>
+                  <SeatTargetSelect value={z.seat_targets || []} onChange={value => updateZoneField(i, 'seat_targets', value)} disabled={saving} />
+                </>}
               </div>}
                   {isGenderAge && <TargetGenderSelect id={`save-zone-target-gender-${i}`} value={z.target_gender}
                 disabled={saving} onChange={value => updateZoneField(i, 'target_gender', value)} />}

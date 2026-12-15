@@ -8,6 +8,7 @@ import { getTelegramLinkCode } from '../../../../helpers/telegram';
 import { useApi } from '../../../../hooks/useApi';
 import WhatsAppRecipientSelect from '../DetectionZoneMarking/components/WhatsAppRecipientSelect';
 import TelegramChannelMultiSelect from '../DetectionZoneMarking/components/TelegramChannelMultiSelect';
+import SeatTargetSelect from '../DetectionZoneMarking/components/SeatTargetSelect';
 import ZoneScheduleFields, { buildScheduleFields, emptySchedule, scheduleFromConfig } from '../ZoneScheduleFields';
 
 const POSTURE = 'personPostureDetectionSettings';
@@ -35,6 +36,7 @@ export default function SpecialDetectionSettings({ settingType, setting, camera,
     setEditing(!setting?._id);
     setDraft({
       trigger_on: setting?.settings?.trigger_on || 'both',
+      seat_targets: setting?.settings?.seat_targets || [],
       layers: setting?.settings?.layers ?? 3,
       zone_name: setting?.settings?.zone_name || '',
       trigger_notification: setting?.settings?.trigger_notification !== false,
@@ -56,6 +58,7 @@ export default function SpecialDetectionSettings({ settingType, setting, camera,
   }, [
     setting?._id,
     setting?.settings?.trigger_on,
+    setting?.settings?.seat_targets,
     setting?.settings?.layers,
     setting?.settings?.zone_name,
     setting?.settings?.trigger_notification,
@@ -84,7 +87,7 @@ export default function SpecialDetectionSettings({ settingType, setting, camera,
           schedule: buildScheduleFields(alertDraft.schedule),
         } : {}),
         ...(isPosture
-          ? { trigger_on: draft.trigger_on, zone_name: draft.zone_name.trim() }
+          ? { trigger_on: draft.trigger_on, zone_name: draft.zone_name.trim(), seat_targets: draft.trigger_on === 'standing' ? [] : draft.seat_targets || [] }
           : { layers }),
       };
       if (isStack) {
@@ -131,6 +134,7 @@ export default function SpecialDetectionSettings({ settingType, setting, camera,
   const cancelEdit = () => {
     setDraft({
       trigger_on: setting?.settings?.trigger_on || 'both',
+      seat_targets: setting?.settings?.seat_targets || [],
       layers: setting?.settings?.layers ?? 3,
       zone_name: setting?.settings?.zone_name || '',
       trigger_notification: setting?.settings?.trigger_notification !== false,
@@ -314,7 +318,14 @@ export default function SpecialDetectionSettings({ settingType, setting, camera,
               <option value="sitting">Sitting</option><option value="standing">Standing</option><option value="both">Both</option>
             </select>
           </label>
-        ) : (
+        ) : null}
+        {isPosture && draft.trigger_on !== 'standing' ? (
+          <div className="text-xs font-medium">Seat target
+            <div className="mt-1"><SeatTargetSelect value={draft.seat_targets} onChange={value => setDraft(v => ({ ...v, seat_targets: value }))} disabled={!canEdit || saving} /></div>
+            <span className="mt-1 block text-[11px] font-normal text-[var(--tx3)]">Objects the person may be sitting on. Leave empty for any seat.</span>
+          </div>
+        ) : null}
+        {isPosture ? null : (
           <label className="text-xs font-medium">Maximum layers
             <input className={`${inputClass} mt-1`} type="number" min="1" step="1" value={draft.layers ?? 3} onChange={e => setDraft(v => ({ ...v, layers: e.target.value }))} disabled={fieldDisabled} />
           </label>

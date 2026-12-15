@@ -10,6 +10,7 @@ import autoTable from 'jspdf-autotable';
 import { toast } from 'sonner';
 import { fetchDoorStatusLogs, fetchIncidentLogs, getDetectionChannels, getNVRs, getchannels } from './Api';
 import { cashActivityLabel } from '@/helpers/cashMovement';
+import { seatTargetLabel } from '@/helpers/postureSeatTargets';
 import { formatDoorDuration, formatStatus } from './incidentColumns';
 import { doorDurationLabel, doorStatusLabel, isDoorResolved } from './doorIncident';
 import { boxSplitLabel } from './stockMovement';
@@ -139,7 +140,7 @@ const resolveIncidentImageUrl = (value) => {
  * mapped to the export row shape. Mirrors the V1 EmployeeLogs export.
  */
 const loadExportRows = async (config, params) => {
-  const { startDate, endDate, sortField, sortOrder, nvrIds, channelIds, severity, status, doorStatus, searchInput, vehicleNumber, zone, posture, observedLayers, peopleCount, boxType, gender } = params;
+  const { startDate, endDate, sortField, sortOrder, nvrIds, channelIds, severity, status, doorStatus, searchInput, vehicleNumber, zone, posture, seatTarget, observedLayers, peopleCount, boxType, gender } = params;
 
   const query = {
     endpoint: config.endpoint,
@@ -164,6 +165,7 @@ const loadExportRows = async (config, params) => {
     gender: params.gender,
     zone,
     posture,
+    seatTarget,
     zoneRole: params.zoneRole,
     observedLayers,
     peopleCount,
@@ -277,6 +279,7 @@ const loadExportRows = async (config, params) => {
         ? [detectionLabel(item.incidentType), item.description].filter(Boolean).join('\n')
         : item.description || '--',
       posture: item.posture || '--',
+      seatTarget: item.seat_target ? seatTargetLabel(item.seat_target) : '--',
       zone: zoneName,
       ...(config.showCashMovementFields ? { activityType: cashActivityLabel(item.activityType) } : {}),
       observedLayers: item.observedLayers ?? '--',
@@ -350,7 +353,7 @@ const buildExportColumns = (config) => {
   if (config.showDescription) cols.push({ key: 'description', label: 'Description' });
   if (config.showTheftFields) cols.push(...THEFT_EXPORT_FIELDS);
   if (config.showCashMovementFields) cols.push({ key: 'zone', label: 'Zone Name' }, { key: 'activityType', label: 'Activity Type' });
-  if (config.showPostureFields) cols.push({ key: 'posture', label: 'Posture' });
+  if (config.showPostureFields) cols.push({ key: 'posture', label: 'Posture' }, { key: 'seatTarget', label: 'Seat Target' });
   if (config.showCansStackFields) cols.push(
     { key: 'observedLayers', label: 'Observed Layers' },
   );
@@ -612,7 +615,7 @@ const exportToGridPDF = async (config, params) => {
     else if (config.showDescription) details.push(['Description', 'description']);
     if (config.showTheftFields) details.push(...THEFT_EXPORT_FIELDS.map(({ label, key }) => [label, key]));
     if (config.showCashMovementFields) details.push(['Zone Name', 'zone'], ['Activity Type', 'activityType']);
-    if (config.showPostureFields) details.push(['Posture', 'posture']);
+    if (config.showPostureFields) details.push(['Posture', 'posture'], ['Seat Target', 'seatTarget']);
     if (config.showCansStackFields) details.push(['Observed Layers', 'observedLayers']);
     if (config.showSittingOnCanZone) details.push(['Zone Name', 'zone']);
     if (config.showSittingOnCanCount) details.push(['People Detected', 'count']);

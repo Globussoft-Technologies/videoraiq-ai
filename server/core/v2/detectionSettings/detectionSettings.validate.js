@@ -3,7 +3,7 @@ import { CASH_MOVEMENT_SETTING, CASH_ZONE_ROLES } from '../../../constants/cashM
 import { EMOTION_ALERT_GROUPS } from "../../../constants/emotionDetection.js";
 import { validateUniformSettings } from "../../../services/uniformDetection.js";
 import { HYGIENE_CATEGORIES } from "../../../constants/hygieneDetection.js";
-import { normalizeStockSettingMode, PPE_REQUIRED_ITEMS, STEEL_STACK_STOCK_SETTING_MODE, STOCK_SETTING_MODES } from "../../../constants/detectionTypes.js";
+import { normalizeStockSettingMode, POSTURE_SEAT_TARGETS, PPE_REQUIRED_ITEMS, STEEL_STACK_STOCK_SETTING_MODE, STOCK_SETTING_MODES } from "../../../constants/detectionTypes.js";
 import {
   WEEKDAYS as weekdays,
   findScheduleConflict,
@@ -208,8 +208,11 @@ class DetectionSettingsValidation {
       }).validate(settings, { convert: false });
     }
     if (settingType === 'personPostureDetectionSettings') {
+      const seatTargets = Joi.array().items(Joi.string().valid(...POSTURE_SEAT_TARGETS)).unique();
       return Joi.object({
         trigger_on: Joi.string().valid('sitting', 'standing', 'both'),
+        seat_targets: seatTargets,
+        zone_configs: Joi.array().items(Joi.object({ seat_targets: seatTargets }).unknown(true)),
         trigger_notification: Joi.boolean(),
         zone_name: Joi.string().trim().allow(''),
       }).unknown(true).validate(settings, { convert: false });

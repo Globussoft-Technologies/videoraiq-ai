@@ -9,6 +9,7 @@ import { formatUtcInConfiguredTimezone } from '../../../utils/timezone';
 import { incidentPackingExportFields, PACKING_INCIDENT_EXPORT_COLUMNS } from '../../../helpers/incidentPackingExport.js';
 import { doorDurationLabel, doorStatusLabel } from '../../../pages/IncidentLogs/doorIncident.js';
 import { drawReportHeader } from '../../../pages/IncidentLogs/pdfReportTemplate.js';
+import { seatTargetLabel } from '../../../helpers/postureSeatTargets.js';
 
 const EXPORT_BATCH_SIZE = 500;
 const MAX_EXPORT_ROWS = 10000;
@@ -100,7 +101,7 @@ const mapRow = (item, index, labels) => {
       'People Detected': text(item?.count),
     } : {}),
     ...(item?.incidentType === 'cansStackDetection' ? { 'Observed Layers': text(item?.observedLayers) } : {}),
-    ...(item?.incidentType === 'personPostureDetection' ? { Posture: text(item?.posture) } : {}),
+    ...(item?.incidentType === 'personPostureDetection' ? { Posture: text(item?.posture), 'Seat Target': item?.seat_target ? seatTargetLabel(item.seat_target) : text(null) } : {}),
     NVR: text(item?.nvrData?.nvrName),
     Camera: text(item?.channelData?.customName || item?.channelData?.name),
     ...(isConditionIncident ? {

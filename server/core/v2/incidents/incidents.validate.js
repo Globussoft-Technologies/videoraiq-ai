@@ -115,7 +115,7 @@ class IncidentsValidator {
       triggerNotification: Joi.boolean(),
     };
     const specific = body.incidentType === 'personPostureDetection'
-      ? { posture: Joi.string().valid('sitting', 'standing').required(), confidence: Joi.number().min(0).max(1) }
+      ? { posture: Joi.string().valid('sitting', 'standing').required(), seat_target: Joi.string().trim().allow('', null), confidence: Joi.number().min(0).max(1) }
       : { layers: Joi.number().integer().min(1), observedLayers: Joi.number().integer().min(0), currentStatus: Joi.string() };
     return Joi.object({ ...shared, ...specific }).unknown(true).validate(body, { convert: false });
   }

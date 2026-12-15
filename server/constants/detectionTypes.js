@@ -4,6 +4,8 @@ export const STEEL_STACK_STOCK_SETTING_MODE = "steelStackOverloadSettings";
 export const STOCK_SETTING_MODES = [ROLLER_STOCK_SETTING_MODE, STEEL_STACK_STOCK_SETTING_MODE];
 export const normalizeStockSettingMode = (mode) => mode === "steelStackSettings" ? STEEL_STACK_STOCK_SETTING_MODE : mode;
 export const PPE_REQUIRED_ITEMS = ["head_cap", "mask", "dangri", "helmet", "vest"];
+// Objects a person can be sitting on for Person Posture Detection.
+export const POSTURE_SEAT_TARGETS = ["machine", "coil"];
 export const isMovementTrackingSetting = type =>
   type === "personMovementSettings" || type === "personTrackingNoFaceAuthSettings";
 /* Update constants when new settings is added - DETECTION_TYPES, TYPE_MAP, Example payloads

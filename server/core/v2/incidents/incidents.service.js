@@ -387,6 +387,8 @@ const LOG_SORT_FIELDS = {
   incidentName: "incidentName",
   description: "description",
   zone: "zone",
+  posture: "posture",
+  seat_target: "seat_target",
   resolved: "resolved",
   vehicleNumber: "vehicleNumber",
   vehicleLogCount: "_vehicleLogCountSort",
@@ -3796,6 +3798,7 @@ const result = await Incident.aggregate(pipeline);
       resolved,
       reportStatus,
       posture,
+      seatTarget,
       search,
       sortField,
       sortOrder,
@@ -3828,6 +3831,11 @@ const result = await Incident.aggregate(pipeline);
         return res.status(400).json({ error: 'Invalid posture filter.' });
       }
       if (postureValues.length) matchStage.posture = { $in: postureValues };
+    }
+
+    if (incidentType === 'personPostureDetection' && seatTarget) {
+      const seatValues = String(seatTarget).split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
+      if (seatValues.length) matchStage.seat_target = { $in: seatValues };
     }
 
     if (incidentType === 'cansStackDetection' && observedLayers !== undefined && observedLayers !== '') {
@@ -6532,7 +6540,7 @@ const result = await Incident.aggregate(pipeline);
       }
       return await this._fetchIncidentLogs({
         req, res, incidentType: 'personPostureDetection',
-        searchFields: ['incidentName', 'description', 'posture', 'zone'],
+        searchFields: ['incidentName', 'description', 'posture', 'seat_target', 'zone'],
         postLookupSearch: true,
       });
     } catch (error) {

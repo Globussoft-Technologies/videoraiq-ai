@@ -282,6 +282,10 @@ export const buildColumns = (config, { onSort, onPreview, onVideoPreview, sortFi
       accessorKey: 'posture',
       header: sortHeader('Posture', 'posture'),
       cell: ({ row }) => <span className={`${styles.text} capitalize`}>{row.original.posture || '--'}</span>,
+    }, {
+      accessorKey: 'seatTarget',
+      header: sortHeader('Seat Target', 'seat_target'),
+      cell: ({ row }) => <span className={styles.text}>{row.original.seatTarget || '--'}</span>,
     });
   }
 
@@ -817,9 +821,10 @@ export const renderIncidentCard = (row, config, { onPreview, onVideoPreview }) =
           <IncidentCardRow icon={MapPin} label="Zone Name" value={row.zoneName || row.zone || '--'} />
           <IncidentCardRow icon={Activity} label="Activity Type" value={cashActivityLabel(row.activityType)} />
         </>}
-        {config.showPostureFields && (
+        {config.showPostureFields && (<>
           <IncidentCardRow icon={Activity} label="Posture" value={row.posture || '--'} valueClassName="capitalize" />
-        )}
+          {row.seatTarget && row.seatTarget !== '--' && <IncidentCardRow icon={Activity} label="Seat Target" value={row.seatTarget} />}
+        </>)}
         {config.showCansStackFields && (
           <>
             <IncidentCardRow icon={Eye} label="Observed layers" value={row.observedLayers ?? '--'} />

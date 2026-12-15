@@ -753,7 +753,10 @@ export default function DetectionZoneMarking({
       name: z.name.trim(),
       ...(isDoorAccess ? { allowedPersonIds: z.allowedPersonIds } : {}),
       ...(isPpe ? { required_items: z.required_items ?? [] } : {}),
-      ...(activeType.settingType === 'personPostureDetectionSettings' ? { trigger_on: z.trigger_on || activeType.setting?.settings?.trigger_on || 'both' } : {}),
+      ...(activeType.settingType === 'personPostureDetectionSettings' ? (() => {
+        const triggerOn = z.trigger_on || activeType.setting?.settings?.trigger_on || 'both';
+        return { trigger_on: triggerOn, seat_targets: triggerOn === 'standing' ? [] : z.seat_targets || [] };
+      })() : {}),
       ...(isHygiene ? hygieneZonePayload(z) : {}),
       ...(isLighting ? lightingZonePayload(z) : {}),
       ...(isEmotion ? emotionZoneSettings(z) : {}),

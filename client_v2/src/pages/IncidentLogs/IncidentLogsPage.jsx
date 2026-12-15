@@ -9,7 +9,7 @@ import GenderFilter from './components/GenderFilter';
 import React, { useEffect, useCallback, useMemo, useReducer, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import moment from 'moment-timezone';
-import { LayoutGrid, List, Loader2, Cog, Power, PowerOff, Truck, UserX } from 'lucide-react';
+import { Armchair, Disc3, LayoutGrid, List, Loader2, Cog, Power, PowerOff, Truck, UserX } from 'lucide-react';
 import { getConfiguredTimezone } from '@/utils/timezone';
 import { usePermissions } from '@/context/PermissionContext';
 import AccessDenied from '@/components/AccessDenied';
@@ -33,6 +33,7 @@ import { boxSplitLabel, stockMovementColumns } from './stockMovement';
 import { packingExportValues, packingZones } from './boxPacking';
 import { formatPackingTotalTime } from '@/pages/BoxPackingLogs/boxPackingData';
 import { detectionLabel } from '@/lib/format';
+import { POSTURE_SEAT_TARGETS, seatTargetLabel } from '@/helpers/postureSeatTargets';
 import { formatMachineTotalTime } from '@/helpers/machineOpsDetection';
 import IncidentFilterPopover from './components/IncidentFilterPopover';
 import {
@@ -47,6 +48,7 @@ import {
 
 const SUSPENDED_LOAD_STATUSES = [{ value: 'open', label: 'Open' }, { value: 'reviewed', label: 'Reviewed' }];
 const SEVERITY_LEVELS = ['high', 'moderate', 'low'];
+const SEAT_TARGET_ICONS = { '': Armchair, machine: Cog, coil: Disc3 };
 
 const limitSearchCharacters = (value, limit) => {
   const characters = typeof Intl.Segmenter === 'function'
@@ -207,6 +209,7 @@ const IncidentLogsPage = ({ config }) => {
   const showsStockMode = config.showStockCountingFields && !config.showSackFields;
   const stockIncidentMode = showsStockMode ? stockMode : undefined;
   const [postureFilter, setPostureFilter] = useState('');
+  const [seatTargetFilter, setSeatTargetFilter] = useState('');
   const [zoneRole, setZoneRole] = useState('');
   const cashZoneRole = config.showCashMovementFields ? zoneRole : undefined;
   const [observedLayersFilter, setObservedLayersFilter] = useState('');
@@ -312,7 +315,7 @@ const IncidentLogsPage = ({ config }) => {
   // Reset to page 1 when filters or page size change.
   useEffect(() => {
     dispatch({ type: 'SET_CURRENT_PAGE', value: 1 });
-  }, [gender, zone, emotions, hygieneCategory, nvrIds, channelIds, severity, status, machineState, doorStatus, vehicleNumber, boxType, peopleCount, postureFilter, observedLayersFilter]);
+  }, [gender, zone, emotions, hygieneCategory, nvrIds, channelIds, severity, status, machineState, doorStatus, vehicleNumber, boxType, peopleCount, postureFilter, seatTargetFilter, observedLayersFilter]);
 
   useEffect(() => {
     if (zone) dispatch({ type: 'SET_ZONE', value: '' });
@@ -353,6 +356,7 @@ const IncidentLogsPage = ({ config }) => {
         direction: config.showStockCountingFields ? stockDirection : undefined,
         incidentMode: stockIncidentMode,
         posture: config.showPostureFilter ? postureFilter : undefined,
+      seatTarget: config.showPostureFilter ? seatTargetFilter : undefined,
         zoneRole: cashZoneRole,
         observedLayers: config.showObservedLayersFilter ? observedLayersFilter : undefined,
         peopleCount: config.showPeopleCountFilter ? peopleCount : undefined,
@@ -415,6 +419,7 @@ const IncidentLogsPage = ({ config }) => {
         severity: item.severity || '--',
         description: item.description || '--',
         posture: item.posture || '--',
+        seatTarget: item.seat_target ? seatTargetLabel(item.seat_target) : '--',
         zone: item.zone || '--',
         observedLayers: item.observedLayers,
         count: item.count,
@@ -481,7 +486,7 @@ const IncidentLogsPage = ({ config }) => {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gender, zone, emotions, hygieneCategory, skip, limit, startDate, endDate, sortField, sortOrder, nvrIds, channelIds, severity, config.showGenderAgeFields, config.showZoneFilter, config.showStockCountingFields, config.showMachineStateFilter, machineState, status, doorStatus, vehicleNumber, boxType, peopleCount, config.showPeopleCountFilter, stockDirection, stockIncidentMode, cashZoneRole, postureFilter, config.showPostureFilter, observedLayersFilter, config.showObservedLayersFilter, searchInput, nvrList, cameraList]);
+  }, [gender, zone, emotions, hygieneCategory, skip, limit, startDate, endDate, sortField, sortOrder, nvrIds, channelIds, severity, config.showGenderAgeFields, config.showZoneFilter, config.showStockCountingFields, config.showMachineStateFilter, machineState, status, doorStatus, vehicleNumber, boxType, peopleCount, config.showPeopleCountFilter, stockDirection, stockIncidentMode, cashZoneRole, postureFilter, seatTargetFilter, config.showPostureFilter, observedLayersFilter, config.showObservedLayersFilter, searchInput, nvrList, cameraList]);
 
   useEffect(() => {
     fetchLogs();
@@ -837,11 +842,12 @@ const IncidentLogsPage = ({ config }) => {
       direction: config.showStockCountingFields ? stockDirection : undefined,
       incidentMode: stockIncidentMode,
       posture: config.showPostureFilter ? postureFilter : undefined,
+        seatTarget: config.showPostureFilter ? seatTargetFilter : undefined,
       zoneRole: cashZoneRole,
       observedLayers: config.showObservedLayersFilter ? observedLayersFilter : undefined,
       peopleCount: config.showPeopleCountFilter ? peopleCount : undefined,
     }),
-    [gender, zone, emotions, hygieneCategory, startDate, endDate, sortField, sortOrder, nvrIds, channelIds, severity, config.showGenderAgeFields, config.showZoneFilter, config.showStockCountingFields, config.showStatus, config.showMachineStateFilter, machineState, config.showDoorFields, status, doorStatus, config.showVehicleNumberFilter, vehicleNumber, config.showBoxTypeFilter, boxType, peopleCount, config.showPeopleCountFilter, stockDirection, stockIncidentMode, cashZoneRole, postureFilter, config.showPostureFilter, observedLayersFilter, config.showObservedLayersFilter, searchInput]
+    [gender, zone, emotions, hygieneCategory, startDate, endDate, sortField, sortOrder, nvrIds, channelIds, severity, config.showGenderAgeFields, config.showZoneFilter, config.showStockCountingFields, config.showStatus, config.showMachineStateFilter, machineState, config.showDoorFields, status, doorStatus, config.showVehicleNumberFilter, vehicleNumber, config.showBoxTypeFilter, boxType, peopleCount, config.showPeopleCountFilter, stockDirection, stockIncidentMode, cashZoneRole, postureFilter, seatTargetFilter, config.showPostureFilter, observedLayersFilter, config.showObservedLayersFilter, searchInput]
   );
 
   const handleExport = useCallback(async (format) => {
@@ -941,6 +947,7 @@ const IncidentLogsPage = ({ config }) => {
             dispatch({ type: 'SET_CURRENT_PAGE', value: 1 });
           }} />
         ) : config.showPostureFilter ? (
+          <div className="flex flex-wrap items-center gap-2">
           <div role="group" aria-label="Posture" className="flex items-center gap-1 rounded-[10px] border border-[var(--bd)] bg-[var(--bg2)] p-1 h-10">
             {[['', 'All'], ['sitting', 'Sitting'], ['standing', 'Standing']].map(([value, label]) => (
               <button
@@ -953,6 +960,25 @@ const IncidentLogsPage = ({ config }) => {
                 {label}
               </button>
             ))}
+          </div>
+          <div role="group" aria-label="Seat target" className="flex items-center gap-1 rounded-[10px] border border-[var(--bd)] bg-[var(--bg2)] p-1 h-10">
+            {[{ value: '', label: 'All seats' }, ...POSTURE_SEAT_TARGETS].map(({ value, label }) => {
+              const Icon = SEAT_TARGET_ICONS[value] || Armchair;
+              const active = seatTargetFilter === value;
+              return (
+                <button
+                  key={value || 'all'}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => { setSeatTargetFilter(value); dispatch({ type: 'SET_CURRENT_PAGE', value: 1 }); }}
+                  className={`h-full cursor-pointer rounded-[7px] px-3 text-xs font-semibold transition-colors flex items-center gap-1.5 ${active ? 'bg-gradient-to-br from-[var(--blue)] to-[var(--violet)] text-white shadow-sm' : 'text-[var(--tx2)] hover:text-[var(--tx)]'}`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
           </div>
         ) : config.showGenderAgeFields ? (
           <GenderFilter value={gender} onChange={value => dispatch({ type: 'SET_GENDER', value })} />

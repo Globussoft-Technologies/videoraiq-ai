@@ -3,6 +3,7 @@ import WhatsAppRecipientSelect from './WhatsAppRecipientSelect';
 import { useState } from 'react';
 import { ChevronDown, Save, Trash2 } from 'lucide-react';
 import PostureSelect from './PostureSelect';
+import SeatTargetSelect from './SeatTargetSelect';
 import ZoneScheduleFields, { TimezoneField } from '../../ZoneScheduleFields';
 import TelegramChannelMultiSelect from './TelegramChannelMultiSelect';
 import ThresholdDurationInput from './ThresholdDurationInput';
@@ -203,6 +204,10 @@ export default function ZoneSettingsPanel({
                   {isPosture && <div>
                     <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--tx3)', marginBottom: 5 }}>Posture</div>
                     <PostureSelect value={z.trigger_on || 'both'} onChange={value => onUpdateField(i, 'trigger_on', value)} disabled={savingIndex !== null} />
+                    {(z.trigger_on || 'both') !== 'standing' && <>
+                      <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--tx3)', margin: '10px 0 5px' }}>Seat target</div>
+                      <SeatTargetSelect value={z.seat_targets || []} onChange={value => onUpdateField(i, 'seat_targets', value)} disabled={savingIndex !== null} />
+                    </>}
                   </div>}
                   {isFireSmoke && (
                     <div>

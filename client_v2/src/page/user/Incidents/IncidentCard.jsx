@@ -14,6 +14,7 @@ import IncidentReportMessage from './IncidentReportMessage';
 import IncidentHygieneDetails from './IncidentHygieneDetails';
 import LateArrivalDetails, { IN_TIME_LABEL, LateArrivalAssignmentOverlay } from './LateArrivalDetails';
 import { doorDurationLabel, doorStatusLabel } from '../../../pages/IncidentLogs/doorIncident';
+import { seatTargetLabel } from '../../../helpers/postureSeatTargets';
 
 const SEV_COLOR = {
   high: '#ef4444', critical: '#ef4444',
@@ -783,6 +784,10 @@ export default function IncidentCard({ item, onClick, onRefresh, onResolvedChang
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 1, fontSize: 11.5, lineHeight: 1.2, width: '100%', whiteSpace: 'nowrap' }}>
                   <span style={{ color: 'var(--tx2)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', fontSize: 9.5 }}>Posture :</span>
                   <span style={{ color: 'var(--tx)', fontWeight: 700, fontVariantNumeric: 'tabular-nums', textTransform: 'capitalize' }}>{item.posture || '--'}</span>
+                  {item.seat_target && <>
+                    <span style={{ color: 'var(--tx2)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', fontSize: 9.5, marginLeft: 6 }}>Seat :</span>
+                    <span style={{ color: 'var(--tx)', fontWeight: 700 }}>{seatTargetLabel(item.seat_target)}</span>
+                  </>}
                 </div>
               )}
               {item.incidentType === 'cansStackDetection' && (

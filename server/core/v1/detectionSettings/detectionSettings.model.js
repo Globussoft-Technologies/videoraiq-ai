@@ -6,6 +6,7 @@ import { CASH_MOVEMENT_SETTING, CASH_ZONE_ROLES } from "../../../constants/cashM
 import {
   DETECTION_TYPES,
   normalizeStockSettingMode,
+  POSTURE_SEAT_TARGETS,
   PPE_REQUIRED_ITEMS,
   STOCK_SETTING_MODES,
   TYPE_MAP,
@@ -20,6 +21,7 @@ const zoneConfigsField = {
     {
       name: { type: String },
       trigger_on: { type: String, enum: ["sitting", "standing", "both"] },
+      seat_targets: { type: [{ type: String, enum: POSTURE_SEAT_TARGETS }], default: undefined },
       machine_id: { type: String },
       zone_role: { type: String, enum: ['machine', 'indicator'] },
       // Undefined preserves legacy account routing; [] explicitly disables this zone.
@@ -1818,6 +1820,7 @@ const PersonPostureDetectionSetting = DetectionSetting.discriminator(
     videoResolution: [Number],
     levelOfImportance: { type: String, enum: ["low", "moderate", "high"], default: "moderate" },
     trigger_on: { type: String, enum: ["sitting", "standing", "both"], default: "both" },
+    seat_targets: { type: [{ type: String, enum: POSTURE_SEAT_TARGETS }], default: [] },
     trigger_notification: { type: Boolean, default: true },
     zone_name: String,
   }) }),

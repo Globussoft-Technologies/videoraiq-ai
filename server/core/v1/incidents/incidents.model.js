@@ -1056,6 +1056,8 @@ const PersonPostureDetectionIncident = Incident.discriminator('personPostureDete
   triggerNotification: { type: Boolean, default: true },
   count: { type: Number, default: 1, min: 0 },
   posture: { type: String, enum: ['sitting', 'standing'] },
+  // Object the person was sitting on (machine, coil, ...), from the detector.
+  seat_target: { type: String, lowercase: true, trim: true },
   confidence: { type: Number, min: 0, max: 1 },
 }));
 

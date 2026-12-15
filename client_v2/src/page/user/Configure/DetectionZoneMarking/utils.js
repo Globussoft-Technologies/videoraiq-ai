@@ -68,6 +68,7 @@ export function zonesFor(setting, cameraId, settingType, isRoller = setting?.set
     ...(settingType === 'doorAccessSettings' ? { allowedPersonIds: configs[i]?.allowedPersonIds ?? [] } : {}),
     name: configs[i]?.name || `${settingType === 'doorDetectionSettings' ? 'Door' : 'Zone'} ${i + 1}`,
     trigger_on: configs[i]?.trigger_on || setting?.settings?.trigger_on || 'both',
+    seat_targets: configs[i]?.seat_targets ?? setting?.settings?.seat_targets ?? [],
     fireOutsideZoneEnabled: configs[i]?.fire_outside_zone_enabled ?? setting?.settings?.fire_outside_zone_enabled ?? false,
     capacity: configs[i]?.capacity ?? '',
     ...(settingType === STOCK_COUNTING_SETTING_TYPE ? { stackLimit: configs[i]?.stack_limit ?? '' } : {}),
