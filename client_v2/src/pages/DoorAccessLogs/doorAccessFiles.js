@@ -11,6 +11,12 @@ export const ACCESS_TYPES = {
 
 export const cameraName = row => row.channelData?.customName || row.channelData?.name || row.cameraId;
 export const nvrName = row => row.nvrData?.nvrName || '';
+export function doorAccessProfileImage(person) {
+  const path = person?.profilePics?.find(Boolean);
+  if (!path) return '';
+  return /^https?:\/\//i.test(path) ? path : `${import.meta.env.VITE_BACKEND}/uploads/${path}`;
+}
+
 export const doorAccessImageUrl = value => {
   if (!value || value === 'https://') return '';
   return /^https?:\/\//i.test(value) ? value : `${import.meta.env.VITE_INCIDENT_URL || ''}${value}`;

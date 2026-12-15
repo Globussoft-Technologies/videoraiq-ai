@@ -43,7 +43,7 @@ const getPresetKey = (start, end, min, max) => {
  *   onRangeChange       - ({ start: Date|null, end: Date|null }) => void
  *   portalContainer     - optional popup host; defaults to document.body
  */
-const PresetDateRangePicker = ({ startDate, endDate, minDate, maxDate, onRangeChange, portalContainer }) => {
+const PresetDateRangePicker = ({ startDate, endDate, minDate, maxDate, onRangeChange, portalContainer, compact = false }) => {
   const [open, setOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
   const [sel, setSel] = useState({ start: null, end: null });
@@ -140,10 +140,12 @@ const PresetDateRangePicker = ({ startDate, endDate, minDate, maxDate, onRangeCh
     };
   }, [open, customOpen, portalContainer]);
 
-  const label =
-    startDate && endDate
-      ? `${moment(startDate).format('DD MMMM YYYY')} - ${moment(endDate).format('DD MMMM YYYY')}`
-      : 'Select Date';
+  const dateFormat = compact ? 'DD MMM YYYY' : 'DD MMMM YYYY';
+  const label = startDate && endDate
+    ? compact && appliedStart.isSame(appliedEnd, 'day')
+      ? appliedStart.format(dateFormat)
+      : `${appliedStart.format(dateFormat)} - ${appliedEnd.format(dateFormat)}`
+    : 'Select Date';
 
   const activePreset = customOpen ? 'custom' : appliedKey;
   const previewing = sel.start && !sel.end && hovered;
@@ -323,9 +325,11 @@ const PresetDateRangePicker = ({ startDate, endDate, minDate, maxDate, onRangeCh
   );
 
   return (
-    <div className="relative w-full sm:w-[300px] sm:max-w-full" ref={ref}>
+    <div className={`relative w-full ${compact ? 'sm:w-64' : 'sm:w-[300px] sm:max-w-full'}`} ref={ref}>
       <button
         type="button"
+        aria-label={compact ? `Date range: ${label}` : undefined}
+        aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
         className="h-10 w-full flex items-center justify-between gap-2 px-3 rounded-lg border border-[var(--bd)] bg-[var(--bg2)] text-[var(--tx2)] text-xs 2xl:text-sm font-medium cursor-pointer hover:border-[var(--violet)] transition-colors"
       >

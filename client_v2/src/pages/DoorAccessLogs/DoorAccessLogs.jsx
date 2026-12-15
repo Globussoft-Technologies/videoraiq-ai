@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import moment from 'moment-timezone';
-import { Clock, DoorOpen, FileText, Filter, Image as ImageIcon, RotateCcw, Server, ShieldAlert, User, Video } from 'lucide-react';
+import { ChartColumn, Clock, DoorOpen, FileText, Filter, Image as ImageIcon, RefreshCw, RotateCcw, Server, ShieldAlert, User, Video } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTimezone } from '@/context/TimezoneContext';
 import useLogPolling from '@/hooks/useLogPolling';
@@ -18,7 +18,9 @@ import ImagePreviewModal from '@/pages/ANPRLogs/components/ImagePreviewModal';
 import { getchannels, getNVRs } from '@/pages/IncidentLogs/Api';
 import { InlineSelect } from '@/pages/IncidentLogs/components/IncidentFilterPopover';
 import { IncidentCardRow, sortableHeader } from '@/pages/IncidentLogs/components/IncidentLogPresentation';
-import { ACCESS_TYPES, cameraName, doorAccessImageUrl, exportDoorAccessLogs, formatDoorAccessTime, nvrName } from './doorAccessFiles';
+import PresetDateRangePicker from '@/components/PresetDateRangePicker';
+import DoorAccessAnalytics from './DoorAccessAnalytics';
+import { ACCESS_TYPES, cameraName, doorAccessImageUrl, doorAccessProfileImage, exportDoorAccessLogs, formatDoorAccessTime, nvrName } from './doorAccessFiles';
 
 const endpoint = `${import.meta.env.VITE_BACKEND}/incidents/logs/door-access`;
 const headers = () => ({ 'x-access-token': getAccessToken() });
@@ -89,6 +91,9 @@ function DoorAccessFilters({ nvrs, cameras, filters, unauthorized, onChange, onN
 
 export default function DoorAccessLogs() {
   const { timezone } = useTimezone();
+  const [view, setView] = useState('logs');
+  const [logViewMode, setLogViewMode] = useState('table');
+  const analytics = view === 'analytics';
   const [tab, setTab] = useState('authorized');
   const [sort, setSort] = useState({ sortField: 'timeOfIncident', sortOrder: 'desc' });
   const [dates, setDates] = useState({ startDate: '', endDate: '' });
@@ -153,6 +158,7 @@ export default function DoorAccessLogs() {
   useEffect(() => localStorage.setItem(INTERVAL_KEY, String(refreshInterval)), [refreshInterval]);
 
   useEffect(() => {
+    if (analytics) return;
     const controller = new AbortController();
     setLoading(true);
     setError('');
@@ -182,15 +188,33 @@ export default function DoorAccessLogs() {
       controller.abort();
       pollingRequest.current = null;
     };
-  }, [tab, startDate, endDate, nvrFilter, cameraFilter, accessType, debouncedSearch, sortField, sortOrder, page, limit, refresh]);
+  }, [analytics, tab, startDate, endDate, nvrFilter, cameraFilter, accessType, debouncedSearch, sortField, sortOrder, page, limit, refresh]);
 
   const pollRows = useCallback(options => pollingRequest.current?.(options), []);
-  useLogPolling(pollRows, autoRefresh, refreshInterval, loading);
+  useLogPolling(pollRows, autoRefresh && !analytics, refreshInterval, loading);
 
   const changeFilter = (key, value) => {
     setFilters(previous => ({ ...previous, [key]: value }));
     setPage(1);
   };
+
+  function changeDateRange({ start, end }) {
+    const firstDay = start ? moment(start).format('YYYY-MM-DD') : '';
+    setDates({ startDate: firstDay, endDate: end ? moment(end).format('YYYY-MM-DD') : firstDay });
+    setPage(1);
+  }
+
+  function changeNvrFilter(value) {
+    setFilters(previous => ({ ...previous, nvrIds: value, channelIds: EMPTY_IDS }));
+    setCameras([]);
+    setPage(1);
+  }
+
+  function resetFilters() {
+    if (nvrIds.length) setCameras([]);
+    setFilters({});
+    setPage(1);
+  }
 
   async function exportRows(format) {
     setFileAction(format);
@@ -221,6 +245,7 @@ export default function DoorAccessLogs() {
       setProfile({
         logId: row._id,
         name: [person.firstName, person.lastName].filter(Boolean).join(' ') || row.personName,
+        image: doorAccessProfileImage(person) || doorAccessImageUrl(row.Image),
         department: person.departmentId?.departmentName, location: person.location, email: person.email,
       });
     } catch {
@@ -359,16 +384,42 @@ export default function DoorAccessLogs() {
   ];
 
   return (
-    <div className="flex min-h-full flex-col gap-3 p-3 text-[var(--tx)] sm:gap-[18px] sm:p-4 lg:p-[22px]">
+    <div className="flex min-h-full min-w-0 flex-col gap-3 p-3 text-[var(--tx)] sm:gap-4 sm:p-4 lg:p-[22px]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label="Door access view" className="flex min-h-10 w-fit flex-wrap gap-1 rounded-xl border border-[var(--bd)] bg-[var(--bg1solid)] p-[3px]">
+          {[['logs', 'Logs', FileText], ['analytics', 'Analytics', ChartColumn]].map(([value, label, Icon]) => (
+            <button type="button" key={value} aria-pressed={view === value} onClick={() => setView(value)}
+              className={`flex cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-violet-500 ${view === value ? 'bg-linear-to-br from-indigo-600 to-violet-600 text-white' : 'text-[var(--tx2)] hover:text-[var(--tx)]'}`}>
+              <Icon size={16} aria-hidden="true" />{label}
+            </button>
+          ))}
+        </div>
+        <div className="ml-auto flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+          <div data-tour="log-daterange" className="w-full sm:w-auto">
+            <PresetDateRangePicker compact startDate={startDate} endDate={endDate} onRangeChange={changeDateRange} />
+          </div>
+          {analytics && <>
+            <DoorAccessFilters nvrs={nvrs} cameras={cameras} filters={{ nvrIds, channelIds }} onChange={changeFilter}
+              onNvrChange={changeNvrFilter} onReset={resetFilters} />
+            <button type="button" onClick={() => setRefresh(value => value + 1)}
+              aria-label="Refresh analytics" title="Refresh analytics"
+              className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--bd)] bg-[var(--bg2)] text-[var(--tx2)] transition-colors hover:border-[var(--violet)] hover:text-[var(--tx)] focus-visible:outline-2 focus-visible:outline-violet-500">
+              <RefreshCw size={17} aria-hidden="true" />
+            </button>
+          </>}
+        </div>
+      </div>
+      {analytics ? (
+        <DoorAccessAnalytics fetchRows={fetchRows} dates={dates} timezone={timezone} nvrIds={nvrFilter}
+          channelIds={cameraFilter} refresh={refresh} />
+      ) : <>
       {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
       <ReusableTablePage stats={stats} searchPlaceholder="Search by door or person name" data={result.data} columns={columns} gridCard={gridCard} searchQuery={search} onSearchChange={setSearch}
+        viewMode={logViewMode} onViewModeChange={setLogViewMode}
         recentlyViewedId={photo || profile ? null : recentlyViewed.id}
         recentlyViewedPulse={recentlyViewed.pulse}
-        startDate={startDate} endDate={endDate} datePickerVariant="preset" onDateRangeChange={({ start, end }) => {
-          const firstDay = start ? moment(start).format('YYYY-MM-DD') : '';
-          setDates({ startDate: firstDay, endDate: end ? moment(end).format('YYYY-MM-DD') : firstDay });
-          setPage(1);
-        }} attendanceLogsCount={result.totalCount} currentPage={page} setCurrentPage={setPage}
+        startDate={startDate} endDate={endDate} showDateRange={false}
+        attendanceLogsCount={result.totalCount} currentPage={page} setCurrentPage={setPage}
         limit={limit} onLimitChange={setLimit} loading={loading}
         dateFilterActions={(
           <div role="group" aria-label="Door access" className="flex min-h-10 flex-wrap items-stretch gap-1 rounded-[10px] border border-[var(--bd)] bg-[var(--bg2)] p-1">
@@ -399,20 +450,12 @@ export default function DoorAccessLogs() {
           </ExportButton>
         ))}
         <DoorAccessFilters nvrs={nvrs} cameras={cameras} filters={filters} unauthorized={unauthorized} onChange={changeFilter}
-          onNvrChange={value => {
-            setFilters(previous => ({ ...previous, nvrIds: value, channelIds: EMPTY_IDS }));
-            setCameras([]);
-            setPage(1);
-          }}
-          onReset={() => {
-            if (nvrIds.length) setCameras([]);
-            setFilters({});
-            setPage(1);
-          }} />
+          onNvrChange={changeNvrFilter} onReset={resetFilters} />
         <AutoRefreshComponent isActive={autoRefresh} onActiveChange={setAutoRefresh}
           refreshInterval={refreshInterval} onIntervalChange={setRefreshInterval}
           onManualRefresh={() => setRefresh(value => value + 1)} />
       </ReusableTablePage>
+      </>}
       {photo && (
         <ImagePreviewModal
           previewImage={doorAccessImageUrl(photo.rows[photo.index]?.Image)}

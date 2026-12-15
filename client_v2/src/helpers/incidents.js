@@ -94,11 +94,11 @@ export const fetchIncidentStats = async (filter = {}) => {
   return unwrap(res) || {};
 };
 
-export const fetchDetectionTypes = async ({ skip = 0, limit = 100 } = {}) => {
+export const fetchDetectionTypes = async ({ skip = 0, limit = 100, includeDoorAccess = false } = {}) => {
   const token = getAccessToken();
   const res = await axios.get(
     `${Api_url}/incidents/getIncidentLists?skip=${skip}&limit=${limit}`,
-    { headers: { 'x-access-token': token } }
+    { headers: { 'x-access-token': token }, params: includeDoorAccess ? { includeDoorAccess } : undefined }
   );
   const body = res?.data?.body;
   const result = body?.data?.result || body?.data || body || [];

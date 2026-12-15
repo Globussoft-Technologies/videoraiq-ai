@@ -1742,11 +1742,37 @@ class IncidentsService {
       }
 
       //Default Incident Type Filter
-      if (incidentTypeFilter?.length > 0) {
-        matchStage.incidentType = {
-          ...(matchStage.incidentType ?? {}),
-          $in: incidentTypeFilter,
-        };
+      if (Array.isArray(incidentTypeFilter) && incidentTypeFilter.length > 0) {
+        const wantsAuthorizedAccess = incidentTypeFilter.includes("authorizedAccess");
+        const wantsUnauthorizedDoorAccess = incidentTypeFilter.includes("doorAccessUnauthorized");
+        const wantsIntrusion = incidentTypeFilter.includes("incidentCenterIntrusion");
+        if (wantsAuthorizedAccess || wantsUnauthorizedDoorAccess || wantsIntrusion) {
+          const otherTypes = incidentTypeFilter.filter(type => !["authorizedAccess", "doorAccessUnauthorized", "incidentCenterIntrusion"].includes(type));
+          const typeConditions = [];
+          if (otherTypes.length) {
+            typeConditions.push({ incidentType: { ...matchStage.incidentType, $in: otherTypes } });
+          }
+          if (wantsIntrusion) {
+            typeConditions.push({ incidentType: "unauthorizedAccess", $nor: this.doorAccessUnauthorizedMatch().$or });
+          }
+          if (wantsAuthorizedAccess || wantsUnauthorizedDoorAccess) {
+            const allowedTypes = await getAllowedDetectionTypes({ adminId, userId: user_id });
+            if (this.canAccessDoorAccessLogs(req, allowedTypes)) {
+              if (wantsAuthorizedAccess) typeConditions.push({ incidentType: "authorizedAccess" });
+              if (wantsUnauthorizedDoorAccess) {
+                typeConditions.push({ ...this.doorAccessUnauthorizedMatch(), incidentType: "unauthorizedAccess" });
+              }
+            }
+          }
+          if (typeConditions.length) {
+            delete matchStage.incidentType;
+            matchStage.$and = [...(matchStage.$and || []), { $or: typeConditions }];
+          } else {
+            matchStage.incidentType = { $in: [] };
+          }
+        } else {
+          matchStage.incidentType = { ...matchStage.incidentType, $in: incidentTypeFilter };
+        }
       }
       const detectorFilters = [incidentMode && stockModeFilter, zoneRole && cashRoleFilter].filter(Boolean);
       if (detectorFilters.length) {
@@ -2361,7 +2387,6 @@ class IncidentsService {
 
   async deleteIncidentsByIds(req, res, next) {
     try {
-      //Find all the incidents by ids and delete in SFTP and mongodb
       const { incidentIds } = req.body;
 
       if (!incidentIds || incidentIds.length === 0) {
@@ -2370,7 +2395,7 @@ class IncidentsService {
           message: "Invalid incident IDs",
         });
       }
-      const incidents = await Incident.find({ _id: { $in: incidentIds } });
+      const incidents = await Incident.find({ _id: { $in: incidentIds } }).select("_id Image undeletable").lean();
       if (!incidents || incidents.length !== incidentIds.length) {
         return res.status(404).json({
           status: "failed",
@@ -2383,32 +2408,33 @@ class IncidentsService {
       if (!deletable.length) {
         return res.status(403).json(Response.accessDeniedResp("Sample incidents can't be deleted"));
       }
-      for (const incident of deletable) {
-        if (incident.Image?.trim()) {
-          if (incident.Image.includes("..")) {
-            return res.status(400).json({
-              status: "failed",
-              message: "Invalid image path",
-            });
-          }
-
-          const fileName = path.basename(incident.Image);
-          const cachedFilePath = path.join(cacheDir, fileName);
-
-          // delete cached file (non-blocking)
-          if (fs.existsSync(cachedFilePath)) {
-            await fs.promises.unlink(cachedFilePath);
-          }
-
-          try {
-            await deleteMedia(incident.Image);
-          } catch (err) {
-            console.error("Media delete failed:", err.message);
-            return next(new AppError("Failed to delete incidents", 500));
-          }
-        }
+      const images = [...new Set(deletable.map(incident => incident.Image).filter(image => image?.trim()))];
+      if (images.some(image => image.includes(".."))) {
+        return res.status(400).json({
+          status: "failed",
+          message: "Invalid image path",
+        });
       }
+
       await Incident.deleteMany({ _id: { $in: deletable.map((incident) => incident._id) } });
+      if (images.length) {
+        // Storage may be slow or unavailable. The database deletion has already
+        // succeeded, so cache and snapshot cleanup can run after the response.
+        setImmediate(async () => {
+          for (const image of images) {
+            try {
+              await fs.promises.unlink(path.join(cacheDir, path.basename(image)));
+            } catch (error) {
+              if (error.code !== "ENOENT") logger.warn(`Incident snapshot cache cleanup failed: ${error.message}`);
+            }
+            try {
+              await deleteMedia(image);
+            } catch (error) {
+              if (!/no such file/i.test(error.message)) logger.warn(`Incident snapshot cleanup failed: ${error.message}`);
+            }
+          }
+        });
+      }
       return res.status(200).json({
         status: "success",
         message: kept
@@ -2955,7 +2981,7 @@ class IncidentsService {
 
   async getIncidentLists(req, res, next) {
     try {
-      const { skip = 0, limit = 10 } = req.query;
+      const { skip = 0, limit = 10, includeDoorAccess } = req.query;
 
       const data = req?.verified?.userData;
       if (!data?.user_id) {
@@ -2988,6 +3014,9 @@ class IncidentsService {
           $in: licensedIncidentTypes,
         },
       };
+      if (includeDoorAccess === "true") {
+        typeMatch.$nor = [{ ...this.doorAccessUnauthorizedMatch(), incidentType: "unauthorizedAccess" }];
+      }
 
       //Fetch all unique incident types, incidentName and _id and group by incidentType and add skip and limit
       const pipeline = [
@@ -3042,6 +3071,9 @@ class IncidentsService {
         }
         return incident;
       });
+      if (includeDoorAccess === "true" && Number(skip) === 0 && this.canAccessDoorAccessLogs(req, allowedTypes)) {
+        formattedResult.push({ incidentType: "doorAccess", formattedIncidentType: "Door Access" });
+      }
 
       return res.status(200).json(
         Response.userSuccessResp("Incident fetched successfully", {
@@ -6524,12 +6556,17 @@ const result = await Incident.aggregate(pipeline);
 
   async authorizeDoorAccessLogs(req, res, action) {
     const user = req.verified?.userData;
-    const permissions = req.verified?.permissionConfig?.[0]?.permissionConfig?.logs;
-    const permitted = !user?.memberId || (permissions?.doorAccessLogs?.[action] ?? permissions?.global?.[action] ?? permissions?.[action]);
     const allowed = user?.user_id ? await getAllowedDetectionTypes({ adminId: user.adminId, userId: user.user_id }) : null;
-    if (permitted && allowed?.has("doorAccessSettings")) return user;
+    if (this.canAccessDoorAccessLogs(req, allowed, action)) return user;
     res.status(403).json(Response.accessDeniedResp("You do not have permission to access Door Access Logs."));
     return null;
+  }
+
+  canAccessDoorAccessLogs(req, allowedTypes, action = "view") {
+    const permissions = req.verified?.permissionConfig?.[0]?.permissionConfig?.logs;
+    const permitted = !req.verified?.userData?.memberId
+      || (permissions?.doorAccessLogs?.[action] ?? permissions?.global?.[action] ?? permissions?.[action]);
+    return permitted && allowedTypes?.has("doorAccessSettings");
   }
 
   doorAccessUnauthorizedMatch(accessType) {

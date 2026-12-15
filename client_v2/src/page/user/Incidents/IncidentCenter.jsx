@@ -46,6 +46,12 @@ import { machineOpsRuntimeText } from '../../../helpers/machineOpsDetection';
 
 const PAGE_SIZE_OPTIONS = [12, 20, 60, 100];
 const STOCK_INCIDENT_TYPE = 'loadingUnloadingStockCountingDetection';
+const DOOR_ACCESS_FILTER = 'doorAccess';
+const DOOR_ACCESS_MODES = [
+  { value: 'all', label: 'All' },
+  { value: 'authorizedAccess', label: 'Authorized Access' },
+  { value: 'doorAccessUnauthorized', label: 'Unauthorized Access' },
+];
 const INCIDENT_LIST_DETAILS = {
   [CASH_MOVEMENT_INCIDENT]: [
     { field: 'zone', label: 'Zone Name', width: 145 },
@@ -1771,6 +1777,7 @@ export default function IncidentCenter() {
   // onLoad nor onError would ever fire to clear it.
   const [navFailedAt, setNavFailedAt] = useState(0);
   const [detTypes, setDetTypes] = useState(() => new Set());
+  const [doorAccessMode, setDoorAccessMode] = useState('all');
   const [stockMode, setStockMode] = useState('');
   const [zoneRole, setZoneRole] = useState('');
   const showsStockMode = detTypes.has(STOCK_INCIDENT_TYPE);
@@ -1865,7 +1872,12 @@ export default function IncidentCenter() {
   const serverFilter = useMemo(() => {
     const f = {};
     if (ctxLoc)            f.location           = ctxLoc;
-    if (detTypes.size)     f.incidentTypeFilter = [...detTypes];
+    if (detTypes.size) {
+      f.incidentTypeFilter = [...detTypes].flatMap(type => {
+        if (type !== DOOR_ACCESS_FILTER) return type === 'unauthorizedAccess' ? 'incidentCenterIntrusion' : type;
+        return doorAccessMode === 'all' ? DOOR_ACCESS_MODES.slice(1).map(mode => mode.value) : doorAccessMode;
+      });
+    }
     if (showsStockMode && stockMode) f.incidentMode = stockMode;
     if (showsCashZoneRole && zoneRole) f.zoneRole = zoneRole;
     if (dateFrom && dateTo) { f.startDate = dateFrom; f.endDate = dateTo; }
@@ -1900,14 +1912,14 @@ export default function IncidentCenter() {
       if (utcTo) f.toTime = utcTo;
     }
     return f;
-  }, [ctxLoc, detTypes, dateFrom, dateTo, nvrIds, channelIds, deptIds, locIds, sevSet, statusSet, showsVehicleControls, debouncedVehicleSearch, tagStatus, timeFrom, timeTo, timeRangeError, showsStockMode, stockMode, showsCashZoneRole, zoneRole]);
+  }, [ctxLoc, detTypes, doorAccessMode, dateFrom, dateTo, nvrIds, channelIds, deptIds, locIds, sevSet, statusSet, showsVehicleControls, debouncedVehicleSearch, tagStatus, timeFrom, timeTo, timeRangeError, showsStockMode, stockMode, showsCashZoneRole, zoneRole]);
 
   const isResolvedView = statusSet.size === 1 && statusSet.has('resolved');
   const isReportedView = statusSet.size === 1 && statusSet.has('reported');
   const hasBothStatusFilters = statusSet.has('resolved') && statusSet.has('reported');
 
   const stats = useApi(() => fetchIncidentStats(serverFilter), [JSON.stringify(serverFilter)], { pollMs: 60000, pollSilent: true });
-  const types = useApi(() => fetchDetectionTypes(), []);
+  const types = useApi(() => fetchDetectionTypes({ includeDoorAccess: true }), []);
   const grid  = useApi(
     () => fetchIncidents({ skip: page * pageSize, limit: pageSize }, serverFilter),
     [page, pageSize, JSON.stringify(serverFilter)]
@@ -2535,6 +2547,7 @@ export default function IncidentCenter() {
 
   const clearAll = useCallback(() => {
     setDetTypes(new Set());
+    setDoorAccessMode('all');
     setStockMode('');
     setZoneRole('');
     setSevSet(new Set()); setStatusSet(new Set());
@@ -2594,10 +2607,16 @@ export default function IncidentCenter() {
 
   const typeOptions = useMemo(() => {
     const raw = Array.isArray(types.data) ? types.data : [];
-    return raw.map((t) => {
+    const options = raw.flatMap((t) => {
       const v = t.incidentType || t.type || t.value || t;
+      if ([DOOR_ACCESS_FILTER, 'authorizedAccess', 'doorAccessUnauthorized'].includes(v)) return [];
+      if (v === 'unauthorizedAccess') return { value: v, label: 'Intrusion Detection' };
       return { value: v, label: labels.label(v) };
     });
+    if (raw.some(type => type.incidentType === 'doorAccess' || type.incidentType === 'authorizedAccess' || type.incidentType === 'doorAccessUnauthorized')) {
+      options.push({ value: DOOR_ACCESS_FILTER, label: 'Door Access' });
+    }
+    return options;
   }, [types.data, labels]);
 
   return (
@@ -2699,12 +2718,26 @@ export default function IncidentCenter() {
           selected={detTypes}
           onChange={(next) => {
             setDetTypes(next);
+            if (!next.has(DOOR_ACCESS_FILTER)) setDoorAccessMode('all');
             if (!next.has(STOCK_INCIDENT_TYPE)) setStockMode('');
             if (!next.has(CASH_MOVEMENT_INCIDENT)) setZoneRole('');
             setPage(0);
           }}
           placeholder="Select Incident"
         />
+        {detTypes.has(DOOR_ACCESS_FILTER) && (
+          <div role="group" aria-label="Door Access type" className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--bd)] bg-[var(--bg2)] p-1">
+            {DOOR_ACCESS_MODES.map(({ value, label }) => (
+              <button key={value} type="button" aria-pressed={doorAccessMode === value}
+                onClick={() => { setDoorAccessMode(value); setPage(0); }}
+                className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold ${doorAccessMode === value
+                  ? 'bg-[var(--blue)] text-white'
+                  : 'text-[var(--tx2)] hover:bg-[var(--bg3)]'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         {showsStockMode && (
           <StockModeFilter value={stockMode} onChange={(mode) => {
             setStockMode(mode);
@@ -3103,7 +3136,7 @@ export default function IncidentCenter() {
       <div>
         <div style={{ marginBottom: 14, display: 'flex', alignItems: 'baseline', gap: 8 }}>
           <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--tx)' }}>
-            {detTypes.size === 1 ? labels.label([...detTypes][0]) : detTypes.size > 1 ? `${detTypes.size} detection types` : 'All detections'}
+            {detTypes.size === 1 ? typeOptions.find(option => detTypes.has(option.value))?.label || labels.label([...detTypes][0]) : detTypes.size > 1 ? `${detTypes.size} detection types` : 'All detections'}
           </span>
           <span style={{ fontSize: 12, color: 'var(--tx3)' }}>
             showing {shownCount} of {num(totalCount)}
