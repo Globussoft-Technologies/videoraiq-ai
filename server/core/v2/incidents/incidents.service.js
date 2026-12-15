@@ -3727,6 +3727,7 @@ console.log(result,'result');
     // tagged user's name, not just the plate.
     attachVehicleOwners = false,
     includeBoxStatusCounts = false,
+    doorAccessSummary,
     includeGenderAgeSummary = false,
     normalizeRows,
   }) {
@@ -4116,7 +4117,26 @@ console.log(result,'result');
         { $unset: "_vehicleSortCounts" },
       );
     }
-    const sortPath = LOG_SORT_FIELDS[sortRequest];
+    let sortPath = LOG_SORT_FIELDS[sortRequest];
+    if (doorAccessSummary) {
+      const doorAccessSortValues = {
+        personName: "$personName",
+        doorName: { $ifNull: ["$zoneName", "$zone"] },
+        cameraName: { $ifNull: ["$channelData.customName", "$channelData.name", "$cameraId"] },
+        source: { $eq: ["$incidentType", "doorAccessImport"] },
+        accessType: { $ifNull: ["$accessType", { $switch: {
+          branches: Object.entries(DOOR_ACCESS_UNAUTHORIZED_NAMES).map(([type, name]) => ({
+            case: { $eq: ["$incidentName", name] },
+            then: type,
+          })),
+          default: "",
+        } }] },
+      };
+      if (Object.hasOwn(doorAccessSortValues, sortRequest)) {
+        sortPath = "_doorAccessSort";
+        basePipeline.push({ $set: { [sortPath]: doorAccessSortValues[sortRequest] } });
+      }
+    }
     let sortStage;
     if (sortPath) {
       sortStage = { [sortPath]: sortOrder === "asc" ? 1 : -1 };
@@ -4150,6 +4170,23 @@ console.log(result,'result');
         machineOff: { $sum: { $cond: [{ $and: [{ $eq: ["$incidentType", "machineOpsDetection"] }, { $eq: ["$machineState", "OFF"] }] }, 1, 0] } },
       },
     };
+    const doorAccessCountsQuery = doorAccessSummary && (() => {
+      const { authorized, unauthorized, tabMatch } = doorAccessSummary;
+      const scope = {
+        ...matchStage,
+        incidentType: { $in: ["authorizedAccess", "unauthorizedAccess", "doorAccessImport"] },
+        $and: (matchStage.$and || []).filter(clause => clause !== tabMatch),
+      };
+      if (!scope.$and.length) delete scope.$and;
+      return Incident.aggregate([
+        { $match: scope },
+        ...basePipeline.slice(1).filter(stage => !stage.$set?._doorAccessSort),
+        { $facet: {
+          authorized: [{ $match: authorized }, { $count: "total" }],
+          unauthorized: [{ $match: unauthorized }, { $count: "total" }],
+        } },
+      ]);
+    })();
     let countResult;
     let logs;
     if (canPageBeforeLookups) {
@@ -4176,6 +4213,7 @@ console.log(result,'result');
           { $sort: sortStage },
           { $skip: parsedSkip },
           { $limit: parsedLimit },
+          ...(sortPath === "_doorAccessSort" ? [{ $unset: sortPath }] : []),
         ]),
       ]);
     }
@@ -4232,7 +4270,11 @@ console.log(result,'result');
       };
     }
 
-    await this._attachVehicleLogCounts(logs, data?.user_id, incidentType);
+    const [, doorAccessCountsResult] = await Promise.all([
+      this._attachVehicleLogCounts(logs, data?.user_id, incidentType),
+      doorAccessCountsQuery,
+    ]);
+    const doorAccessCounts = doorAccessCountsResult?.[0];
 
     return res.status(200).json(
       Response.userSuccessResp(`${incidentType} logs fetched successfully`, {
@@ -4251,6 +4293,10 @@ console.log(result,'result');
           off: machineSummary?.machineOff || 0,
         }, machineTotalCount: machineSummary?.totalCount || 0, machineTimeTotals }),
         ...(boxStatusCounts && { boxStatusCounts }),
+        ...(doorAccessSummary && { doorAccessCounts: {
+          authorized: doorAccessCounts?.authorized[0]?.total || 0,
+          unauthorized: doorAccessCounts?.unauthorized[0]?.total || 0,
+        } }),
         ...(emotionOptions && { emotionOptions }),
         ...(emotionCounts && { emotionCounts }),
         ...(genderAgeSummary && { genderAgeSummary }),
@@ -6513,20 +6559,27 @@ console.log(result,'result');
       }
       const unauthorized = tab === "unauthorized";
       const incidentType = unauthorized ? "unauthorizedAccess" : "authorizedAccess";
+      const authorizedMatch = { $or: [{ incidentType: "authorizedAccess" }, { accessType: "authorized" }] };
+      const tabMatch = {
+        ...(unauthorized ? this.doorAccessUnauthorizedMatch(accessType) : authorizedMatch),
+        ...(status ? { resolved: status === "reviewed" ? true : { $ne: true } } : {}),
+      };
       const literal = text => new RegExp(text.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
       return await this._fetchIncidentLogs({
         req, res, incidentType,
         extraMatch: {
           incidentType: { $in: [incidentType, "doorAccessImport"] },
           $and: [
-            unauthorized ? this.doorAccessUnauthorizedMatch(accessType) : {
-              $or: [{ incidentType: "authorizedAccess" }, { accessType: "authorized" }],
-            },
+            tabMatch,
             ...(zone?.trim() ? [{ $or: [{ zoneName: literal(zone) }, { zone: literal(zone) }] }] : []),
           ],
           ...(person?.trim() ? { personName: literal(person) } : {}),
-          ...(status ? { resolved: status === "reviewed" ? true : { $ne: true } } : {}),
           liveDemoData: { $ne: true },
+        },
+        doorAccessSummary: {
+          tabMatch,
+          authorized: { ...authorizedMatch, incidentType: { $in: ["authorizedAccess", "doorAccessImport"] } },
+          unauthorized: { ...this.doorAccessUnauthorizedMatch(), incidentType: { $in: ["unauthorizedAccess", "doorAccessImport"] } },
         },
         searchFields: ["zone", "zoneName", "personName", "letInByName", "description", "accessType"],
         postLookupSearch: true,

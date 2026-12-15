@@ -280,7 +280,7 @@ const IncidentFilterPopover = ({
  * `mousedown` before the option's `onClick` fired. Keeping it inline keeps it
  * within the filter's contentRef so selecting actually dispatches.
  */
-const InlineSelect = ({ value, onChange, options, placeholder, allLabel, searchable = false, searchPlaceholder = 'Search...', inlineDropdown = false }) => {
+export const InlineSelect = ({ value, onChange, options, placeholder, allLabel, labelledBy, searchable = false, searchPlaceholder = 'Search...', inlineDropdown = false }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const ref = useRef(null);
@@ -307,6 +307,8 @@ const InlineSelect = ({ value, onChange, options, placeholder, allLabel, searcha
     <div className="relative w-full" ref={ref}>
       <button
         type="button"
+        aria-expanded={open}
+        aria-labelledby={labelledBy}
         onClick={() => setOpen((o) => !o)}
         className="w-full h-9 px-3 border border-[var(--bd)] rounded-lg text-sm bg-[var(--bg2)] text-[var(--tx2)] cursor-pointer flex items-center justify-between gap-2 transition-colors hover:border-[var(--brand)] hover:bg-[var(--bg3)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]"
       >

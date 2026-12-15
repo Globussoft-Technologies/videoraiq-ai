@@ -363,6 +363,7 @@ export const VIEW_META = {
   'person-sitting-on-can': { title: 'Person Sitting On Can Logs', sub: 'People sitting on cans detected in configured zones' },
   'cans-stack': { title: 'Cans Stack Logs', sub: 'Can stack layer detection events' },
   'door-detection': { title: 'Door Logs', sub: 'Door open/closed duration detections' },
+  'door-access': { title: 'Door Access Logs', sub: 'Authorized and unauthorized door access events' },
   'solder-line': { title: 'Rayzon Energy · JB Soldering Line', sub: 'L3-JB-POTTING' },
   'hygiene-analytics': { title: 'Hygiene & Food Safety', sub: 'Risk trends, incident evidence and period reports' },
   hygiene: { title: 'Hygiene & Food Safety Logs', sub: 'Hand hygiene, product contact and contamination incidents' },

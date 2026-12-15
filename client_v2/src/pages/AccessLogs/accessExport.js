@@ -1,11 +1,13 @@
 import { getAccessTimes } from './accessTimes';
 import moment from 'moment-timezone';
-import * as XLSX from 'xlsx';
+import * as XLSX from 'xlsx-js-style';
+import { unzipSync, zipSync } from 'fflate';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { toast } from 'sonner';
 import { getAllAccessLogsDetails } from './Api';
-import { reportLogoOnDark as logoUrl, drawReportLogo, loadCustomReportLogo, REPORT_BRAND_NAME, drawBrandedReportBanner, reportPdfColor } from '@/lib/reportBranding';
+import { reportLogoOnDark as logoUrl, reportLogoOnLight, drawReportLogo, loadCustomReportLogo, REPORT_BRAND_NAME, drawBrandedReportBanner, reportPdfColor } from '@/lib/reportBranding';
+import { embedImagesInWorksheet } from '@/pages/LiveDemo/xlsxImageEmbed';
 
 const convertToUTC = (date, time, region) => {
   if (!date || !time) return null;
@@ -132,17 +134,60 @@ const exportToExcel = async (params) => {
     };
   });
 
-  const worksheet = XLSX.utils.json_to_sheet(excelData);
+  const worksheet = XLSX.utils.json_to_sheet(excelData, { origin: 'A4' });
+  const range = XLSX.utils.decode_range(worksheet['!ref']);
+  range.s.r = 0;
+  worksheet['!ref'] = XLSX.utils.encode_range(range);
+
+  worksheet.A2 = { v: `${REPORT_BRAND_NAME} - Access Logs Report`, t: 's', s: {
+    font: { name: 'Arial', bold: true, color: { rgb: '172554' }, sz: 14 },
+    alignment: { vertical: 'center' },
+  } };
+  worksheet.A3 = { v: `Generated on: ${moment().format('DD/MM/YYYY HH:mm')}`, t: 's', s: {
+    font: { name: 'Arial', color: { rgb: '52617A' }, sz: 9 },
+  } };
+  worksheet['!merges'] = [{ s: { r: 1, c: 0 }, e: { r: 1, c: 7 } }, { s: { r: 2, c: 0 }, e: { r: 2, c: 7 } }];
+  worksheet['!rows'] = [{ hpt: 32 }, { hpt: 22 }, { hpt: 16 }];
+
+  Object.keys(worksheet)
+    .filter((cell) => /^\w+4$/.test(cell))
+    .forEach((cell) => {
+      worksheet[cell].s = {
+        fill: { fgColor: { rgb: '172554' } },
+        font: { name: 'Arial', bold: true, color: { rgb: 'FFFFFF' }, sz: 9 },
+        alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+      };
+    });
 
   allLogs.forEach((log, index) => {
     const url = getSingleImageUrl(log);
-    const cellRef = XLSX.utils.encode_cell({ r: index + 1, c: 7 });
-    worksheet[cellRef] = { t: 'f', f: `HYPERLINK("${url}", "View Image")` };
+    if (!url) return;
+    const cellRef = XLSX.utils.encode_cell({ r: index + 4, c: 7 });
+    worksheet[cellRef] = { t: 's', v: 'View Image', l: { Target: url } };
   });
 
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Access Logs');
-  XLSX.writeFile(workbook, 'access_logs_report.xlsx');
+  let logoBytes = null;
+  try {
+    const logoResponse = await fetch(reportLogoOnLight);
+    logoBytes = logoResponse.ok ? new Uint8Array(await logoResponse.arrayBuffer()) : null;
+  } catch {
+    // Keep the export usable when the bundled logo cannot be loaded.
+  }
+  if (logoBytes) {
+    const xlsxBytes = new Uint8Array(XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }));
+    const zip = unzipSync(xlsxBytes);
+    embedImagesInWorksheet(zip, 1, [{ row: 0, col: 0, bytes: logoBytes, widthPx: 150, heightPx: 28 }]);
+    const blob = new Blob([zipSync(zip)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'access_logs_report.xlsx';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  } else {
+    XLSX.writeFile(workbook, 'access_logs_report.xlsx');
+  }
 };
 
 const exportToPDF = async (params) => {
@@ -156,13 +201,27 @@ const exportToPDF = async (params) => {
 
   const doc = new jsPDF('landscape');
   const subtitle = `Generated on: ${moment().format('DD/MM/YYYY HH:mm')}`;
-  const logo = await loadCustomReportLogo(true);
+  const logo = await loadCustomReportLogo(true) || await (async () => {
+    try {
+      const response = await fetch(reportLogoOnLight);
+      return response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+    } catch {
+      return null;
+    }
+  })();
   const waveIq = drawBrandedReportBanner(doc, { title: 'Access Logs Report', subtitle, logo });
   if (!waveIq) {
+    if (logo) {
+      try {
+        drawReportLogo(doc, logo, 'PNG', 14, 7, 42, 12);
+      } catch {
+        // Fall back to the text heading below.
+      }
+    }
     doc.setFont('helvetica');
     doc.setFontSize(12);
-    doc.text('Access Logs Report', 14, 12);
-    doc.text(subtitle, 14, 18);
+    doc.text('Access Logs Report', 62, 12);
+    doc.text(subtitle, 62, 18);
   }
 
   const headers = [

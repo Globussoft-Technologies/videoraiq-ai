@@ -105,7 +105,7 @@ const formatEvidenceScore = (score) => {
   return value <= 1 ? `${Math.round(value * 100)}%` : `${Math.round(value)}%`;
 };
 
-const IncidentCardRow = ({ icon: Icon, label, value, valueClassName = '', valueStyle }) => (
+export const IncidentCardRow = ({ icon: Icon, label, value, valueClassName = '', valueStyle }) => (
   <div className="flex items-center gap-2 text-xs min-w-0">
     <Icon className="w-4 h-4 text-[var(--tx2)] shrink-0" />
     <span className="font-semibold text-[var(--tx)] text-[9.5px] uppercase tracking-wider shrink-0">
@@ -155,7 +155,7 @@ const statusClass = (value, config) => {
     : 'text-[var(--tx2)] bg-[var(--bg2)]';
 };
 
-const sortableHeader = (label, field, onSort, sortable, sortField, sortOrder) =>
+export const sortableHeader = (label, field, onSort, sortable, sortField, sortOrder) =>
   sortable
     ? () => {
         const active = sortField === field;
