@@ -19,7 +19,7 @@ import "./portal.css";
 const envValue = (key) => String(import.meta.env[key] || "").trim();
 
 const adminLoginUrl = () => {
-  if (IS_ALLWAVE) return "/admin-login";
+  if (IS_ALLWAVE || IS_NWTECHS) return "/admin-login";
 
   const frontendUrl = envValue("VITE_FRONTEND").replace(/\/+$/, "");
 

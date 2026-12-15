@@ -14,11 +14,11 @@ import SubscriptionBlocker from './SubscriptionBlocker';
 import SubscriptionRecoveryNotifier from './SubscriptionRecoveryNotifier';
 import MobilePageLoader from '@/components/MobilePageLoader';
 import { getMobileEmbed, isMobileEmbedded, clearMobileEmbed, verifyMobileEmbedSession } from '@/utils/mobileEmbed';
-import { IS_ALLWAVE, IS_RAPIDCONNECTX, defaultBrandName } from '@/lib/branding';
+import { IS_ALLWAVE, IS_NWTECHS, IS_RAPIDCONNECTX, defaultBrandName } from '@/lib/branding';
 
 const HOST = import.meta.env.VITE_BACKEND;
 const envValue = (key) => String(import.meta.env[key] || '').trim();
-const usesDashboardLogin = IS_ALLWAVE || IS_RAPIDCONNECTX;
+const usesDashboardLogin = IS_ALLWAVE || IS_NWTECHS || IS_RAPIDCONNECTX;
 
 
 const loginRedirectUrl = () => {
