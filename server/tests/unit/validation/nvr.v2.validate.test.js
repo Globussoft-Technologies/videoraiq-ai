@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import NVRValidation from "../../../core/v2/NVR/nvr.validate.js";
+import NVRValidation, { encodeRtspCredentials } from "../../../core/v2/NVR/nvr.validate.js";
 
 describe("v2 direct NVR validation", () => {
   const valid = {
@@ -19,5 +19,19 @@ describe("v2 direct NVR validation", () => {
       ...valid,
       cameras: [{ name: "Camera 1", rtspUrl: "http://wrong" }],
     }).error).toBeDefined();
+  });
+
+  it("accepts any camera password and stores the link with its credentials encoded", () => {
+    const pasted = "rtsp://admin:Ab)cD{eF_9@203.0.113.5:554/Streaming/Channels/902";
+    const { error, value } = NVRValidation.directNVR({ ...valid, cameras: [{ name: "Cam", rtspUrl: pasted }] });
+    expect(error).toBeUndefined();
+    expect(value.cameras[0].rtspUrl).toBe("rtsp://admin:Ab)cD%7BeF_9@203.0.113.5:554/Streaming/Channels/902");
+    // Re-saving a stored link must not encode it twice.
+    expect(encodeRtspCredentials(value.cameras[0].rtspUrl)).toBe(value.cameras[0].rtspUrl);
+    // "@", ":", "/", "#" and "?" inside the password.
+    expect(encodeRtspCredentials("rtsp://op:p@ss:w/rd#1?@10.0.0.1:554/live"))
+      .toBe("rtsp://op:p%40ss%3Aw%2Frd%231%3F@10.0.0.1:554/live");
+    // No credentials: left alone.
+    expect(encodeRtspCredentials(" rtsp://10.0.0.1:554/live ")).toBe("rtsp://10.0.0.1:554/live");
   });
 });

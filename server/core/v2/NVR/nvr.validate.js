@@ -1,5 +1,27 @@
 import Joi from "joi";
 
+const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+
+/**
+ * Percent-encode the user:password part of a pasted RTSP link, so passwords with
+ * characters like @ : / # ? { } ) still form a valid URL. Already-encoded links stay
+ * the same (decode, then encode). The last "@" ends the credentials, so "@" may be in
+ * the password. ffmpeg decodes the credentials before logging in.
+ * ponytail: a raw password containing "%" + two hex digits is read as already encoded;
+ * add an explicit "raw password" field to the form if that ever happens.
+ */
+export function encodeRtspCredentials(url) {
+  const m = String(url).trim().match(/^(rtsps?:\/\/)(.*)@([^@]*)$/i);
+  if (!m) return String(url).trim();
+  const [, scheme, userinfo, host] = m;
+  const at = userinfo.indexOf(":");
+  const enc = (s) => encodeURIComponent(safeDecode(s));
+  const creds = at < 0 ? enc(userinfo) : `${enc(userinfo.slice(0, at))}:${enc(userinfo.slice(at + 1))}`;
+  return `${scheme}${creds}@${host}`;
+}
+
+const rtspUriSchema = Joi.string().uri({ scheme: ["rtsp", "rtsps"] });
+
 class NVRValidation {
   createNvr(body) {
     const schema = Joi.object().keys({
@@ -80,7 +102,13 @@ class NVRValidation {
   }
 
   directNVR(data) {
-    const rtspUrl = Joi.string().uri({ scheme: ["rtsp", "rtsps"] });
+    // Store the link with its credentials encoded, so any camera password is accepted.
+    const rtspUrl = Joi.string().custom((value, helpers) => {
+      const encoded = encodeRtspCredentials(value);
+      return rtspUriSchema.validate(encoded).error
+        ? helpers.error("string.uriCustomScheme", { scheme: "rtsp|rtsps" })
+        : encoded;
+    });
     return Joi.object({
       nvrName: Joi.string().min(1).max(50).required(),
       location: Joi.string().trim().min(1).max(150).required(),
