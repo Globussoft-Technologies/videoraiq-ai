@@ -17,6 +17,9 @@ const { sendPayloadToUser } = await import("../../../socket.js");
 const { default: AttendanceService } = await import(
   "../../../core/v1/attendance/attendance.service.js"
 );
+const { default: AttendanceServiceV2 } = await import(
+  "../../../core/v2/attendance/attendance.service.js"
+);
 const { default: Attendance } = await import(
   "../../../core/v1/attendance/attendance.model.js"
 );
@@ -116,13 +119,56 @@ describe("AttendanceService.logAttendance", () => {
     expect(res.statusCode).toBe(404);
   });
 
-  it("rejects a checkout before any check-in (400)", async () => {
+  it.each([
+    ["v1", AttendanceService],
+    ["v2", AttendanceServiceV2],
+  ])("saves a checkout before any check-in in %s", async (_version, service) => {
     const seeded = await seed();
     const { req, res } = serviceCtx({
       body: body(seeded, { cameraType: "checkout" }),
     });
-    await AttendanceService.logAttendance(req, res);
-    expect(res.statusCode).toBe(400);
+    await service.logAttendance(req, res);
+    expect(res.statusCode).toBe(201);
+
+    const row = await Attendance.findOne({ employee: seeded.employee._id });
+    expect(row.events.map((event) => event.cameraType)).toEqual(["checkout"]);
+    expect(row.events[0].description).toBeUndefined();
+  });
+
+  it.each([
+    ["v1", AttendanceService],
+    ["v2", AttendanceServiceV2],
+  ])("shows unassigned check-in and checkout camera notes in %s", async (_version, service) => {
+    const seeded = await seed();
+    await Channel.updateOne({ _id: seeded.channel._id }, { customName: "Side Entrance" });
+    const otherCamera = new mongoose.Types.ObjectId();
+    await AuthorizedUsers.updateOne({ _id: seeded.employee._id }, {
+      checkinCameraIds: [otherCamera],
+      checkOutCameraId: otherCamera,
+    });
+
+    for (const cameraType of ["checkin", "checkout"]) {
+      const { req, res } = serviceCtx({ body: body(seeded, { cameraType }) });
+      await service.logAttendance(req, res);
+      expect(res.statusCode).toBe(201);
+    }
+
+    await AuthorizedUsers.updateOne({ _id: seeded.employee._id }, {
+      checkinCameraIds: [otherCamera, seeded.channel._id],
+    });
+    const assigned = serviceCtx({ body: body(seeded) });
+    await service.logAttendance(assigned.req, assigned.res);
+    expect(assigned.res.statusCode).toBe(201);
+
+    const { req, res } = serviceCtx({ adminId: seeded.admin._id, query: {}, body: {} });
+    await service.getAttendance(req, res);
+    expect(res.statusCode).toBe(200);
+    const { imageUrls } = payload(res).data.attendanceLogs[0];
+    expect(imageUrls.map(({ description }) => description)).toEqual(expect.arrayContaining([
+      "Check-in recorded on an unassigned camera (Side Entrance).",
+      "Check-out recorded on an unassigned camera (Side Entrance).",
+      undefined,
+    ]));
   });
 
   it("logs a valid check-in", async () => {
@@ -233,12 +279,10 @@ describe("AttendanceService.logAttendance", () => {
     );
   });
 
-  it("returns 400 when a stray checkout day has no checkin events", async () => {
+  it("appends a checkout to an existing checkout-only row", async () => {
     const seeded = await seed();
 
-    // Pre-existing same-day attendance row with NO checkin event (only a
-    // checkout-shaped event). The service must reject a new checkout.
-    await Attendance.create({
+    const existing = await Attendance.create({
       user: seeded.admin._id,
       employee: seeded.employee._id,
       events: [
@@ -257,8 +301,14 @@ describe("AttendanceService.logAttendance", () => {
       body: body(seeded, { cameraType: "checkout" }),
     });
     await AttendanceService.logAttendance(req, res);
-    expect(res.statusCode).toBe(400);
-    expect(sendPayloadToUser).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(201);
+
+    const row = await Attendance.findById(existing._id);
+    expect(row.events.map((event) => event.cameraType)).toEqual([
+      "checkout",
+      "checkout",
+    ]);
+    expect(sendPayloadToUser).toHaveBeenCalledTimes(1);
   });
 
   it("returns 400 when the body is invalid (missing channelId)", async () => {

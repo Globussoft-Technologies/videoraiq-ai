@@ -549,7 +549,7 @@ export function attendanceStatusStage({
               },
               then: ATTENDANCE_STATUS.CHECKED_IN,
             },
-            // A check-out with no check-in is malformed data, not a worked day.
+            // A checkout-only row has no recorded work duration.
             { case: { $not: [hasCheckIn] }, then: ATTENDANCE_STATUS.ABSENT },
             {
               case: {

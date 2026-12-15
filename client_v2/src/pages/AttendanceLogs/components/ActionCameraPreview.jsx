@@ -335,13 +335,18 @@ const ActionCameraPreview = ({ module = '', selectedLog = {}, isOpen = false, on
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 flex-1">
               <DetailItem icon={Zap} label="Camera Type" value={cameraType} />
-              <DetailItem icon={Camera} label={isAttendance ? 'Checkin Cam' : 'Camera'} value={cameraName} />
+              <DetailItem icon={Camera} label={isAttendance ? 'Capture Camera' : 'Camera'} value={cameraName} />
               {isAttendance && (
                 <DetailItem icon={Camera} label="Checkout Cam" value={selectedLog?.checkoutCam} />
               )}
               <DetailItem icon={Calendar} label="Date" value={dateValue} />
               <DetailItem icon={Clock} label="Time" value={timeValue} />
             </div>
+            {isAttendance && validCaptures[currentIndex]?.description && (
+              <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-800 break-words dark:text-amber-300">
+                {validCaptures[currentIndex].description}
+              </p>
+            )}
 
             {/* Image counter footer */}
             {fullImageUrls.length > 0 && (

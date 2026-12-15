@@ -70,8 +70,8 @@ function firstCheckInAt(row) {
  * out yesterday would have this morning's walk past a check-out camera close
  * that row as a 24-hour shift.
  *
- * Returns null when there is nothing safe to carry over, and the caller rejects
- * the check-out exactly as it always did.
+ * Returns null when there is no eligible row, so the caller saves the
+ * check-out on today's row.
  */
 export async function findOpenCheckinToCarryOver({
   userId,

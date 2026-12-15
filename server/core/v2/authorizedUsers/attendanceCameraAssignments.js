@@ -19,6 +19,16 @@ export function storedAttendanceCameraAssignments(record) {
   return assignments;
 }
 
+export function describeUnassignedAttendanceCamera(employee, cameraType, channel) {
+  const { field, label } = cameraFields.find(({ checkType }) => checkType === cameraType);
+  const assignedIds = storedAttendanceCameraAssignments(employee)[field];
+  if (!assignedIds?.length || assignedIds.includes(String(channel._id))) return undefined;
+
+  const cameraName = channel.customName || channel.name || String(channel._id);
+  const action = label[0].toUpperCase() + label.slice(1);
+  return `${action} recorded on an unassigned camera (${cameraName}).`;
+}
+
 export async function fillDepartmentAttendanceCameras(assignments, departmentId, admin, verified, { existing, departmentChanged = false } = {}) {
   if (!departmentId) return assignments;
 

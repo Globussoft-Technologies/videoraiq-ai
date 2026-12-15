@@ -31,6 +31,20 @@ const SortHeader = ({ label, field, sortField, sortOrder, dispatch }) => (
 
 const mono = { fontFamily: 'var(--mono)' };
 
+const CameraAssignmentNote = ({ captures }) => {
+  const descriptions = [...new Set((captures || []).map((capture) => capture?.description).filter(Boolean))];
+  if (!descriptions.length) return null;
+
+  return (
+    <div className="space-y-1 text-[11px] text-amber-800 dark:text-amber-300">
+      {descriptions.slice(0, 2).map((description) => (
+        <p key={description} className="line-clamp-2 break-words" title={description}>{description}</p>
+      ))}
+      {descriptions.length > 2 && <p>Open the preview for all camera notes.</p>}
+    </div>
+  );
+};
+
 /** Mirrors ATTENDANCE_STATUS on the server (attendanceStatus.js). */
 export const ATTENDANCE_STATUS_LABELS = {
   present: 'Present',
@@ -344,13 +358,14 @@ export const buildColumns = ({ dispatch, sortField, sortOrder, region, convertTo
       accessorKey: 'Camera',
       header: 'Camera',
       cell: ({ row }) => (
-        <div className="flex flex-col gap-1">
+        <div className="flex max-w-56 flex-col gap-1">
           <span className="text-[var(--tx3)] text-[11px]" style={mono}>
             in: {row.original.checkinCam}
           </span>
           <span className="text-[var(--tx3)] text-[11px]" style={mono}>
             out: {row.original.checkoutCam}
           </span>
+          <CameraAssignmentNote captures={row.original.imageUrls} />
         </div>
       ),
     },
@@ -537,6 +552,8 @@ export const renderAttendanceCard = (item, { dispatch, region, convertToRegionTi
             );
           })}
         </div>
+
+        <CameraAssignmentNote captures={item.imageUrls} />
 
         {/* Time + Status fields */}
         <div className="flex items-stretch gap-2 pt-[9px] border-t border-[var(--bd)]">

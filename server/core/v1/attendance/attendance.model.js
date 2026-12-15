@@ -28,6 +28,7 @@ const eventSchema = new Schema({
     },
   },
   confidenceScore: { type: Number },
+  description: { type: String },
 });
 
 eventSchema.pre("validate", function (next) {

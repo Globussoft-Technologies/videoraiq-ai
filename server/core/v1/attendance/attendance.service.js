@@ -19,6 +19,7 @@ import {
   resolveCarryOverWindowMs,
 } from "./checkoutCarryOver.js";
 import { getRequestTimezone } from "../../../utils/timezone.js";
+import { describeUnassignedAttendanceCamera } from "../../v2/authorizedUsers/attendanceCameraAssignments.js";
 import { attendanceEmailRecipients } from "./attendanceEmailRecipients.js";
 const ImageView = config.get("ImageView");
 
@@ -75,6 +76,7 @@ class AttendanceService {
         nvr: nvrId,
         channel: channelId,
         confidenceScore: confidenceScore || 0,
+        description: describeUnassignedAttendanceCamera(isEmployeeExist, cameraType, channel),
       };
 
       const timezone = getRequestTimezone(req);
@@ -100,22 +102,13 @@ class AttendanceService {
           existingAttendance.events?.some((e) => e.cameraType === "checkin");
 
         if (!hasCheckin) {
-          // A shift crossing midnight logs its check-out on the day AFTER its
-          // check-in, where there is no row to close. Rejecting it here is what
-          // lost every overnight shift's hours permanently. Close yesterday's
-          // still-open row instead — see checkoutCarryOver.js.
+          // Close an eligible overnight shift, or save the checkout on today's row.
           carriedOverRow = await findOpenCheckinToCarryOver({
             userId: user?._id,
             employeeId,
             startOfDay,
             windowMs: await resolveCarryOverWindowMs(user?._id),
           });
-
-          if (!carriedOverRow) {
-            return res
-              .status(400)
-              .json(Response.errorResp("Cannot checkout before check-in"));
-          }
         }
       }
 
@@ -290,6 +283,7 @@ class AttendanceService {
           cameraType: e?.cameraType,
           timestamp: e?.timestamp,
           cameraName: e?.customName || e?.channelName || null,
+          description: e.description,
           confidenceScore: e?.confidenceScore || null,
         }));
 
@@ -838,6 +832,7 @@ class AttendanceService {
           timestamp: ev.timestamp,
           confidenceScore: ev.confidenceScore,
           images: ev.images,
+          description: ev.description,
           cameraName
         };
       }));

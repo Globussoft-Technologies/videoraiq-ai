@@ -431,6 +431,7 @@ const AttendanceLogs = () => {
                 timestamp: img?.timestamp,
                 cameraType: img?.cameraType,
                 cameraName: img?.cameraName,
+                description: img?.description,
               }))
             : [],
           email: item.employee?.email || '',
