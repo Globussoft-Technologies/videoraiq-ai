@@ -42,6 +42,7 @@ import { whatsappRequest } from '@/helpers/whatsapp';
 import { IS_FLO_MATTRESS } from '@/lib/featureFlags';
 import { ANONYMOUS_TRACKING } from '@/lib/personMovement';
 import { getTelegramLinkCode } from '../../../helpers/telegram';
+import { PIT_BARRICADE_SETTING, pitBarricadeZoneErrors, pitBarricadeZoneOptions } from '../../../helpers/pitBarricadeDetection';
 import { LIGHTING_SETTING_TYPE, lightingZoneSettings, lightingZoneErrors, lightingZonePayload } from '../../../helpers/lightingDetection';
 import { HYGIENE_SETTING_TYPE, hygieneZoneSettings, hygieneZoneErrors, hygieneZonePayload } from '../../../helpers/hygieneDetection';
 import { EMOTION_SETTING_TYPE, emotionZoneSettings, emotionAlertGroupsError } from '../../../helpers/emotionDetection';
@@ -164,6 +165,7 @@ export default function DetectionZoneMarking({
   const isPpe = activeType?.settingType === PPE_SETTING_TYPE;
   const isHygiene = activeType?.settingType === HYGIENE_SETTING_TYPE;
   const isLighting = activeType?.settingType === LIGHTING_SETTING_TYPE;
+  const isPitBarricade = activeType?.settingType === PIT_BARRICADE_SETTING;
   const isEmotion = activeType?.settingType === EMOTION_SETTING_TYPE;
   const isGenderAge = activeType?.settingType === GENDER_AGE_SETTING_TYPE;
   const hasAuxiliaryLine = isCheckInOut;
@@ -417,6 +419,7 @@ export default function DetectionZoneMarking({
   const makeZoneFromPoints = (zonePoints, index = visibleZones.length) => ({
     name: isDoorAccess ? '' : isRoller ? `Person Absence Zone ${index + 1}` : `${isDoor ? 'Door' : 'Zone'} ${index + 1}`,
     ...(isHygiene ? hygieneZoneSettings({}, activeType.setting?.settings) : {}),
+    ...(isPitBarricade ? pitBarricadeZoneOptions({}, activeType.setting?.settings) : {}),
     ...(isLighting ? lightingZoneSettings({}, activeType.setting?.settings) : {}),
     ...(isEmotion ? emotionZoneSettings({}, activeType.setting?.settings) : {}),
     ...(isGenderAge ? genderAgeZoneSettings({}, activeType.setting?.settings) : {}),
@@ -647,6 +650,9 @@ export default function DetectionZoneMarking({
         nextErrors[`zone-${index}-${field}`] = message;
       }
     }
+    if (isPitBarricade) {
+      for (const [field, message] of Object.entries(pitBarricadeZoneErrors(zone))) nextErrors[`zone-${index}-${field}`] = message;
+    }
     if (isLighting) {
       for (const [field, message] of Object.entries(lightingZoneErrors(zone))) nextErrors[`zone-${index}-${field}`] = message;
     }
@@ -709,6 +715,9 @@ export default function DetectionZoneMarking({
           trigger_notification: doorNotification ?? activeType.setting?.settings?.trigger_notification ?? true,
         }
       : null;
+    if (isPitBarricade && nextZones.some(zone => Object.keys(pitBarricadeZoneErrors(zone)).length)) {
+      throw new Error('Check the interval and confidence for each pit zone.');
+    }
     if (isLighting && nextZones.some(zone => Object.keys(lightingZoneErrors(zone)).length)) throw new Error('Please check lighting settings for each zone before saving.');
     if (isMachineOps) nextZones = machineOpsSharedZones(nextZones);
     const machineSettings = isMachineOps ? {
@@ -758,6 +767,7 @@ export default function DetectionZoneMarking({
         return { trigger_on: triggerOn, seat_targets: triggerOn === 'standing' ? [] : z.seat_targets || [] };
       })() : {}),
       ...(isHygiene ? hygieneZonePayload(z) : {}),
+      ...(isPitBarricade ? pitBarricadeZoneOptions(z) : {}),
       ...(isLighting ? lightingZonePayload(z) : {}),
       ...(isEmotion ? emotionZoneSettings(z) : {}),
       ...(isGenderAge ? genderAgeZoneSettings(z) : {}),
@@ -1887,6 +1897,7 @@ export default function DetectionZoneMarking({
           isSackLoading={isSackLoading}
                 isFireSmoke={isFireSmoke}
                 isLighting={isLighting}
+                isPitBarricade={isPitBarricade}
                 isEmotion={isEmotion}
                 isGenderAge={isGenderAge}
                 isMachineOps={isMachineOps}
@@ -2038,6 +2049,7 @@ export default function DetectionZoneMarking({
           isSackLoading={isSackLoading}
                 isFireSmoke={isFireSmoke}
                 isLighting={isLighting}
+                isPitBarricade={isPitBarricade}
                 isEmotion={isEmotion}
                 isGenderAge={isGenderAge}
                 isMachineOps={isMachineOps}
@@ -2078,6 +2090,7 @@ export default function DetectionZoneMarking({
           isEmotion={isEmotion}
           isGenderAge={isGenderAge}
           isMachineOps={isMachineOps}
+          isPitBarricade={isPitBarricade}
           initialLightingSettings={activeType.setting?.settings}
           initialName={isAttendanceDetection ? ATTENDANCE_DETECTION_NAME : (activeType.setting?.name || `${activeType.label} for ${camera.customName || camera.name}`)}
           initialPriority={isDoor ? doorSeverityDraft : (activeType.setting?.settings?.levelOfImportance || (isHygiene || isGenderAge || isDoorAccess || activeType.settingType === 'suspendedLoadSettings' ? 'high' : 'moderate'))}

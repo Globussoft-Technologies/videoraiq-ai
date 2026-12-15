@@ -6,7 +6,7 @@ import HomeRedirect from './layout/HomeRedirect';
 import RequirePermission from './layout/RequirePermission';
 // import HygieneAnalytics from './pages/HygieneAnalytics/HygieneAnalytics';
 import { ADMIN_STORAGE_UI_ENABLED } from './lib/featureFlags';
-import { PERSON_POSTURE_CONFIG, PERSON_SITTING_ON_CAN_CONFIG, SUSPENDED_LOAD_CONFIG, CANS_STACK_CONFIG, CASH_MOVEMENT_CONFIG } from './pages/IncidentLogs/configs';
+import { PIT_BARRICADE_CONFIG, PERSON_POSTURE_CONFIG, PERSON_SITTING_ON_CAN_CONFIG, SUSPENDED_LOAD_CONFIG, CANS_STACK_CONFIG, CASH_MOVEMENT_CONFIG } from './pages/IncidentLogs/configs';
 
 const CommandCenter = lazy(() => import('./page/user/CommandCenter/CommandCenter'));
 const IncidentCenter = lazy(() => import('./page/user/Incidents/IncidentCenter'));
@@ -233,6 +233,7 @@ export const v2Routes = (
     <Route path="solder-line/*" element={<SolderLineRoute />} />
     {/* Hygiene analytics UI disabled; retain bookmarks through the log page. */}
     <Route path="hygiene-analytics" element={<Navigate to="/logs/hygiene" replace />} />
+    <Route path="logs/pit-barricade" element={guard('logs', 'pitBarricadeLogs', <IncidentLogsPage key="pit-barricade" config={PIT_BARRICADE_CONFIG} />)} />
     <Route path="logs/lighting-visibility-site-conditions" element={guard('logs', 'lightingVisibilitySiteConditionsLogs', <LightingLogs />)} />
     <Route path="logs/hygiene" element={guard('logs', 'hygieneSanitationFoodSafetyLogs', <HygieneLogs />)} />
 

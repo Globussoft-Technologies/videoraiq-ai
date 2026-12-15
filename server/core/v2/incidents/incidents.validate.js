@@ -1,3 +1,4 @@
+import { PIT_BARRICADE_INCIDENT } from "../../../constants/pitBarricadeDetection.js";
 import Joi from "joi";
 import { CASH_ZONE_ROLES } from "../../../constants/cashMovement.js";
 import { HYGIENE_CATEGORIES } from "../../../constants/hygieneDetection.js";
@@ -157,6 +158,20 @@ class IncidentsValidator {
       timeOfIncident: Joi.string().isoDate().required(),
       incidentName: Joi.string().trim().required(),
       Image: Joi.string().trim().required(),
+    }).unknown(true).validate(body, { convert: false });
+  }
+
+  validatePitBarricadeIncident(body) {
+    if (body?.incidentType !== PIT_BARRICADE_INCIDENT) return { error: null };
+    return Joi.object({
+      channelId: Joi.string().hex().length(24).required(),
+      nvrId: Joi.string().hex().length(24).required(),
+      cameraId: Joi.string().valid(Joi.ref("channelId")),
+      timeOfIncident: Joi.string().isoDate().required(),
+      severity: Joi.string().valid("low", "medium", "moderate", "high"),
+      count: Joi.number().integer().min(0),
+      alertThreshold: Joi.number().min(0),
+      triggerNotification: Joi.boolean(),
     }).unknown(true).validate(body, { convert: false });
   }
 

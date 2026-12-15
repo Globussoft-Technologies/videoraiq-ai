@@ -29,6 +29,7 @@ export const DETECTION_FIELD_KEYS = [
   'boxPackingDetectionSettings',
   'hygieneSanitationFoodSafetyDetectionSettings',
   'lightingVisibilitySiteConditionsDetectionSettings',
+  'pitBarricadeDetectionSettings',
 ];
 
 export const FIRE_SMOKE_SETTING_TYPE = 'fireSmokeDetectionSettings';

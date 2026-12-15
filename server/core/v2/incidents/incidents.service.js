@@ -9,6 +9,7 @@ import { exactIncidentWindow, incidentRecordSort } from "../../../utils/assistan
 import Channel from "./../channels/channels.model.js";
 import AppError from "../../../utils/appError.js";
 import logger from "../../../utils/logger.js";
+import { PIT_BARRICADE_INCIDENT, PIT_BARRICADE_SETTING } from "../../../constants/pitBarricadeDetection.js";
 import { resolveIncidentDetectionSchedule } from "../../../services/detectionSchedule.resolver.js";
 import nvrModel from "../NVR/nvr.model.js";
 import incidentsValidate from "./incidents.validate.js";
@@ -95,6 +96,7 @@ import {
   GunnyBagsMaterialsWrongLocationDetectionIncident,
   SandDustWasteScrapDisposalDetectionIncident,
   UnauthorizedAnimalEntryDetectionIncident,
+  PitBarricadeDetectionIncident,
   SpillsDirtyMessyAreasDetectionIncident,
   LoadingUnloadingStockCountingIncident,
   SackLoadingUnloadingIncident,
@@ -159,6 +161,7 @@ const modelMap = {
   gunnyBagsMaterialsWrongLocationDetection: GunnyBagsMaterialsWrongLocationDetectionIncident,
   sandDustWasteScrapDisposalDetection: SandDustWasteScrapDisposalDetectionIncident,
   unauthorizedAnimalEntryDetection: UnauthorizedAnimalEntryDetectionIncident,
+  [PIT_BARRICADE_INCIDENT]: PitBarricadeDetectionIncident,
   spillsDirtyMessyAreasDetection: SpillsDirtyMessyAreasDetectionIncident,
   loadingUnloadingStockCountingDetection: LoadingUnloadingStockCountingIncident,
   sackLoadingUnloadingDetection: SackLoadingUnloadingIncident,
@@ -484,6 +487,13 @@ class IncidentsService {
       if (sittingOnCanValidation.error) {
         return res.status(400).json(Response.validationFailResp(sittingOnCanValidation.error.message, 'Validation Failed!'));
       }
+      const isPitBarricade = req.body.incidentType === PIT_BARRICADE_INCIDENT;
+      if (isPitBarricade) {
+        req.body.channelId ??= req.body.cameraId;
+        const { error } = incidentsValidate.validatePitBarricadeIncident(req.body);
+        if (error) return res.status(400).json(Response.validationFailResp(error.message, "Validation Failed!"));
+        if (req.body.severity === "medium") req.body.severity = "moderate";
+      }
       const hygieneValidation = incidentsValidate.validateHygieneIncident(req.body);
       if (hygieneValidation.error) {
         return res.status(400).json(Response.validationFailResp(hygieneValidation.error.message, "Validation Failed!"));
@@ -563,6 +573,29 @@ class IncidentsService {
       if ((doorAccess || isPotentialTheft || isSteelStackOverload || [CASH_MOVEMENT_INCIDENT, "genderAgeDetection", "genderAgeCount", "machineOpsDetection", "machinePersonAbsence", "sackLoadingUnloadingDetection", "personSittingOnCan", "personUnderSuspendedLoad"].includes(incidentType)) &&
         (!channel || String(channel.userId) !== userId || String(channel.nvrId) !== String(nvrId))) {
         return res.status(400).json(Response.userFailResp("Camera does not belong to this client and NVR"));
+      }
+      if (isPitBarricade) {
+        if (!channel || String(channel.userId) !== userId || String(channel.nvrId) !== String(nvrId)) {
+          return res.status(400).json(Response.userFailResp("Camera does not belong to this client and NVR"));
+        }
+        const actor = req.verified?.userData;
+        const authorizedChannels = req.verified?.authorizedChannel?.channels;
+        const isPythonService = actor?.system && actor.service === "python-backend";
+        const canWrite = isPythonService ||
+          (actor?.user_id != null && String(actor.user_id) === userId && (
+            !actor.memberId || authorizedChannels?.some(id => String(id) === channelId)
+          ));
+        if (!canWrite) {
+          return res.status(403).json(Response.accessDeniedResp("You do not have access to this camera"));
+        }
+        const settingId = channel.detections?.[PIT_BARRICADE_SETTING]?.id;
+        const setting = settingId && await DetectionSetting.findOne({ _id: settingId, userId, settingType: PIT_BARRICADE_SETTING })
+          .select("settings.trigger_notification settings.zone_configs").lean();
+        if (!setting) return res.status(400).json(Response.userFailResp("Pit Barricade Detection is not configured on this camera"));
+        const zone = setting.settings?.zone_configs?.find(config => config.name === req.body.zone);
+        if ((zone?.trigger_notification ?? setting.settings?.trigger_notification) === false) {
+          req.body.triggerNotification = false;
+        }
       }
       if (isPotentialTheft && !channel.detections?.[settingTypeForIncident(incidentType)]?.id) {
         return res.status(400).json(Response.userFailResp("Person tracking is not configured on this camera"));
@@ -3932,7 +3965,10 @@ const result = await Incident.aggregate(pipeline);
     }
 
     const channelFilter = channelId ? [channelId] : toArray(channelIds);
-    const authorizedChannels = req?.verified?.authorizedChannel?.channels;
+    const cameraAssignments = req?.verified?.authorizedChannel?.channels;
+    const authorizedChannels = incidentType === PIT_BARRICADE_INCIDENT && data.memberId
+      ? cameraAssignments ?? []
+      : cameraAssignments;
     let effectiveChannelIds = null;
     if (channelFilter.length && Array.isArray(authorizedChannels)) {
       const authSet = new Set(authorizedChannels.map((c) => c.toString()));
@@ -5471,6 +5507,23 @@ const result = await Incident.aggregate(pipeline);
     } catch (error) {
       logger.error(error);
       next(new AppError("Failed to fetch industrial detection logs", 500));
+    }
+  }
+
+  async getPitBarricadeDetectionLogs(req, res, next) {
+    try {
+      const user = req.verified?.userData;
+      const allowed = await getAllowedDetectionTypes({ adminId: user?.adminId, userId: user?.user_id });
+      if (!allowed.has(PIT_BARRICADE_SETTING)) {
+        return res.status(403).json(Response.accessDeniedResp("Pit Barricade Detection is not enabled for your account"));
+      }
+      const logs = req.verified?.permissionConfig?.[0]?.permissionConfig?.logs;
+      if (user?.memberId && !(logs?.pitBarricadeLogs?.view ?? logs?.global?.view ?? logs?.view ?? false)) {
+        return res.status(403).json(Response.accessDeniedResp("You do not have permission to view Pit Barricade Detection logs"));
+      }
+      return this._getIndustrialDetectionLogs(req, res, next, PIT_BARRICADE_INCIDENT);
+    } catch (error) {
+      next(error);
     }
   }
 

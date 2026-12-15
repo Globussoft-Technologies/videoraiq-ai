@@ -140,6 +140,7 @@ const detectionFields = {
   personTrackingNoFaceAuthSettings: detectionSettingSchema,
   hygieneSanitationFoodSafetyDetectionSettings: detectionSettingSchema,
   lightingVisibilitySiteConditionsDetectionSettings: detectionSettingSchema,
+  pitBarricadeDetectionSettings: detectionSettingSchema,
 };
 
 // ! old

@@ -14,6 +14,8 @@ import { stackLimitError } from '../utils';
 import StackLimitInput from '../components/StackLimitInput';
 import CashZoneRoleSelect from '@/components/CashZoneRoleSelect';
 import { CASH_ZONE_ROLE_LABELS } from '@/helpers/cashMovement';
+import PitBarricadeFields from '../components/PitBarricadeFields';
+import { pitBarricadeZoneErrors } from '../../../../../helpers/pitBarricadeDetection';
 import LightingFields from '../components/LightingFields';
 import { lightingZoneSettings, lightingZoneErrors } from '../../../../../helpers/lightingDetection';
 import HygieneZoneFields from '../components/HygieneZoneFields';
@@ -63,6 +65,7 @@ export default function SaveDetectionAreaModal({
   initialDoorNotification = true,
   isHygiene = false,
   isLighting = false,
+  isPitBarricade = false,
   isEmotion = false,
   isGenderAge = false,
   isMachineOps = false,
@@ -146,6 +149,9 @@ export default function SaveDetectionAreaModal({
       if (isEmotion) {
         const error = emotionAlertGroupsError(z.emotion_alert_groups);
         if (error) nextErrors[`zone-${i}-emotion_alert_groups`] = error;
+      }
+      if (isPitBarricade) {
+        for (const [field, message] of Object.entries(pitBarricadeZoneErrors(z))) nextErrors[`zone-${i}-${field}`] = message;
       }
       if (isLighting) {
         for (const [field, message] of Object.entries(lightingZoneErrors(z))) nextErrors[`zone-${i}-${field}`] = message;
@@ -479,6 +485,9 @@ export default function SaveDetectionAreaModal({
               {isEmotion && <EmotionAlertGroups id={`save-zone-emotion-groups-${i}`} value={z.emotion_alert_groups}
                 error={errors[`zone-${i}-emotion_alert_groups`]}
                 disabled={saving} onChange={value => updateZoneField(i, 'emotion_alert_groups', value)} />}
+              {isPitBarricade && <PitBarricadeFields zone={z} disabled={saving}
+                onChange={(field, value) => updateZoneField(i, field, value)}
+                errors={errors} errorPrefix={`zone-${i}-`} />}
               {isLighting && <LightingFields value={z} showZoneName={false} disabled={saving}
                 onChange={(field, value) => updateZoneField(i, field, value)}
                 errors={Object.fromEntries(Object.entries(errors).filter(([key]) => key.startsWith(`zone-${i}-`)).map(([key, value]) => [key.slice(`zone-${i}-`.length), value]))} />}

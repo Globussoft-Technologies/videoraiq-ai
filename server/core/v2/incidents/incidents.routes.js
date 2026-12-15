@@ -117,6 +117,11 @@ router.get(
   incidentsController.getPersonFallSickDetectionLogs,
 );
 router.get(
+  "/logs/pit-barricade-detection",
+  viewAccessCheck,
+  incidentsController.getPitBarricadeDetectionLogs,
+);
+router.get(
   "/logs/working-at-height-detection",
   viewAccessCheck,
   incidentsController.getWorkingAtHeightDetectionLogs,

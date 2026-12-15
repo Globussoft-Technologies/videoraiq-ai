@@ -1,5 +1,6 @@
 // Presentation metadata ported from the standalone console.
 export const DETECTION_DESCRIPTIONS = {
+  pitBarricadeDetectionSettings: "Detects unbarricaded pits in marked camera zones",
   personMovementSettings: "Track enrolled employees across cameras and show visits in Movement History",
   personTrackingNoFaceAuthSettings: "Track anonymous daily person IDs across cameras and show visits in Movement History",
   personSittingOnCanDetectionSettings: "Detect people sitting on cans inside configured zones",

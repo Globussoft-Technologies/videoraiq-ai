@@ -1,3 +1,4 @@
+import { PIT_BARRICADE_INCIDENT } from '@/helpers/pitBarricadeDetection';
 import { useDetectionLabels } from '@/context/DetectionDisplayNamesContext';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -129,6 +130,8 @@ const DETECTION_LABELS = {
   boxPackingDetection: 'Box Packing Detection',
   deskSolarShoulderDetectionSettings: 'Desk Solar Shoulder Detection',
   boxPackingDetectionSettings: 'Box Packing Detection',
+  pitBarricadeDetection: 'Pit Barricade Detection',
+  pitBarricadeDetectionSettings: 'Pit Barricade Detection',
   lightingVisibilitySiteConditionsDetection: 'Lighting / Visibility / Site Conditions Detection',
   lightingVisibilitySiteConditionsDetectionSettings: 'Lighting / Visibility / Site Conditions Detection',
   hygieneSanitationFoodSafetyDetection: 'Hygiene, Sanitation & Food Safety Detection',
@@ -587,7 +590,8 @@ export function DetectionNotificationProvider({ children }) {
   const notifyDetection = useCallback((data, fromFeed = false) => {
     if (!canViewAlerts || !user?.adminId || !data || (fromFeed && !inAppNotificationsEnabled())) return;
     const doorAccess = isUnauthorizedDoorAccess(data);
-    if (data.incidentType === 'authorizedAccess' || (doorAccess && data.triggerNotification === false)) return;
+    const type = data.incidentType || data.detectionType;
+    if (type === 'authorizedAccess' || ((doorAccess || type === PIT_BARRICADE_INCIDENT) && data.triggerNotification === false)) return;
     const key = notificationKey(data) || JSON.stringify(data);
     if (shownDetections.current.has(key)) return;
     shownDetections.current.add(key);
@@ -597,7 +601,6 @@ export function DetectionNotificationProvider({ children }) {
       shownDetections.current.delete(oldest);
     }
 
-    const type = data?.incidentType || data?.detectionType;
     const title = doorAccess && data.incidentName
       ? data.incidentName
       : labels.override(type) ? labels.event(type, data?.incidentName) : detectionTitle(data);

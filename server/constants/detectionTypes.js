@@ -16,6 +16,8 @@ export const isMovementTrackingSetting = type =>
  channels service - getAllChannels
 */
 
+import { PIT_BARRICADE_DEFAULTS, PIT_BARRICADE_SETTING } from "./pitBarricadeDetection.js";
+
 export const DETECTION_TYPES = {
   personMovementSettings: "Person Movement Detection",
   personTrackingNoFaceAuthSettings: "Person Movement Without Face Auth",
@@ -84,6 +86,7 @@ export const DETECTION_TYPES = {
   boxPackingDetectionSettings: "Box Packing Detection",
   hygieneSanitationFoodSafetyDetectionSettings: "Hygiene, Sanitation & Food Safety Detection",
   lightingVisibilitySiteConditionsDetectionSettings: "Lighting / Visibility / Site Conditions Detection",
+  pitBarricadeDetectionSettings: "Pit Barricade Detection",
 };
 
 export const INDUSTRIAL_SETTING_TYPES = Object.freeze([
@@ -102,6 +105,7 @@ export const INDUSTRIAL_SETTING_TYPES = Object.freeze([
   "boxPackingDetectionSettings",
   "hygieneSanitationFoodSafetyDetectionSettings",
   "lightingVisibilitySiteConditionsDetectionSettings",
+  "pitBarricadeDetectionSettings",
   "uniformDetectionSettings",
   "emotionDetectionSettings",
   "genderAgeDetectionSettings",
@@ -124,6 +128,7 @@ export const INDUSTRIAL_INCIDENT_TYPES = Object.freeze([
   "boxPackingDetection",
   "hygieneSanitationFoodSafetyDetection",
   "lightingVisibilitySiteConditionsDetection",
+  "pitBarricadeDetection",
   "uniformDetection",
   "emotionDetection",
   "genderAgeDetection",
@@ -181,6 +186,7 @@ export const DETECTION_LOG_METADATA = Object.freeze({
   sackLoadingUnloadingSettings: { permissionKey: "sackLoadingLogs", logsConfigKey: "sackLoadingLogs" },
   boxPackingDetectionSettings: { permissionKey: "boxPackingLogs", logsConfigKey: "boxPackingLogs" },
   hygieneSanitationFoodSafetyDetectionSettings: { permissionKey: "hygieneSanitationFoodSafetyLogs", logsConfigKey: "hygieneSanitationFoodSafetyLogs" },
+  pitBarricadeDetectionSettings: { permissionKey: "pitBarricadeLogs", logsConfigKey: "pitBarricadeLogs" },
   lightingVisibilitySiteConditionsDetectionSettings: { permissionKey: "lightingVisibilitySiteConditionsLogs", logsConfigKey: "lightingVisibilitySiteConditionsLogs" },
   blurredCameraDetectionSettings: { permissionKey: "blurredCameraLogs", logsConfigKey: "blurredCameraLogs" },
   deskSolarShoulderDetectionSettings: { permissionKey: "deskSolarShoulderLogs", logsConfigKey: "deskSolarShoulderLogs" },
@@ -283,6 +289,7 @@ export const TYPE_MAP = {
   boxPackingDetectionSettings: "boxPackingDetection",
   hygieneSanitationFoodSafetyDetectionSettings: "hygieneSanitationFoodSafetyDetection",
   lightingVisibilitySiteConditionsDetectionSettings: "lightingVisibilitySiteConditionsDetection",
+  pitBarricadeDetectionSettings: "pitBarricadeDetection",
 };
 
 // Incident types DS posts under a newer name than the one we store.
@@ -349,6 +356,7 @@ export const DETECTION_MODES_MAP = {
   boxPackingDetectionSettings: ["boxPackingDetectionSettings"],
   hygieneSanitationFoodSafetyDetectionSettings: ["hygieneSanitationFoodSafetyDetectionSettings"],
   lightingVisibilitySiteConditionsDetectionSettings: ["lightingVisibilitySiteConditionsDetectionSettings"],
+  pitBarricadeDetectionSettings: ["pitBarricadeDetectionSettings"],
 };
 
 /**
@@ -430,6 +438,7 @@ export const DS_DETECTOR_BY_MODE = {
   boxPackingDetectionSettings: "boxPackingDetectionSettings",
   hygieneSanitationFoodSafetyDetectionSettings: "hygieneSanitationFoodSafetyDetectionSettings",
   lightingVisibilitySiteConditionsDetectionSettings: "lightingVisibilitySiteConditionsDetectionSettings",
+  pitBarricadeDetectionSettings: "pitBarricadeDetectionSettings",
 };
 
 /**
@@ -523,6 +532,7 @@ export const DS_LOGIC_BY_MODE = {
   boxPackingDetectionSettings: "boxPackingDetectionSettings",
   hygieneSanitationFoodSafetyDetectionSettings: "hygieneSanitationFoodSafetyDetectionSettings",
   lightingVisibilitySiteConditionsDetectionSettings: "lightingVisibilitySiteConditionsDetectionSettings",
+  pitBarricadeDetectionSettings: "pitBarricadeDetectionSettings",
 };
 
 /** DS logic names for one of our setting types. */
@@ -596,6 +606,7 @@ export const toPopulateDetections = [
   { path: "detections.emotionDetectionSettings.id" },
   { path: "detections.hygieneSanitationFoodSafetyDetectionSettings.id" },
   { path: "detections.lightingVisibilitySiteConditionsDetectionSettings.id" },
+  { path: "detections.pitBarricadeDetectionSettings.id" },
 ];
 
 // sample payloads
@@ -1888,6 +1899,12 @@ export const hygieneSanitationFoodSafetyDetectionSettings = {
     },
   },
 };
+const pitBarricadeExample = industrialDetectionExample(PIT_BARRICADE_SETTING, "Pit Barricade Detection");
+export const pitBarricadeDetectionSettings = {
+  ...pitBarricadeExample,
+  settings: { ...pitBarricadeExample.settings, ...PIT_BARRICADE_DEFAULTS },
+};
+
 export const lightingVisibilitySiteConditionsDetectionSettings = {
   ...industrialDetectionExample(
     "lightingVisibilitySiteConditionsDetectionSettings",

@@ -106,6 +106,7 @@ const stevinrockLogItems = [
   { key: 'wrong-location', label: 'Gunny Bags/Materials Wrong Location Logs', path: 'logs/wrong-location', icon: PackageSearch, permissionKey: 'logs', permissionSubKey: 'wrongLocationLogs', logsConfigKey: 'wrongLocationLogs' },
   { key: 'waste-disposal', label: 'Sand, Dust, Waste & Scrap Disposal Logs', path: 'logs/waste-disposal', icon: Trash2, permissionKey: 'logs', permissionSubKey: 'wasteDisposalLogs', logsConfigKey: 'wasteDisposalLogs' },
   { key: 'animal-entry', label: 'Unauthorized Animal Entry Logs', path: 'logs/animal-entry', icon: PawPrint, permissionKey: 'logs', permissionSubKey: 'animalEntryLogs', logsConfigKey: 'animalEntryLogs' },
+  { key: 'pit-barricade', label: 'Pit Barricade Detection Logs', path: 'logs/pit-barricade', icon: TriangleAlert, permissionKey: 'logs', permissionSubKey: 'pitBarricadeLogs', logsConfigKey: 'pitBarricadeLogs' },
   { key: 'lighting-visibility-site-conditions', label: 'Lighting / Visibility / Site Conditions Logs', path: 'logs/lighting-visibility-site-conditions', icon: ScanEye, permissionKey: 'logs', permissionSubKey: 'lightingVisibilitySiteConditionsLogs', logsConfigKey: 'lightingVisibilitySiteConditionsLogs' },
   { key: 'messy-area', label: 'Messy Area Logs', path: 'logs/messy-area', icon: BrushCleaning, permissionKey: 'logs', permissionSubKey: 'messyAreaLogs', logsConfigKey: 'messyAreaLogs' },
   {

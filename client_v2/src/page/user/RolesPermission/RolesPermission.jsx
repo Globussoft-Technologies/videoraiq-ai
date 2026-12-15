@@ -49,7 +49,7 @@ const LOG_PERMISSION_KEYS = [
   'equipmentOilLeakageLogs', 'vehicleFuelOilLeakageLogs',
   'wasteDisposalLogs', 'animalEntryLogs', 'messyAreaLogs',
   'boxPackingLogs',
-  'hygieneSanitationFoodSafetyLogs', 'lightingVisibilitySiteConditionsLogs',
+  'hygieneSanitationFoodSafetyLogs', 'lightingVisibilitySiteConditionsLogs', 'pitBarricadeLogs',
   'personPostureLogs', 'cansStackLogs', 'doorDetectionLogs', 'doorAccessLogs',
   'movementLogs',
 ];
@@ -101,6 +101,7 @@ const MODULE_LABELS = {
   oilLeakageLogs: 'Oil Leakage Logs',
   equipmentOilLeakageLogs: 'Equipment Oil Leakage Logs',
   hygieneSanitationFoodSafetyLogs: 'Hygiene & Food Safety Logs',
+  pitBarricadeLogs: 'Pit Barricade Detection Logs',
   lightingVisibilitySiteConditionsLogs: 'Lighting / Visibility / Site Conditions Logs',
   personPostureLogs: 'Person Posture Logs', cansStackLogs: 'Cans Stack Logs',
   doorDetectionLogs: 'Door Logs',

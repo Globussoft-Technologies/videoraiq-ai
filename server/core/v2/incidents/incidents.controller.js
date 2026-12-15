@@ -714,6 +714,10 @@ class IncidentsController {
     return await incidentsService.getPersonFallSickDetectionLogs(req, res, next);
   }
 
+  async getPitBarricadeDetectionLogs(req, res, next) {
+    return incidentsService.getPitBarricadeDetectionLogs(req, res, next);
+  }
+
   async getWorkingAtHeightDetectionLogs(req, res, next) {
     /* #swagger.tags = ['Incidents']
     #swagger.description = 'Get Working at Height Detection logs.'

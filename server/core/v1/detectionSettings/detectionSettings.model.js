@@ -1,3 +1,4 @@
+import { PIT_BARRICADE_DEFAULTS, PIT_BARRICADE_SETTING } from "../../../constants/pitBarricadeDetection.js";
 import mongoose from "mongoose";
 import { isMachineAbsencePolygon, isMachinePolygon } from '../../../services/machineOps.js';
 import { EMOTION_ALERT_GROUPS, EMOTION_DEFAULT_THRESHOLD } from "../../../constants/emotionDetection.js";
@@ -1432,6 +1433,24 @@ const HygieneSanitationFoodSafetyDetectionSetting = DetectionSetting.discriminat
   "hygieneSanitationFoodSafetyDetectionSettings",
   new mongoose.Schema({ settings: HygieneSanitationFoodSafetyDetectionSchema }),
 );
+const pitBarricadeFields = {
+  pit_interval_sec: { type: Number, min: 1, validate: Number.isInteger },
+  pit_min_confidence: { type: Number, min: 0, max: 1 },
+  trigger_notification: { type: Boolean },
+};
+const PitBarricadeDetectionSchema = SpillsDirtyMessyAreasDetectionSchema.clone();
+PitBarricadeDetectionSchema.add({
+  zone_name: { type: String, trim: true },
+  ...Object.fromEntries(Object.entries(pitBarricadeFields).map(([field, definition]) => [
+    field, { ...definition, default: PIT_BARRICADE_DEFAULTS[field] },
+  ])),
+});
+PitBarricadeDetectionSchema.path("zone_configs").schema.add(pitBarricadeFields);
+const PitBarricadeDetectionSetting = DetectionSetting.discriminator(
+  PIT_BARRICADE_SETTING,
+  new mongoose.Schema({ settings: PitBarricadeDetectionSchema }),
+);
+
 const LightingVisibilitySiteConditionsDetectionSchema = SpillsDirtyMessyAreasDetectionSchema.clone();
 LightingVisibilitySiteConditionsDetectionSchema.add({
   zone_name: { type: String, default: "default" },
@@ -1950,6 +1969,7 @@ export {
   CashMovementSetting,
   EmotionDetectionSetting,
   HygieneSanitationFoodSafetyDetectionSetting,
+  PitBarricadeDetectionSetting,
   LightingVisibilitySiteConditionsDetectionSetting,
   UniformDetectionSetting,
 };

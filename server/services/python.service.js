@@ -1,3 +1,4 @@
+import { PIT_BARRICADE_DEFAULTS, PIT_BARRICADE_SETTING } from "../constants/pitBarricadeDetection.js";
 import { DEFAULT_MACHINE_ABSENCE_THRESHOLD_SEC } from "./machineOps.js";
 import { sackDetector } from "./sackLoading.js";
 import { postureDetectorPayload, cansStackDetectorPayload, personSittingOnCanDetectorPayload } from './postureCanStackPayload.js';
@@ -175,6 +176,24 @@ const appendIndustrialDetectors = (
             hygiene_categories: config.hygiene_categories ?? stockSettings.hygiene_categories ?? [...HYGIENE_CATEGORIES],
             ...Object.fromEntries(Object.entries(HYGIENE_DEFAULTS).map(([field, fallback]) => [
               field, config[field] ?? stockSettings[field] ?? fallback,
+            ])),
+          });
+        });
+        continue;
+      }
+      if (name === PIT_BARRICADE_SETTING) {
+        const polygons = typeof zones?.[0]?.[0] === "number" ? [zones] : zones;
+        if (!Array.isArray(polygons) || !polygons.length || polygons.some(polygon => !Array.isArray(polygon) || polygon.length < 3)) {
+          throw new Error("Pit Barricade Detection requires at least one polygon zone");
+        }
+        polygons.forEach((polygon, index) => {
+          const zone = plainZoneConfig(zone_configs?.[index]);
+          detectors.push({
+            name,
+            zones: [polygon],
+            zone_name: zone?.name || (polygons.length === 1 && stockSettings.zone_name) || `Zone ${index + 1}`,
+            ...Object.fromEntries(Object.entries(PIT_BARRICADE_DEFAULTS).map(([field, fallback]) => [
+              field, zone?.[field] ?? stockSettings[field] ?? fallback,
             ])),
           });
         });
@@ -1415,7 +1434,8 @@ class PythonService {
         newPayload.stream_url = stream_url;
       }
       const doorAccessUpdate = detectors.some(detector => detector.name === "doorAccessSettings");
-      if (!doorAccessUpdate) console.log(JSON.stringify(newPayload));
+      const pitBarricadeUpdate = detectors.some(detector => detector.name === PIT_BARRICADE_SETTING);
+      if (!doorAccessUpdate && !pitBarricadeUpdate) console.log(JSON.stringify(newPayload));
       const { detectionUrl } = await resolveAdminEndpoints(admin_id);
       const response = await axios.post(
         `${detectionUrl}/detectors/update`,
@@ -1428,7 +1448,7 @@ class PythonService {
         },
       );
 
-      return trackingOnly || doorAccessUpdate ? assertDetectionServiceSuccess(response.data) : response.data;
+      return trackingOnly || doorAccessUpdate || pitBarricadeUpdate ? assertDetectionServiceSuccess(response.data) : response.data;
     } catch (error) {
       logger.error(
         "Error updating detection:",

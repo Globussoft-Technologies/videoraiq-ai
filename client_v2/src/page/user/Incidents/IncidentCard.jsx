@@ -32,6 +32,7 @@ const SEV_LABEL = {
 };
 
 const INDUSTRIAL_DETECTION_TYPES = new Set([
+  'pitBarricadeDetection',
   'workingAtHeightDetection',
   'oilLeakageDetection',
   'equipmentOilLeakageDetection',

@@ -59,6 +59,7 @@ import {
   machineOpsDetectionSettings,
   hygieneSanitationFoodSafetyDetectionSettings,
   lightingVisibilitySiteConditionsDetectionSettings,
+  pitBarricadeDetectionSettings,
   suspendedLoadSettings,
 } from "../../../constants/detectionTypes.js";
 import { machineOpsSettingsSchema } from '../../../services/machineOps.js';
@@ -128,6 +129,7 @@ import {
   GenderAgeDetectionSetting,
   MachineOpsDetectionSetting,
   HygieneSanitationFoodSafetyDetectionSetting,
+  PitBarricadeDetectionSetting,
   LightingVisibilitySiteConditionsDetectionSetting,
   SuspendedLoadSetting,
 } from "./detectionSettings.model.js";
@@ -208,6 +210,7 @@ const modelMap = {
   genderAgeDetectionSettings: GenderAgeDetectionSetting,
   machineOpsDetectionSettings: MachineOpsDetectionSetting,
   hygieneSanitationFoodSafetyDetectionSettings: HygieneSanitationFoodSafetyDetectionSetting,
+  pitBarricadeDetectionSettings: PitBarricadeDetectionSetting,
   lightingVisibilitySiteConditionsDetectionSettings: LightingVisibilitySiteConditionsDetectionSetting,
   suspendedLoadSettings: SuspendedLoadSetting,
 };
@@ -2062,6 +2065,7 @@ class DetectionSettingService {
         genderAgeDetectionSettings,
         machineOpsDetectionSettings,
         hygieneSanitationFoodSafetyDetectionSettings,
+        pitBarricadeDetectionSettings,
         lightingVisibilitySiteConditionsDetectionSettings,
         suspendedLoadSettings,
       };

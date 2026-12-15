@@ -282,6 +282,19 @@ export const UNAUTHORIZED_PARKING_CONFIG = industrialDetectionConfig({
   permissionKey: 'unauthorizedParkingLogs',
 });
 
+export const PIT_BARRICADE_CONFIG = {
+  ...industrialDetectionConfig({
+    endpoint: '/incidents/logs/pit-barricade-detection',
+    title: 'Pit Barricade Detection Logs',
+    fileName: 'pit_barricade_logs',
+    sheetName: 'Pit Barricade Logs',
+    storagePrefix: 'pit_barricade',
+    permissionKey: 'pitBarricadeLogs',
+  }),
+  showSeverity: true,
+  showSeverityFilter: true,
+};
+
 export const WORKING_AT_HEIGHT_CONFIG = industrialDetectionConfig({
   endpoint: '/incidents/logs/working-at-height-detection',
   title: 'Working at Height Detection Logs',

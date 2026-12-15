@@ -13,6 +13,7 @@ import DoorAlertDurationInput from './DoorAlertDurationInput';
 import DoorAlertRules from './DoorAlertRules';
 import { CAR_COMPANIES } from '../constants';
 import HygieneZoneFields from './HygieneZoneFields';
+import PitBarricadeFields from './PitBarricadeFields';
 import LightingFields from './LightingFields';
 import EmotionAlertGroups from './EmotionAlertGroups';
 import MachineOpsGroups from './MachineOpsGroups';
@@ -45,6 +46,7 @@ export default function ZoneSettingsPanel({
   isHygiene = false,
   isPpe = false,
   isLighting = false,
+  isPitBarricade = false,
   isEmotion = false,
   isGenderAge = false,
   isMachineOps = false,
@@ -237,6 +239,9 @@ export default function ZoneSettingsPanel({
                   {isEmotion && <EmotionAlertGroups id={`zone-emotion-groups-${i}`} value={z.emotion_alert_groups}
                     error={errors[`zone-${i}-emotion_alert_groups`]}
                     disabled={savingIndex === i} onChange={value => onUpdateField(i, 'emotion_alert_groups', value)} />}
+                  {isPitBarricade && <PitBarricadeFields zone={z} disabled={savingIndex === i}
+                    onChange={(field, value) => onUpdateField(i, field, value)}
+                    errors={errors} errorPrefix={`zone-${i}-`} />}
                   {isLighting && <LightingFields value={z} showZoneName={false} disabled={savingIndex === i}
                     onChange={(field, value) => onUpdateField(i, field, value)}
                     errors={Object.fromEntries(Object.entries(errors).filter(([key]) => key.startsWith(`zone-${i}-`)).map(([key, value]) => [key.slice(`zone-${i}-`.length), value]))} />}

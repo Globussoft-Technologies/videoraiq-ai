@@ -53,6 +53,7 @@ const DETECTION_LABEL_OVERRIDES = {
   blurredCameraDetectionSettings: 'Camera Tampering Detection',
   deskSolarShoulderDetectionSettings: 'Desk Solar Shoulder Detection',
   boxPackingDetectionSettings: 'Box Packing Detection',
+  pitBarricadeDetectionSettings: 'Pit Barricade Detection',
   lightingVisibilitySiteConditionsDetectionSettings: 'Lighting / Visibility / Site Conditions Detection',
   hygieneSanitationFoodSafetyDetectionSettings: 'Hygiene, Sanitation & Food Safety Detection',
   unauthorizedParkingDetectionSettings: 'Unauthorized Parking Detection',
@@ -125,6 +126,7 @@ export const DETECTION_THRESHOLDS = {
   deskSolarShoulderDetectionSettings: [],
   boxPackingDetectionSettings: [],
   hygieneSanitationFoodSafetyDetectionSettings: [],
+  pitBarricadeDetectionSettings: [],
   lightingVisibilitySiteConditionsDetectionSettings: [],
 };
 
@@ -171,6 +173,7 @@ const CATEGORY_MATCHERS = [
 ];
 
 const DETECTION_CATEGORY_OVERRIDES = {
+  pitBarricadeDetectionSettings: 'safety',
   personMovementSettings: 'people',
   personTrackingNoFaceAuthSettings: 'people',
   personSittingOnCanDetectionSettings: 'people',

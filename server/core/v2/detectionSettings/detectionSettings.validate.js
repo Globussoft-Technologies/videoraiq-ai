@@ -1,3 +1,4 @@
+import { PIT_BARRICADE_SETTING } from "../../../constants/pitBarricadeDetection.js";
 import Joi from "joi";
 import { CASH_MOVEMENT_SETTING, CASH_ZONE_ROLES } from '../../../constants/cashMovement.js';
 import { EMOTION_ALERT_GROUPS } from "../../../constants/emotionDetection.js";
@@ -135,6 +136,21 @@ const lineCrossingCountModes = new Set(["entry", "exit", "all"]);
 
 class DetectionSettingsValidation {
   validateNewDetectorSettings(settingType, settings = {}) {
+    if (settingType === PIT_BARRICADE_SETTING) {
+      const fields = {
+        pit_interval_sec: Joi.number().integer().min(1),
+        pit_min_confidence: Joi.number().min(0).max(1),
+        trigger_notification: Joi.boolean(),
+      };
+      return Joi.object({
+        ...fields,
+        zone_name: Joi.string().trim(),
+        zone_configs: Joi.array().items(Joi.object({
+          ...fields,
+          name: Joi.string().trim().required(),
+        }).unknown(true)),
+      }).unknown(true).validate(settings, { convert: false });
+    }
     if (settingType === "personTrackingNoFaceAuthSettings") {
       const point = Joi.array().items(Joi.number().min(0)).length(2);
       const polygon = Joi.array().items(point).min(3);

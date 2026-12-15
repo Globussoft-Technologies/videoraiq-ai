@@ -75,6 +75,7 @@ const DETECTION_ICONS = {
   crusherDetectionSettings: Hammer,
   cylinderDetectionSettings: Package,
   waterSpillageDetectionSettings: Waves,
+  pitBarricadeDetectionSettings: HardHat,
   workingAtHeightDetectionSettings: HardHat,
   oilLeakageDetectionSettings: Droplet,
   equipmentOilLeakageDetectionSettings: Droplet,

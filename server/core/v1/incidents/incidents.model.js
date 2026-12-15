@@ -1,6 +1,7 @@
 import { invalidateApiCache } from "../../../services/apiCache.service.js";
 // models/incident.js
 
+import { PIT_BARRICADE_INCIDENT } from "../../../constants/pitBarricadeDetection.js";
 import mongoose from 'mongoose';
 import { HYGIENE_CATEGORIES } from "../../../constants/hygieneDetection.js";
 import { CASH_MOVEMENT_INCIDENT, CASH_ZONE_ROLES } from "../../../constants/cashMovement.js";
@@ -727,6 +728,16 @@ const SpillsDirtyMessyAreasDetectionIncident = Incident.discriminator(
   SpillsDirtyMessyAreasDetectionSchema,
 );
 
+const PitBarricadeDetectionIncident = Incident.discriminator(
+  PIT_BARRICADE_INCIDENT,
+  new Schema({
+    adminId: { type: Schema.Types.ObjectId, ref: "Admin" },
+    count: { type: Number, min: 0, validate: Number.isInteger },
+    alertThreshold: { type: Number, min: 0 },
+    triggerNotification: { type: Boolean, default: true },
+  }),
+);
+
 const HygieneSanitationFoodSafetyDetectionIncident = Incident.discriminator(
   "hygieneSanitationFoodSafetyDetection",
   new Schema({
@@ -1138,6 +1149,7 @@ export  {
   GunnyBagsMaterialsWrongLocationDetectionIncident,
   SandDustWasteScrapDisposalDetectionIncident,
   UnauthorizedAnimalEntryDetectionIncident,
+  PitBarricadeDetectionIncident,
   SpillsDirtyMessyAreasDetectionIncident,
   LoadingUnloadingStockCountingIncident,
   SackLoadingUnloadingIncident,

@@ -8,6 +8,7 @@ import {
 } from './constants';
 import { scheduleFromConfig } from '../ZoneScheduleFields';
 import { HYGIENE_SETTING_TYPE, hygieneZoneSettings } from '../../../../helpers/hygieneDetection';
+import { PIT_BARRICADE_SETTING, pitBarricadeZoneOptions } from '../../../../helpers/pitBarricadeDetection';
 import { LIGHTING_SETTING_TYPE, lightingZoneSettings } from '../../../../helpers/lightingDetection';
 import { EMOTION_SETTING_TYPE, emotionZoneSettings } from '../../../../helpers/emotionDetection';
 import { MACHINE_OPS_SETTING_TYPE, ROLLER_MACHINE_TYPE, machineOpsZoneSettings, machineOpsSharedZones } from '../../../../helpers/machineOpsDetection?v=shared-zones-2';
@@ -66,7 +67,8 @@ export function zonesFor(setting, cameraId, settingType, isRoller = setting?.set
     ...(settingType === CASH_MOVEMENT_SETTING ? { zone_role: configs[i]?.zone_role ?? '' } : {}),
     ...(settingType === PPE_SETTING_TYPE ? { required_items: configs[i]?.required_items } : {}),
     ...(settingType === 'doorAccessSettings' ? { allowedPersonIds: configs[i]?.allowedPersonIds ?? [] } : {}),
-    name: configs[i]?.name || `${settingType === 'doorDetectionSettings' ? 'Door' : 'Zone'} ${i + 1}`,
+    ...(settingType === PIT_BARRICADE_SETTING ? pitBarricadeZoneOptions(configs[i], setting?.settings) : {}),
+    name: configs[i]?.name || (settingType === PIT_BARRICADE_SETTING && polygons.length === 1 && setting?.settings?.zone_name) || `${settingType === 'doorDetectionSettings' ? 'Door' : 'Zone'} ${i + 1}`,
     trigger_on: configs[i]?.trigger_on || setting?.settings?.trigger_on || 'both',
     seat_targets: configs[i]?.seat_targets ?? setting?.settings?.seat_targets ?? [],
     fireOutsideZoneEnabled: configs[i]?.fire_outside_zone_enabled ?? setting?.settings?.fire_outside_zone_enabled ?? false,
