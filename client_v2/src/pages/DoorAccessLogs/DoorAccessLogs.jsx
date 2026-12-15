@@ -17,7 +17,7 @@ import LogEmployeeProfileDialog from '@/pages/AttendanceLogs/components/LogEmplo
 import ImagePreviewModal from '@/pages/ANPRLogs/components/ImagePreviewModal';
 import { getchannels, getNVRs } from '@/pages/IncidentLogs/Api';
 import { InlineSelect } from '@/pages/IncidentLogs/components/IncidentFilterPopover';
-import { IncidentCardRow, sortableHeader } from '@/pages/IncidentLogs/incidentColumns?v=machine-ops-logs-4';
+import { IncidentCardRow, sortableHeader } from '@/pages/IncidentLogs/components/IncidentLogPresentation';
 import { ACCESS_TYPES, cameraName, doorAccessImageUrl, exportDoorAccessLogs, formatDoorAccessTime, nvrName } from './doorAccessFiles';
 
 const endpoint = `${import.meta.env.VITE_BACKEND}/incidents/logs/door-access`;
