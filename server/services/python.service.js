@@ -1145,6 +1145,10 @@ class PythonService {
       // 🔹 Convert detection_modes → detectors
       const detectors = [];
 
+      if (detection_modes?.includes("personPostureDetectionSettings")) {
+        detectors.push(postureDetectorPayload({ zones, zoneConfigs: zone_configs, settings: confidence_thresholds, severity }));
+      }
+
       if (detection_modes?.includes("personMovementSettings")) {
         detectors.push({ name: "personMovementSettings" });
       }

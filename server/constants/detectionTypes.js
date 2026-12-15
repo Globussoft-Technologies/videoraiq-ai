@@ -1817,7 +1817,8 @@ export const machineOpsDetectionSettings = {
   ...industrialDetectionExample('machineOpsDetectionSettings', 'Machine Operations Detection'),
   settings: {
     ...industrialDetectionExample('machineOpsDetectionSettings', 'Machine Operations Detection').settings,
-    machines: [{ machine_id: 'laser-cutter-1', name: 'Laser Cutter 1',
+    machines: [{
+      machine_id: 'laser-cutter-1', name: 'Laser Cutter 1',
       machine_zone: [[0.02, 0.1], [0.48, 0.1], [0.48, 0.9], [0.02, 0.9]],
       indicator_zone: [[0.1, 0.2], [0.15, 0.2], [0.15, 0.3], [0.1, 0.3]],
     }],
@@ -1917,10 +1918,12 @@ export const sackLoadingUnloadingSettings = {
   settings: {
     ...industrialDetectionExample("sackLoadingUnloadingSettings", "Sack Loading/Unloading Detection").settings,
     levelOfImportance: "moderate", trigger_notification: true, mode: "both",
-    referencePoints: { "664f89e8a9d345001ee326b1": [
-      [[100, 100], [800, 100], [800, 700], [100, 700]],
-      [[950, 100], [1800, 100], [1800, 700], [950, 700]],
-    ] },
+    referencePoints: {
+      "664f89e8a9d345001ee326b1": [
+        [[100, 100], [800, 100], [800, 700], [100, 700]],
+        [[950, 100], [1800, 100], [1800, 700], [950, 700]],
+      ]
+    },
     zone_configs: [{ name: "Loading Bay", activity_mode: "loading" }, { name: "Unloading Bay", activity_mode: "unloading" }],
   },
 };
