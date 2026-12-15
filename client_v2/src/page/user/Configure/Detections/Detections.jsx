@@ -113,6 +113,7 @@ function incidentTypeForDetection(model, incidentFilterTypes = []) {
 
   const knownTypes = {
     personSittingOnCanDetectionSettings: 'personSittingOnCan',
+    suspendedLoadSettings: 'personUnderSuspendedLoad',
     personPostureDetectionSettings: 'personPostureDetection',
     cansStackDetectionSettings: 'cansStackDetection',
   };

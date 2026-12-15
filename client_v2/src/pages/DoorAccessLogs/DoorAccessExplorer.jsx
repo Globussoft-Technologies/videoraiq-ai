@@ -200,25 +200,22 @@ function AccessLog({ events, timezone, unauthorized, summary, activeEvents, door
     <h3 className="font-bold">{unauthorized ? 'Incident log' : 'Detection log'}</h3>
     <p className={`mt-1 text-xs ${muted}`} aria-live="polite">{summary}</p>
     <div key={currentPage} className="mt-3 max-h-80 overflow-auto">
-      <table className="w-full min-w-[560px] border-separate border-spacing-y-1 text-left text-sm">
+      <table className="w-full min-w-[720px] border-separate border-spacing-y-1 text-left text-sm">
         <thead className={`sticky top-0 z-10 bg-[var(--bg1solid)] text-xs ${muted}`}>
-          <tr>{['S.No.', 'Time', 'Door and device', 'Since previous', 'Snapshot'].map(label => <th key={label} scope="col" className="px-2 py-2">{label}</th>)}</tr>
+          <tr>{['S.No.', 'Time', 'Door', 'NVR', 'Camera', 'Snapshot'].map(label => <th key={label} scope="col" className="px-2 py-2">{label}</th>)}</tr>
         </thead>
         <tbody>
           {events.slice(offset, offset + LOG_PAGE_SIZE).map(({ row, time }, pageIndex) => {
             const index = offset + pageIndex;
             const stamp = moment.tz(time, timezone);
             const snapshot = doorAccessImageUrl(row.Image);
-            const device = [cameraName(row), nvrName(row)].filter(Boolean).join(' · ');
+            const camera = cameraName(row) || 'Camera unavailable';
+            const nvr = nvrName(row) || 'NVR unavailable';
             const door = doorName(row);
             const color = doorColorMap.get(door);
-            const elapsed = index ? moment.duration(time - events[index - 1].time) : null;
-            const gap = elapsed && (elapsed.asHours() >= 1
-              ? `${Math.floor(elapsed.asHours())}h ${elapsed.minutes()}m`
-              : `${elapsed.minutes() ? `${elapsed.minutes()}m ` : ''}${elapsed.seconds()}s`);
             return <tr key={row._id} id={`door-access-row-${row._id}`}
               className={`scroll-mt-10 ${activeEvents.has(row._id) ? 'bg-violet-500/25' : 'bg-violet-500/[0.08]'}`}>
-              <td className="rounded-l-xl px-2 py-2">
+              <td className="px-2 py-2 first:rounded-l-xl">
                 <span className="inline-grid size-7 place-items-center rounded-full text-[11px] font-bold text-white" style={{ backgroundColor: color }}>{index + 1}</span>
               </td>
               <td className="whitespace-nowrap px-2 py-2 font-bold"><time dateTime={stamp.toISOString()}>{stamp.format('HH:mm:ss')}</time></td>
@@ -226,13 +223,9 @@ function AccessLog({ events, timezone, unauthorized, summary, activeEvents, door
                 <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium" style={{ borderColor: color, backgroundColor: `${color}18` }}>
                   <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />{door}
                 </span>
-                {device && <span className={`mt-0.5 block text-xs ${muted}`}>{device}</span>}
               </td>
-              <td className={`whitespace-nowrap px-2 py-2 text-xs ${muted}`}>
-                <span className={`rounded-full px-2 py-0.5 font-semibold ${index ? 'bg-amber-500/20' : 'bg-emerald-500/20'}`}>
-                  {index ? `+${gap}` : unauthorized ? 'First incident' : 'First entry'}
-                </span>
-              </td>
+              <td className={`px-2 py-2 text-xs ${muted}`}>{nvr}</td>
+              <td className={`px-2 py-2 text-xs ${muted}`}>{camera}</td>
               <td className="rounded-r-lg px-2 py-2">
                 {snapshot && <button type="button" aria-label={`Preview event ${index + 1} snapshot`}
                   className={`block cursor-pointer rounded-md ${focus}`}

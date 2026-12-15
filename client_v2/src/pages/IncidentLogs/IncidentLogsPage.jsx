@@ -45,6 +45,7 @@ import {
   fetchIncidentBoxTypes,
 } from './Api';
 
+const SUSPENDED_LOAD_STATUSES = [{ value: 'open', label: 'Open' }, { value: 'reviewed', label: 'Reviewed' }];
 const SEVERITY_LEVELS = ['high', 'moderate', 'low'];
 
 const limitSearchCharacters = (value, limit) => {
@@ -122,7 +123,13 @@ const IncidentLogsPage = ({ config }) => {
   const logKey = detectionLogKeyForPath(pathname);
   const logSettingType = detectionNames.settingTypeByLogKey[logKey];
   const displayTitle = config.exportTitle || detectionLogLabel(detectionNames, logKey, '');
-  const [state, dispatch] = useReducer(reducer, initialState);
+  const [state, dispatch] = useReducer(
+    reducer,
+    initialState,
+    (baseState) => config.defaultDateRangeToday
+      ? { ...baseState, startDate: moment().format('YYYY-MM-DD'), endDate: moment().format('YYYY-MM-DD') }
+      : baseState,
+  );
   const {
     rows: sourceRows,
     loading,
@@ -371,7 +378,9 @@ const IncidentLogsPage = ({ config }) => {
           ...list.map(item => item.observedLayers).filter(value => value != null && value !== ''),
         ])].sort((a, b) => Number(a) - Number(b)));
       }
-      if (config.showGenderAgeFields || config.showZoneFilter) {
+      if (config.showSuspendedLoadFields) {
+        setGenderZoneOptions(data?.suspendedLoadAreas || []);
+      } else if (config.showGenderAgeFields || config.showZoneFilter) {
         const nextSummary = data?.genderAgeSummary || null;
         if (config.showGenderAgeFields) setGenderAgeSummary(nextSummary);
         const responseZones = nextSummary?.zones?.map(item => item.zone) || [];
@@ -751,6 +760,15 @@ const IncidentLogsPage = ({ config }) => {
   // KPI tiles — derived from the loaded page + server total (no placeholder data).
   const stats = useMemo(() => {
     if (config.showStats === false) return [];
+    if (config.showSuspendedLoadFields) {
+      const total = totalCount ?? 0;
+      return [
+        { label: 'Total Logs', value: total, color: 'var(--blue)' },
+        { label: 'High', value: severityTotals.high || 0, color: 'var(--crit)' },
+        { label: 'Moderate', value: severityTotals.moderate || 0, color: 'var(--warn)' },
+        { label: 'Low', value: severityTotals.low || 0, color: 'var(--ok)' },
+      ];
+    }
     if (config.showMachineOpsFields) {
       const total = machineTotalCount;
       const onCount = machineStateTotals.on;
@@ -794,7 +812,7 @@ const IncidentLogsPage = ({ config }) => {
       { label: config.showLightingFields || config.showHygieneFields || config.showDoorFields ? 'Medium' : 'Moderate', value: severityTotals.moderate || 0, color: 'var(--warn)' },
       { label: 'Low', value: severityTotals.low || 0, color: 'var(--ok)' },
     ];
-  }, [config.showStats, config.showPostureFilter, config.showMachineOpsFields, config.showStockCountingFields, config.showSackFields, config.showLightingFields, config.showHygieneFields, config.showDoorFields, config.statsLabel, severityTotals, postureTotals, machineStateTotals, machineTimeTotals, machineTotalCount, stockSummary, totalCount]);
+  }, [config.showStats, config.showSuspendedLoadFields, config.showPostureFilter, config.showMachineOpsFields, config.showStockCountingFields, config.showSackFields, config.showLightingFields, config.showHygieneFields, config.showDoorFields, config.statsLabel, severityTotals, postureTotals, machineStateTotals, machineTimeTotals, machineTotalCount, stockSummary, totalCount]);
 
   const exportParams = useMemo(
     () => ({
@@ -866,6 +884,7 @@ const IncidentLogsPage = ({ config }) => {
           channel={videoPreview.channelData}
           channelId={videoPreview.channelId}
           at={config.showTheftFields ? videoPreview.playbackStart || videoPreview.pickupTime : videoPreview.createdAt}
+          useEventWindow={config.showSuspendedLoadFields}
           onClose={() => setVideoPreview(null)}
         />
       )}
@@ -1058,8 +1077,8 @@ const IncidentLogsPage = ({ config }) => {
           zone={zone}
           setZone={value => dispatch({ type: 'SET_ZONE', value })}
           zoneOptions={genderZoneOptions}
-          zoneFilterPlaceholder={config.showSittingOnCanZone ? 'All zone names' : 'All zones'}
-          zoneSearchPlaceholder={config.showSittingOnCanZone ? 'Search zone names...' : 'Search zones...'}
+          zoneFilterPlaceholder={config.showSuspendedLoadFields ? 'All crane areas' : config.showSittingOnCanZone ? 'All zone names' : 'All zones'}
+          zoneSearchPlaceholder={config.showSuspendedLoadFields ? 'Search crane areas...' : config.showSittingOnCanZone ? 'Search zone names...' : 'Search zones...'}
           emotions={emotions}
           setEmotions={setEmotions}
           emotionOptions={[...new Set([...emotionOptions, ...emotions])].map(value => ({ id: value, label: value }))}
@@ -1079,6 +1098,7 @@ const IncidentLogsPage = ({ config }) => {
           mediumSeverityLabel={config.showLightingFields || config.showHygieneFields || config.showDoorFields}
           multiSeverity={config.showHygieneFields}
           showStatus={config.showStatus}
+          statusOptions={config.showSuspendedLoadFields ? SUSPENDED_LOAD_STATUSES : undefined}
           status={status}
           setStatus={(v) => dispatch({ type: 'SET_STATUS', value: v })}
           showVehicleNumber={config.showVehicleNumberFilter}

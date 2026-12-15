@@ -96,7 +96,9 @@ export default function DoorAccessLogs() {
   const analytics = view === 'analytics';
   const [tab, setTab] = useState('authorized');
   const [sort, setSort] = useState({ sortField: 'timeOfIncident', sortOrder: 'desc' });
-  const [dates, setDates] = useState({ startDate: '', endDate: '' });
+  const [selectedDates, setDates] = useState(null);
+  const today = moment.tz(timezone).format('YYYY-MM-DD');
+  const dates = selectedDates ?? { startDate: today, endDate: today };
   const [filters, setFilters] = useState({});
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');

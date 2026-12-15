@@ -98,6 +98,7 @@ const CUSTOM_DETECTION_LABELS = {
   genderAgeDetection: 'Gender & Age Detection',
   machinePersonAbsence: 'Machine Person Absence',
   potentialTheft: 'Potential Theft',
+  personUnderSuspendedLoad: 'Person Under Suspended Load',
   machineOpsDetection: 'Machine Operations Detection',
   cashMovement: 'Cash Movement Detection',
   cashMovementSettings: 'Cash Movement Detection',

@@ -8,12 +8,14 @@ const HOST = import.meta.env.VITE_BACKEND;
  * optional date range live in the query string. nvrIds/channelIds are optional
  * comma-separated filters — the backend's _fetchIncidentLogs already supports them.
  */
-export const fetchPersonCountLogs = async ({ skip, limit, startDate, endDate, nvrIds, channelIds }) => {
+export const fetchPersonCountLogs = async ({ skip, limit, startDate, endDate, nvrIds, channelIds, signal, sortField }) => {
   const token = getAccessToken();
   return axios.get(`${HOST}/incidents/logs/person-count`, {
+    signal,
     params: {
       skip,
       limit,
+      sortField,
       ...(startDate && { startDate }),
       ...(endDate && { endDate }),
       ...(nvrIds?.length && { nvrIds: nvrIds.join(',') }),

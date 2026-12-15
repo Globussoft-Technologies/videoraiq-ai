@@ -27,6 +27,7 @@ export const SEVERITY_BY_KEY = Object.fromEntries(SEVERITIES.map((s) => [s.key, 
 // instance/cache being updated at exactly the same time.
 const DETECTION_LABEL_OVERRIDES = {
   personSittingOnCanDetectionSettings: 'Person Sitting On Can',
+  suspendedLoadSettings: 'Person Under Suspended Load',
   personPostureDetectionSettings: 'Person Posture Detection',
   cansStackDetectionSettings: 'Cans Stack Detection',
   emotionDetectionSettings: 'Emotion Detection',
@@ -173,6 +174,7 @@ const DETECTION_CATEGORY_OVERRIDES = {
   personMovementSettings: 'people',
   personTrackingNoFaceAuthSettings: 'people',
   personSittingOnCanDetectionSettings: 'people',
+  suspendedLoadSettings: 'people',
   personPostureDetectionSettings: 'people',
   cansStackDetectionSettings: 'industrial',
   emotionDetectionSettings: 'people',

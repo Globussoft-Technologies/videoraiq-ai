@@ -125,6 +125,7 @@ const stevinrockLogItems = [
   { key: 'blurred-camera', label: 'Camera Tampering Logs', path: 'logs/blurred-camera', icon: ScanEye, permissionKey: 'logs', permissionSubKey: 'blurredCameraLogs', logsConfigKey: 'blurredCameraLogs' },
   { key: 'person-posture', label: 'Person Posture Logs', path: 'logs/person-posture', icon: UserCheck, permissionKey: 'logs', permissionSubKey: 'personPostureLogs', logsConfigKey: 'personPostureLogs' },
   { key: 'person-sitting-on-can', label: 'Person Sitting On Can Logs', path: 'logs/person-sitting-on-can', icon: Armchair, permissionKey: 'logs', permissionSubKey: 'personSittingOnCanLogs', logsConfigKey: 'personSittingOnCanLogs' },
+  { key: 'suspended-load', label: 'Suspended Load Logs', path: 'logs/suspended-load', icon: Users, permissionKey: 'logs', permissionSubKey: 'suspendedLoadLogs', logsConfigKey: 'suspendedLoadLogs' },
   { key: 'cash-movement', label: 'Cash Movement Logs', path: 'logs/cash-movement', icon: Activity, permissionKey: 'logs', permissionSubKey: 'cashMovementLogs', logsConfigKey: 'cashMovementLogs' },
   { key: 'cans-stack', label: 'Cans Stack Logs', path: 'logs/cans-stack', icon: Package, permissionKey: 'logs', permissionSubKey: 'cansStackLogs', logsConfigKey: 'cansStackLogs' },
 ];
@@ -361,6 +362,7 @@ export const VIEW_META = {
   'blurred-camera': { title: 'Camera Tampering Logs', sub: 'Covered, blurred or tampered camera incidents' },
   'person-posture': { title: 'Person Posture Logs', sub: 'Sitting and standing posture detection events' },
   'person-sitting-on-can': { title: 'Person Sitting On Can Logs', sub: 'People sitting on cans detected in configured zones' },
+  'suspended-load': { title: 'Suspended Load Logs', sub: 'People detected beneath suspended loads in crane areas' },
   'cans-stack': { title: 'Cans Stack Logs', sub: 'Can stack layer detection events' },
   'door-detection': { title: 'Door Logs', sub: 'Door open/closed duration detections' },
   'door-access': { title: 'Door Access Logs', sub: 'Authorized and unauthorized door access events' },

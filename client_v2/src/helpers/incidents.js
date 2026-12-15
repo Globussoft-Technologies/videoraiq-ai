@@ -43,6 +43,7 @@ export const fetchIncidents = async ({ skip = 0, limit = 12 } = {}, filter = {},
 const SPECIAL_LOG_ENDPOINTS = {
   personPostureDetection: 'person-posture-detection',
   personSittingOnCan: 'person-sitting-on-can',
+  personUnderSuspendedLoad: 'suspended-load',
   cansStackDetection: 'cans-stack-detection',
 };
 

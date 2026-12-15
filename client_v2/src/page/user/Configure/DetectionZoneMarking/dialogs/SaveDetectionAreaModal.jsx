@@ -98,6 +98,7 @@ export default function SaveDetectionAreaModal({
   const [doorAlertMode, setDoorAlertMode] = useState(initialDoorAlertMode);
   const [doorNotification, setDoorNotification] = useState(initialDoorNotification);
   const isPosture = specialSettingType === 'personPostureDetectionSettings';
+  const isSuspendedLoad = specialSettingType === 'suspendedLoadSettings';
   const isSittingOnCan = specialSettingType === 'personSittingOnCanDetectionSettings';
   const isStack = specialSettingType === 'cansStackDetectionSettings';
   const [layers, setLayers] = useState(initialSpecialSettings?.layers ?? 3);
@@ -204,7 +205,7 @@ export default function SaveDetectionAreaModal({
       ...(isCheckInOut ? { laneName: laneName.trim() } : {}),
       ...(isDoor ? { doorAlertMode, doorNotification } : {}),
       ...(isDoorAccess ? { specialSettings: { trigger_notification: triggerNotification } } : {}),
-      ...((isPosture || isStack || isSittingOnCan) ? { specialSettings: {
+      ...((isPosture || isStack || isSittingOnCan || isSuspendedLoad) ? { specialSettings: {
         zone_name: outZones[0]?.name || '',
         trigger_notification: triggerNotification,
         ...(isPosture ? { trigger_on: outZones.every(zone => zone.trigger_on === outZones[0]?.trigger_on) ? outZones[0]?.trigger_on || 'both' : 'both' } : {}),

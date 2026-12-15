@@ -133,6 +133,8 @@ export const formatStatus = (value, config) => {
   return value;
 };
 
+const SuspendedLoadBadge = () => <span className="rounded-full bg-red-500/15 px-2.5 py-1 text-xs font-semibold text-[var(--crit)]">Under Suspended Load</span>;
+
 const statusClass = (value, config) => {
   const label = formatStatus(value, config);
   const on = /loaded|on|active|true/i.test(label) && !/not-?loaded/i.test(label);
@@ -232,15 +234,15 @@ export const buildColumns = (config, { onSort, onPreview, onVideoPreview, sortFi
   if (config.showIncidentName !== false) {
     cols.push({
       accessorKey: 'incidentName',
-      header: sortHeader('Incident Name', 'incidentName'),
-      cell: ({ row }) => <span className={styles.text}>{row.original.incidentDisplayName || row.original.incidentName}</span>,
+      header: config.showSuspendedLoadFields ? 'Incident' : sortHeader('Incident Name', 'incidentName'),
+      cell: ({ row }) => config.showSuspendedLoadFields ? <SuspendedLoadBadge /> : <span className={styles.text}>{row.original.incidentDisplayName || row.original.incidentName}</span>,
     });
   }
 
   if (config.showStatus) {
     cols.push({
       accessorKey: 'currentStatus',
-      header: sortHeader('Current Status', 'currentStatus'),
+      header: config.showSuspendedLoadFields ? 'Status' : sortHeader('Current Status', 'currentStatus'),
       cell: ({ row }) => (
         <span
           className={`text-xs font-medium px-2.5 py-1 rounded-full ${statusClass(
@@ -803,7 +805,7 @@ export const renderIncidentCard = (row, config, { onPreview, onVideoPreview }) =
             {row.personId && <Link className="underline" to={`/logs/movement-history?personId=${encodeURIComponent(row.personId)}`}>View movement</Link>}
           </div>
         </>}
-        {config.showDescription && (
+        {config.showDescription && !config.showSuspendedLoadFields && (
           <IncidentCardRow
             icon={FileText}
             label="Description"
@@ -840,6 +842,17 @@ export const renderIncidentCard = (row, config, { onPreview, onVideoPreview }) =
         <IncidentCardRow icon={Server} label="NVR" value={row.nvrName} />
         <IncidentCardRow icon={Video} label="Camera" value={row.channelName} />
         <IncidentCardRow icon={Clock} label={config.timeLabel || (config.showDoorFields ? 'Time of Incident' : 'Time')} value={formatTime(row.createdAt)} />
+        {config.showSuspendedLoadFields && (
+          <div className="border-t border-[var(--bd)] pt-3 text-left">
+            <div className="mb-1.5 flex items-center gap-2 text-[9.5px] font-semibold uppercase tracking-wider text-[var(--tx)]">
+              <FileText className="h-4 w-4 shrink-0 text-[var(--tx2)]" />
+              Description
+            </div>
+            <div className="text-[11.5px] leading-relaxed text-[var(--tx2)] whitespace-pre-wrap break-words">
+              {row.description || '--'}
+            </div>
+          </div>
+        )}
       </div>
     ) : (
       <div className="p-[11px]">

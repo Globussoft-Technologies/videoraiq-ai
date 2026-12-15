@@ -1,6 +1,7 @@
 export const DETECTION_FIELD_KEYS = [
   'cashMovementSettings',
   'personSittingOnCanDetectionSettings',
+  'suspendedLoadSettings',
   'personPostureDetectionSettings', 'cansStackDetectionSettings',
   'genderAgeDetectionSettings',
   'machineOpsDetectionSettings',

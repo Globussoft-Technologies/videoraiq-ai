@@ -52,6 +52,7 @@ const IncidentFilterPopover = ({
   multiSeverity = false,
   showStatus = false,
   status,
+  statusOptions = STATUS_OPTIONS,
   setStatus,
   showVehicleNumber = false,
   vehicleNumber = '',
@@ -257,7 +258,7 @@ const IncidentFilterPopover = ({
               <InlineSelect
                 value={status}
                 onChange={setStatus}
-                options={STATUS_OPTIONS}
+                options={statusOptions}
                 placeholder="Status"
                 allLabel="All Statuses"
                 inlineDropdown={!dropdownsOutside}

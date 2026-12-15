@@ -217,6 +217,14 @@ export const PERSON_SITTING_ON_CAN_CONFIG = {
   datePickerVariant: 'preset',
 };
 
+export const SUSPENDED_LOAD_CONFIG = {
+  endpoint: '/incidents/logs/suspended-load', title: 'Suspended Load Logs', exportTitle: 'Person Under Suspended Load Logs',
+  fileName: 'suspended_load_logs', sheetName: 'Suspended Load Logs', storagePrefix: 'suspended_load', permissionKey: 'suspendedLoadLogs',
+  accessDenied: 'You do not have permission to view Suspended Load Logs.', statsLabel: 'Suspended Load Incidents',
+  showIncidentName: true, showDescription: true, showStatus: false, showZoneFilter: true, showSeverity: true, showSeverityOnCard: false, showSuspendedLoadFields: true,
+  sortable: true, gridVariant: 'details', enableViewExports: true, datePickerVariant: 'preset', defaultDateRangeToday: true,
+};
+
 export const CANS_STACK_CONFIG = {
   endpoint: '/incidents/logs/cans-stack-detection',
   title: 'Cans Stack Detection Logs',

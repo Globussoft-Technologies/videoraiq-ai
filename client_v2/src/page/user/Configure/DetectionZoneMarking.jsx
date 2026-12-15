@@ -2077,7 +2077,7 @@ export default function DetectionZoneMarking({
           isMachineOps={isMachineOps}
           initialLightingSettings={activeType.setting?.settings}
           initialName={isAttendanceDetection ? ATTENDANCE_DETECTION_NAME : (activeType.setting?.name || `${activeType.label} for ${camera.customName || camera.name}`)}
-          initialPriority={isDoor ? doorSeverityDraft : (activeType.setting?.settings?.levelOfImportance || (isHygiene || isGenderAge || isDoorAccess ? 'high' : 'moderate'))}
+          initialPriority={isDoor ? doorSeverityDraft : (activeType.setting?.settings?.levelOfImportance || (isHygiene || isGenderAge || isDoorAccess || activeType.settingType === 'suspendedLoadSettings' ? 'high' : 'moderate'))}
           initialLaneName={laneNameDraft}
           initialCheckInOutMode={savedDetectionMode}
           initialFireOutsideZoneEnabled={activeType.setting?.settings?.fire_outside_zone_enabled ?? false}
