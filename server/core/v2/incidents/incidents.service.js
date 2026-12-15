@@ -45,6 +45,7 @@ import {
 } from "../../../constants/detectionTypes.js";
 import { deleteMediaV2 as deleteMedia, mediaExistsV2 as mediaExists } from "../adminStorage/mediaStorage.v2.js";
 import { getRequestTimezone } from "../../../utils/timezone.js";
+import { getPersonCountAnalytics } from "./personCountAnalytics.js";
 import { solderPanelCounts } from "../../../utils/solderPanelCounts.js";
 
 import {
@@ -4009,6 +4010,15 @@ const result = await Incident.aggregate(pipeline);
       }));
     }
 
+    if (incidentType === "countPersons" && req.query.analytics === "true") {
+      const analytics = await getPersonCountAnalytics({
+        Incident, Channel, match: matchStage, timezone: getRequestTimezone(req),
+        requestedInterval: req.query.interval,
+        profile: req.query.trendProfile === "true",
+      });
+      return res.send(Response.userSuccessResp("Person count analytics fetched successfully", analytics));
+    }
+
     const lookupStages = [
       {
         $lookup: {
@@ -6744,6 +6754,15 @@ const result = await Incident.aggregate(pipeline);
   async getPersonCountLogs(req, res, next) {
     try {
       const { minCount, maxCount } = req.query;
+      if (req.query.analytics === "true" && (req.query.startDate !== undefined || req.query.endDate !== undefined)) {
+        const { startDate, endDate } = req.query;
+        const timezone = getRequestTimezone(req);
+        const start = momentTZ.tz(startDate, "YYYY-MM-DD", true, timezone);
+        const end = momentTZ.tz(endDate, "YYYY-MM-DD", true, timezone);
+        if (!startDate || !endDate || !start.isValid() || !end.isValid() || end.isBefore(start)) {
+          return res.status(400).json(Response.userFailResp("Choose a valid date range."));
+        }
+      }
       const extraMatch = {};
       if (minCount !== undefined || maxCount !== undefined) {
         extraMatch.count = {};

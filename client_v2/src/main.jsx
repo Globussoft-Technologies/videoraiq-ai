@@ -16,11 +16,13 @@ import AppErrorBoundary from './components/AppErrorBoundary';
 import FallbackScreen from './components/FallbackScreen';
 import OnpremSuperadmin from './pages/OnpremSuperadmin';
 import DemoSso from './pages/DemoSso';
+import { installPageAssetRecovery } from './utils/recoverPageAssets';
 import './utils/setupAxiosSession';
 import './utils/setupDropdownCache';
 import './index.css';
 
 applyBrowserBranding();
+installPageAssetRecovery();
 
 // Static hosts such as `serve -s` redirect .html entries to clean URLs. If
 // that URL receives the SPA fallback, boot the console instead of normal auth.

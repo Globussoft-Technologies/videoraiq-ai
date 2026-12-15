@@ -23,9 +23,9 @@ const clampRange = ([start, end], min, max) => [
 const sameRange = (range, start, end) =>
   range?.[0]?.isSame(start, 'day') && range?.[1]?.isSame(end, 'day');
 
-const getPresetKey = (start, end, min, max) => {
+const getPresetKey = (presets, start, end, min, max) => {
   if (!start || !end) return 'custom';
-  return PRESETS.find((preset) => {
+  return presets.find((preset) => {
     if (!preset.range) return false;
     return sameRange(clampRange(preset.range(), min, max), start, end);
   })?.key || 'custom';
@@ -43,7 +43,12 @@ const getPresetKey = (start, end, min, max) => {
  *   onRangeChange       - ({ start: Date|null, end: Date|null }) => void
  *   portalContainer     - optional popup host; defaults to document.body
  */
-const PresetDateRangePicker = ({ startDate, endDate, minDate, maxDate, onRangeChange, portalContainer, compact = false }) => {
+const PresetDateRangePicker = ({ startDate, endDate, minDate, maxDate, onRangeChange, portalContainer, compact = false, additionalPresets, allowLifetime = false }) => {
+  const presets = [
+    ...(allowLifetime ? [{ key: 'lifetime', label: 'Lifetime' }] : []),
+    ...PRESETS.slice(0, -1), ...(additionalPresets || []), PRESETS.at(-1),
+  ];
+  const lifetime = allowLifetime && !startDate && !endDate;
   const [open, setOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
   const [sel, setSel] = useState({ start: null, end: null });
@@ -80,9 +85,9 @@ const PresetDateRangePicker = ({ startDate, endDate, minDate, maxDate, onRangeCh
   const wasOpen = useRef(false);
   const appliedStart = startDate ? moment(startDate) : null;
   const appliedEnd = endDate ? moment(endDate) : null;
-  const appliedKey = appliedStart && appliedEnd && sameRange(appliedPreset?.range, appliedStart, appliedEnd)
+  const appliedKey = lifetime ? 'lifetime' : appliedStart && appliedEnd && sameRange(appliedPreset?.range, appliedStart, appliedEnd)
     ? appliedPreset.key
-    : getPresetKey(appliedStart, appliedEnd, min, max);
+    : getPresetKey(presets, appliedStart, appliedEnd, min, max);
   if (open && !wasOpen.current) {
     wasOpen.current = true;
     const nextCustom = appliedKey === 'custom';
@@ -145,7 +150,7 @@ const PresetDateRangePicker = ({ startDate, endDate, minDate, maxDate, onRangeCh
     ? compact && appliedStart.isSame(appliedEnd, 'day')
       ? appliedStart.format(dateFormat)
       : `${appliedStart.format(dateFormat)} - ${appliedEnd.format(dateFormat)}`
-    : 'Select Date';
+    : lifetime ? 'Lifetime' : 'Select Date';
 
   const activePreset = customOpen ? 'custom' : appliedKey;
   const previewing = sel.start && !sel.end && hovered;
@@ -159,6 +164,10 @@ const PresetDateRangePicker = ({ startDate, endDate, minDate, maxDate, onRangeCh
   const months = useMemo(() => [viewMonth.clone(), viewMonth.clone().add(1, 'month')], [viewMonth]);
 
   const pickPreset = (preset) => {
+    if (preset.key === 'lifetime') {
+      clear();
+      return;
+    }
     if (!preset.range) {
       setCustomOpen(true);
       setViewMonth((sel.start || moment()).clone().startOf('month').subtract(sel.start && sel.end && sel.start.isSame(sel.end, 'month') ? 1 : 0, 'month'));
@@ -250,7 +259,7 @@ const PresetDateRangePicker = ({ startDate, endDate, minDate, maxDate, onRangeCh
       <div className={customOpen ? 'grid grid-cols-1 sm:grid-cols-[134px_minmax(0,1fr)]' : ''}>
         <div className={`${customOpen ? 'border-b sm:border-b-0 sm:border-r border-[var(--bd)]' : ''} p-2.5`}>
           <div className={customOpen ? 'grid grid-cols-2 gap-1 sm:block sm:space-y-1' : 'space-y-1'}>
-            {PRESETS.map((preset) => (
+            {presets.map((preset) => (
               <button
                 key={preset.key}
                 type="button"
