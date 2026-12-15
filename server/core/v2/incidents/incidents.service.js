@@ -50,6 +50,7 @@ import { solderPanelCounts } from "../../../utils/solderPanelCounts.js";
 import {
   Incident,
   PersonSittingOnCanIncident,
+  SuspendedLoadIncident,
   PersonPostureDetectionIncident,
   CansStackDetectionIncident,
   CountPersonIncident,
@@ -112,6 +113,7 @@ import {
 import { recordSolderPanel } from "./solderLine.service.js";
 import { findDoorRetry, normalizeDoorPost } from "../../v1/incidents/doorIncident.js";
 const modelMap = {
+  personUnderSuspendedLoad: SuspendedLoadIncident,
   personSittingOnCan: PersonSittingOnCanIncident,
   personPostureDetection: PersonPostureDetectionIncident,
   cansStackDetection: CansStackDetectionIncident,
@@ -439,6 +441,11 @@ class IncidentsService {
       // A type DS renamed is stored under our existing one (e.g. camera tampering).
       const aliasedType = INCIDENT_TYPE_ALIASES[req.body?.incidentType];
       if (aliasedType) req.body.incidentType = aliasedType;
+      if (req.body.incidentType === 'personUnderSuspendedLoad') {
+        const { error, value } = incidentsValidate.validateSuspendedLoadIncident(req.body);
+        if (error) return res.status(422).json(Response.userFailResp(error.message));
+        req.body = value;
+      }
       if (req.body.incidentType === 'sackLoadingUnloadingDetection') {
         const validation = sackIncidentSchema.validate(req.body, { convert: false });
         if (validation.error) return res.status(400).json(Response.validationFailResp(validation.error.message, 'Validation Failed!'));
@@ -550,7 +557,7 @@ class IncidentsService {
           .json({ error: `Unknown incident type: ${incidentType}` });
       }
 
-      if ((doorAccess || isPotentialTheft || isSteelStackOverload || [CASH_MOVEMENT_INCIDENT, "genderAgeDetection", "genderAgeCount", "machineOpsDetection", "machinePersonAbsence", "sackLoadingUnloadingDetection", "personSittingOnCan"].includes(incidentType)) &&
+      if ((doorAccess || isPotentialTheft || isSteelStackOverload || [CASH_MOVEMENT_INCIDENT, "genderAgeDetection", "genderAgeCount", "machineOpsDetection", "machinePersonAbsence", "sackLoadingUnloadingDetection", "personSittingOnCan", "personUnderSuspendedLoad"].includes(incidentType)) &&
         (!channel || String(channel.userId) !== userId || String(channel.nvrId) !== String(nvrId))) {
         return res.status(400).json(Response.userFailResp("Camera does not belong to this client and NVR"));
       }
@@ -588,6 +595,7 @@ class IncidentsService {
           return res.status(403).json(Response.accessDeniedResp('Person Sitting On Can is not active on this camera'));
         }
       }
+      if (incidentType === 'personUnderSuspendedLoad' && !channel?.detections?.suspendedLoadSettings?.id) return res.status(422).json(Response.userFailResp('Suspended load detection is not configured for this camera'));
       // Count posts are snapshots, never alerts. They may omit channelId and
       // timeOfIncident; cameraId identifies the channel and receipt time is used.
       if (incidentType === "genderAgeCount") {
@@ -689,7 +697,8 @@ class IncidentsService {
 
       const usesCaptureTime = doorAccess || isPotentialTheft || ['machinePersonAbsence', 'genderAgeDetection', 'personPostureDetection', 'cansStackDetection', 'personSittingOnCan'].includes(incidentType);
       let currentTime = new Date();
-      if (incidentSchedule?.schedule?.mode === "custom") {
+      if (incidentType === "personUnderSuspendedLoad") currentTime = new Date(req.body.timeOfIncident);
+      else if (incidentSchedule?.schedule?.mode === "custom") {
         currentTime = incidentSchedule.scheduleTime;
       } else if (usesCaptureTime && req.body.timeOfIncident) {
         currentTime = new Date(req.body.timeOfIncident);
@@ -3856,6 +3865,15 @@ const result = await Incident.aggregate(pipeline);
         matchStage.zone = selectedZone;
       }
     }
+    let suspendedLoadAreas;
+    if (incidentType === 'personUnderSuspendedLoad') {
+      const area = req.query.zone;
+      if (area !== undefined && typeof area !== 'string') return res.status(400).json(Response.userFailResp('Area must be a string.'));
+      suspendedLoadAreas = (await Incident.distinct('zoneName', matchStage)).filter(value => typeof value === 'string' && value.trim()).sort();
+      if (area?.trim()) matchStage.zoneName = area.trim();
+      if (status === 'reviewed') matchStage.resolved = true;
+      if (status === 'open') matchStage.resolved = { $ne: true };
+    }
 
     if (startDate && endDate) {
       matchStage.timeOfIncident = {
@@ -4008,7 +4026,7 @@ const result = await Incident.aggregate(pipeline);
           localField: "channelId",
           foreignField: "_id",
           pipeline: [
-            { $project: { _id: 1, name: 1, customName: 1 } },
+            { $project: { _id: 1, name: 1, customName: 1, ...(incidentType === 'personUnderSuspendedLoad' && { channelId: 1, 'rtspChannels.id': 1 }) } },
           ],
           as: "channelData",
         },
@@ -4197,6 +4215,10 @@ const result = await Incident.aggregate(pipeline);
         low: { $sum: { $cond: [{ $eq: [{ $toLower: { $ifNull: ["$severity", ""] } }, "low"] }, 1, 0] } },
         sitting: { $sum: { $cond: [{ $eq: [{ $toLower: { $ifNull: ["$posture", ""] } }, "sitting"] }, 1, 0] } },
         standing: { $sum: { $cond: [{ $eq: [{ $toLower: { $ifNull: ["$posture", ""] } }, "standing"] }, 1, 0] } },
+        ...(incidentType === 'personUnderSuspendedLoad' && {
+          reviewed: { $sum: { $cond: [{ $eq: ["$resolved", true] }, 1, 0] } },
+          people: { $sum: "$count" },
+        }),
         machineOn: { $sum: { $cond: [{ $and: [{ $eq: ["$incidentType", "machineOpsDetection"] }, { $eq: ["$machineState", "ON"] }] }, 1, 0] } },
         machineOff: { $sum: { $cond: [{ $and: [{ $eq: ["$incidentType", "machineOpsDetection"] }, { $eq: ["$machineState", "OFF"] }] }, 1, 0] } },
       },
@@ -4329,6 +4351,7 @@ const result = await Incident.aggregate(pipeline);
           unauthorized: doorAccessCounts?.unauthorized[0]?.total || 0,
         } }),
         ...(emotionOptions && { emotionOptions }),
+        ...(suspendedLoadAreas && { suspendedLoadAreas, suspendedLoadSummary: { reviewed: countResult[0]?.reviewed || 0, people: countResult[0]?.people || 0 } }),
         ...(emotionCounts && { emotionCounts }),
         ...(genderAgeSummary && { genderAgeSummary }),
         data: normalizeRows ? logs.map(normalizeRows) : logs,
@@ -6527,6 +6550,17 @@ const result = await Incident.aggregate(pipeline);
       logger.error(error);
       next(new AppError('Failed to fetch Person Sitting On Can logs', 500));
     }
+  }
+
+  async getSuspendedLoadLogs(req, res, next) {
+    try {
+      const user = req.verified?.userData;
+      const allowed = await getAllowedDetectionTypes({ adminId: user?.adminId, userId: user?.user_id });
+      if (!allowed.has('suspendedLoadSettings')) return res.status(403).json(Response.accessDeniedResp('Person Under Suspended Load is not enabled for your account'));
+      const logs = req.verified.permissionConfig?.[0]?.permissionConfig?.logs;
+      if (user?.memberId && !(logs?.suspendedLoadLogs?.view ?? logs?.global?.view ?? logs?.view ?? false)) return res.status(403).json(Response.accessDeniedResp('You do not have permission to view Suspended Load Logs'));
+      return await this._fetchIncidentLogs({ req, res, incidentType: 'personUnderSuspendedLoad', searchFields: ['incidentName', 'description', 'zoneName'], postLookupSearch: true, normalizeRows: row => ({ ...row, zone: row.zoneName || row.zone, currentStatus: row.resolved ? 'Reviewed' : 'Open' }) });
+    } catch (error) { logger.error(error); next(new AppError('Failed to fetch Suspended Load logs', 500)); }
   }
 
   async getCansStackDetectionLogs(req, res, next) {

@@ -19,6 +19,7 @@ export const DETECTION_TYPES = {
   personTrackingNoFaceAuthSettings: "Person Movement Without Face Auth",
   cashMovementSettings: "Cash Movement Detection",
   personSittingOnCanDetectionSettings: "Person Sitting On Can",
+  suspendedLoadSettings: "Person Under Suspended Load",
   personPostureDetectionSettings: "Person Posture Detection",
   cansStackDetectionSettings: "Cans Stack Detection",
   genderAgeDetectionSettings: "Gender & Age Detection",
@@ -141,6 +142,7 @@ export const INDUSTRIAL_INCIDENT_TYPES = Object.freeze([
 export const DETECTION_LOG_METADATA = Object.freeze({
   cashMovementSettings: { permissionKey: "cashMovementLogs", logsConfigKey: "cashMovementLogs" },
   personSittingOnCanDetectionSettings: { permissionKey: "personSittingOnCanLogs", logsConfigKey: "personSittingOnCanLogs" },
+  suspendedLoadSettings: { permissionKey: "suspendedLoadLogs", logsConfigKey: "suspendedLoadLogs" },
   personPostureDetectionSettings: { permissionKey: "personPostureLogs", logsConfigKey: "personPostureLogs" },
   cansStackDetectionSettings: { permissionKey: "cansStackLogs", logsConfigKey: "cansStackLogs" },
   genderAgeDetectionSettings: { permissionKey: "genderAgeLogs", logsConfigKey: "genderAgeLogs" },
@@ -217,11 +219,13 @@ export const isDoorAccessIncident = incident => Boolean(doorAccessTypeForInciden
 export const SUPPLEMENTAL_INCIDENT_SETTINGS = Object.freeze({
   machinePersonAbsence: 'machineOpsDetectionSettings',
   potentialTheft: 'personTrackingNoFaceAuthSettings',
+  personUnderSuspendedLoad: 'suspendedLoadSettings',
 });
 
 export const TYPE_MAP = {
   cashMovementSettings: "cashMovement",
   personSittingOnCanDetectionSettings: "personSittingOnCan",
+  suspendedLoadSettings: "personUnderSuspendedLoad",
   personPostureDetectionSettings: "personPostureDetection",
   cansStackDetectionSettings: "cansStackDetection",
   genderAgeDetectionSettings: "genderAgeDetection",
@@ -291,6 +295,7 @@ export const DETECTION_MODES_MAP = {
   personTrackingNoFaceAuthSettings: ["personTrackingNoFaceAuthSettings"],
   cashMovementSettings: ["cashMovementSettings"],
   personSittingOnCanDetectionSettings: ["personSittingOnCanDetectionSettings"],
+  suspendedLoadSettings: ["suspendedLoadSettings"],
   personPostureDetectionSettings: ["personPostureDetectionSettings"],
   cansStackDetectionSettings: ["cansStackDetectionSettings"],
   genderAgeDetectionSettings: ["genderAgeDetectionSettings"],
@@ -368,6 +373,7 @@ export const DS_DETECTOR_BY_MODE = {
   personTrackingNoFaceAuthSettings: "personTrackingNoFaceAuthSettings",
   cashMovementSettings: "cashMovementSettings",
   personSittingOnCanDetectionSettings: "personSittingOnCanDetectionSettings",
+  suspendedLoadSettings: "suspendedLoadSettings",
   personPostureDetectionSettings: "personPostureDetectionSettings",
   cansStackDetectionSettings: "cansStackDetectionSettings",
   genderAgeDetectionSettings: "genderAgeDetectionSettings",
@@ -469,6 +475,7 @@ export const DS_LOGIC_BY_MODE = {
   personTrackingNoFaceAuthSettings: "personTrackingNoFaceAuthSettings",
   cashMovementSettings: "cashMovementSettings",
   personSittingOnCanDetectionSettings: "personSittingOnCanDetectionSettings",
+  suspendedLoadSettings: "suspendedLoadSettings",
   personPostureDetectionSettings: "personPostureDetectionSettings",
   cansStackDetectionSettings: "cansStackDetectionSettings",
   genderAgeDetectionSettings: "genderAgeDetectionSettings",
@@ -530,6 +537,7 @@ export const toPopulateDetections = [
   { path: "detections.personTrackingNoFaceAuthSettings.id" },
   { path: "detections.cashMovementSettings.id" },
   { path: "detections.personSittingOnCanDetectionSettings.id" },
+  { path: "detections.suspendedLoadSettings.id" },
   { path: "detections.personPostureDetectionSettings.id" },
   { path: "detections.cansStackDetectionSettings.id" },
   { path: "detections.genderAgeDetectionSettings.id" },
@@ -1894,6 +1902,17 @@ export const lightingVisibilitySiteConditionsDetectionSettings = {
     lighting_min_confidence: 0.6,
     lighting_cooldown_sec: 21600,
     trigger_notification: true,
+  },
+};
+
+export const suspendedLoadSettings = {
+  ...industrialDetectionExample("suspendedLoadSettings", "Person Under Suspended Load"),
+  settings: {
+    levelOfImportance: "high",
+    trigger_notification: true,
+    zone_configs: [{ name: "Bay 2 Crane Area" }],
+    videoResolution: [1920, 1080],
+    referencePoints: { "664f89e8a9d345001ee326b1": [[[120, 300], [1700, 300], [1700, 1060], [120, 1060]]] },
   },
 };
 

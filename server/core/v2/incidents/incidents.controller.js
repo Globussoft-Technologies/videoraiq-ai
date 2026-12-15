@@ -6,6 +6,7 @@ class IncidentsController {
   async getPersonSittingOnCanLogs(req, res, next) {
     return incidentsService.getPersonSittingOnCanLogs(req, res, next);
   }
+  async getSuspendedLoadLogs(req, res, next) { return incidentsService.getSuspendedLoadLogs(req, res, next); }
   async getEmotionDetectionLogs(req, res, next) {
     return incidentsService.getEmotionDetectionLogs(req, res, next);
   }

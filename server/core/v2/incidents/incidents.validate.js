@@ -3,6 +3,21 @@ import { CASH_ZONE_ROLES } from "../../../constants/cashMovement.js";
 import { HYGIENE_CATEGORIES } from "../../../constants/hygieneDetection.js";
 
 class IncidentsValidator {
+  validateSuspendedLoadIncident(body) {
+    const id = Joi.string().hex().length(24);
+    return Joi.object({
+      incidentType: Joi.valid('personUnderSuspendedLoad').required(), incidentName: Joi.string().trim().required(),
+      description: Joi.string().trim().required(), timeOfIncident: Joi.string().isoDate().required(),
+      cameraId: id.required(), nvrId: id.required(), channelId: id.required(), adminId: id.required(),
+      Image: Joi.string().trim().required(), zoneName: Joi.string().trim().required(), zone: Joi.string().trim().required(),
+      severity: Joi.string().valid('low', 'moderate', 'high').default('high'), triggerNotification: Joi.boolean().default(true),
+      count: Joi.number().integer().min(1).required(), playbackStart: Joi.string().isoDate().required(), playbackEnd: Joi.string().isoDate().required(),
+    }).custom((value, helpers) => {
+      const at = Date.parse(value.timeOfIncident);
+      if (Date.parse(value.playbackStart) > at || Date.parse(value.playbackEnd) < at || Date.parse(value.playbackStart) >= Date.parse(value.playbackEnd)) return helpers.message('Playback window must contain the incident time.');
+      return value;
+    }).validate(body, { convert: false });
+  }
   validateCashMovementIncident(body) {
     const id = Joi.string().hex().length(24);
     return Joi.object({

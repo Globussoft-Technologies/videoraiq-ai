@@ -130,6 +130,7 @@ const detectionFields = {
   boxPackingDetectionSettings: detectionSettingSchema,
   personPostureDetectionSettings: detectionSettingSchema,
   personSittingOnCanDetectionSettings: detectionSettingSchema,
+  suspendedLoadSettings: detectionSettingSchema,
   cansStackDetectionSettings: detectionSettingSchema,
   emotionDetectionSettings: detectionSettingSchema,
   genderAgeDetectionSettings: detectionSettingSchema,

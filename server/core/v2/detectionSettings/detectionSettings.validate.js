@@ -195,6 +195,18 @@ class DetectionSettingsValidation {
         levelOfImportance: Joi.string().valid('low', 'moderate', 'high'),
       }).unknown(true).validate(settings, { convert: false });
     }
+    if (settingType === 'suspendedLoadSettings') {
+      const point = Joi.array().ordered(Joi.number().min(0).required(), Joi.number().min(0).required()).length(2);
+      return Joi.object({
+        referencePoints: Joi.object().pattern(Joi.string(), Joi.array().items(Joi.array().items(point).min(3)).min(1)).min(1).required(),
+        zone_configs: Joi.array().items(Joi.object({ name: Joi.string().trim().required() }).unknown(true)).min(1).required(),
+        trigger_notification: Joi.boolean(),
+        levelOfImportance: Joi.string().valid('low', 'moderate', 'high'),
+      }).unknown(true).custom((value, helpers) => {
+        if (Object.values(value.referencePoints).some(zones => zones.length !== value.zone_configs.length)) return helpers.message('Each crane area needs a polygon and a name.');
+        return value;
+      }).validate(settings, { convert: false });
+    }
     if (settingType === 'personPostureDetectionSettings') {
       return Joi.object({
         trigger_on: Joi.string().valid('sitting', 'standing', 'both'),

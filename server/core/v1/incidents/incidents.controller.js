@@ -23,7 +23,7 @@ class IncidentsController {
     }
     */
 
-    if (isDoorAccessIncident(req.body)) {
+    if (isDoorAccessIncident(req.body) || req.body?.incidentType === "personUnderSuspendedLoad") {
       const { default: doorAccessService } = await import("../../v2/incidents/incidents.service.js");
       return doorAccessService.createIncidents(req, res, next);
     }

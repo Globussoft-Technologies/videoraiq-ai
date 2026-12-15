@@ -59,6 +59,7 @@ import {
   machineOpsDetectionSettings,
   hygieneSanitationFoodSafetyDetectionSettings,
   lightingVisibilitySiteConditionsDetectionSettings,
+  suspendedLoadSettings,
 } from "../../../constants/detectionTypes.js";
 import { machineOpsSettingsSchema } from '../../../services/machineOps.js';
 import pythonService from "../../../services/python.service.js";
@@ -128,6 +129,7 @@ import {
   MachineOpsDetectionSetting,
   HygieneSanitationFoodSafetyDetectionSetting,
   LightingVisibilitySiteConditionsDetectionSetting,
+  SuspendedLoadSetting,
 } from "./detectionSettings.model.js";
 import Channel from "../channels/channels.model.js";
 import {
@@ -207,6 +209,7 @@ const modelMap = {
   machineOpsDetectionSettings: MachineOpsDetectionSetting,
   hygieneSanitationFoodSafetyDetectionSettings: HygieneSanitationFoodSafetyDetectionSetting,
   lightingVisibilitySiteConditionsDetectionSettings: LightingVisibilitySiteConditionsDetectionSetting,
+  suspendedLoadSettings: SuspendedLoadSetting,
 };
 
 const DEFAULT_DETECTION_SCHEDULE = { mode: "always" };
@@ -547,7 +550,7 @@ class DetectionSettingService {
       }
 
       const newDetectorValidation = DetectionSettingsValidation.validateNewDetectorSettings(value.settingType, value.settings);
-      if (newDetectorValidation.error) return res.status(400).json(Response.userFailResp('Validation Failed', newDetectorValidation.error.message));
+      if (newDetectorValidation.error) return res.status(value.settingType === 'suspendedLoadSettings' ? 422 : 400).json(Response.userFailResp('Validation Failed', newDetectorValidation.error.message));
 
       const thresholdValidation =
         DetectionSettingsValidation.validateConfidenceThresholds(
@@ -1032,7 +1035,7 @@ class DetectionSettingService {
           }
         }
         const newDetectorValidation = DetectionSettingsValidation.validateNewDetectorSettings(settingType, value.settings);
-        if (newDetectorValidation.error) return res.status(400).json(Response.userFailResp('Validation Failed', newDetectorValidation.error.message));
+        if (newDetectorValidation.error) return res.status(settingType === 'suspendedLoadSettings' ? 422 : 400).json(Response.userFailResp('Validation Failed', newDetectorValidation.error.message));
         const thresholdValidation =
           DetectionSettingsValidation.validateConfidenceThresholds(
             settingType,
@@ -1264,14 +1267,14 @@ class DetectionSettingService {
             `Failed to notify python for channel ${channel?._id}:`,
             error,
           );
-          if (anonymousTracking || isDoorAccess) {
+          if (anonymousTracking || isDoorAccess || settingType === 'suspendedLoadSettings') {
             const status = [422, 503].includes(error.response?.status) ? error.response.status : 502;
-            const message = isDoorAccess ? "Could not apply Door Access settings on the camera" : "Could not apply tracking settings on the camera";
+            const message = settingType === 'suspendedLoadSettings' ? error.message : isDoorAccess ? "Could not apply Door Access settings on the camera" : "Could not apply tracking settings on the camera";
             return res.status(status).json(Response.errorResp(message, error.message));
           }
         }
       }
-      if (anonymousTracking || isDoorAccess) {
+      if (anonymousTracking || isDoorAccess || settingType === 'suspendedLoadSettings') {
         await detectionSetting.save();
         if (trackingResponse) await updateModelThresholds(detectionSetting, trackingResponse);
       }
@@ -2060,6 +2063,7 @@ class DetectionSettingService {
         machineOpsDetectionSettings,
         hygieneSanitationFoodSafetyDetectionSettings,
         lightingVisibilitySiteConditionsDetectionSettings,
+        suspendedLoadSettings,
       };
 
       return res.status(200).json(

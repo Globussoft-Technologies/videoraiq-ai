@@ -3,6 +3,7 @@ export const DETECTION_DESCRIPTIONS = {
   personMovementSettings: "Track enrolled employees across cameras and show visits in Movement History",
   personTrackingNoFaceAuthSettings: "Track anonymous daily person IDs across cameras and show visits in Movement History",
   personSittingOnCanDetectionSettings: "Detect people sitting on cans inside configured zones",
+  suspendedLoadSettings: "Detect people beneath suspended loads inside named crane areas",
   personPostureDetectionSettings: "Detect sitting or standing in configured areas",
   cansStackDetectionSettings: "Alert when stacked cans exceed the configured layers",
   genderAgeDetectionSettings: "Gender alerts and male/female counts by camera and zone",

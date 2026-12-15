@@ -2546,6 +2546,9 @@ class ChannelService {
       }
     } catch (error) {
       logger.error(error);
+      if (req.body?.detectionType === "suspendedLoadSettings" && [422, 503].includes(error.response?.status)) {
+        return res.status(error.response.status).json(Response.userFailResp(error.message));
+      }
       if (req.body?.detectionType === "doorAccessSettings" && error.response?.status === 422) {
         return res.status(422).json(Response.userFailResp("AI rejected Door Access settings", error.message));
       }

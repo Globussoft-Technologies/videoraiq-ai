@@ -1835,6 +1835,17 @@ const PersonSittingOnCanDetectionSetting = DetectionSetting.discriminator(
   }) }),
 );
 
+const SuspendedLoadSetting = DetectionSetting.discriminator(
+  "suspendedLoadSettings",
+  new mongoose.Schema({ settings: new mongoose.Schema({
+    ...zoneConfigsField,
+    referencePoints: Object,
+    videoResolution: [Number],
+    levelOfImportance: { type: String, enum: ["low", "moderate", "high"], default: "high" },
+    trigger_notification: { type: Boolean, default: true },
+  }) }),
+);
+
 const PersonMovementSetting = DetectionSetting.discriminator(
   "personMovementSettings",
   new mongoose.Schema({ settings: new mongoose.Schema({
@@ -1879,6 +1890,7 @@ export {
   PersonMovementSetting,
   PersonTrackingNoFaceAuthSetting,
   PersonSittingOnCanDetectionSetting,
+  SuspendedLoadSetting,
   PersonPostureDetectionSetting,
   CansStackDetectionSetting,
   GenderAgeDetectionSetting,

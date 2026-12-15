@@ -94,6 +94,7 @@ const SUPERADMIN_ONLY_DETECTION_TYPES = new Set([
   "personPostureDetectionSettings",
   "cansStackDetectionSettings",
   "personSittingOnCanDetectionSettings",
+  "suspendedLoadSettings",
 ]);
 
 export const CAMERA_LICENSE_MESSAGE =

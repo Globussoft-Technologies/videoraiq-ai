@@ -84,6 +84,16 @@ const appendIndustrialDetectors = (
   { zones, zone_configs, severity, stockSettings = {} } = {},
 ) => {
   for (const name of modes || []) {
+    if (name === 'suspendedLoadSettings') {
+      detectors.push({
+        name,
+        zones: zones || [],
+        zone_configs: (zone_configs || []).map(config => ({ name: config.name })),
+        severity: severity ?? stockSettings.levelOfImportance ?? 'high',
+        trigger_notification: stockSettings.trigger_notification ?? true,
+      });
+      continue;
+    }
     if (INDUSTRIAL_DETECTORS.has(name)) {
       if (name === CASH_MOVEMENT_SETTING) {
         const polygons = Array.isArray(zones) && zones.length && !Array.isArray(zones[0]?.[0]) ? [zones] : zones || [];

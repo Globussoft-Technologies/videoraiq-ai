@@ -1073,9 +1073,18 @@ const PersonSittingOnCanIncident = Incident.discriminator('personSittingOnCan', 
   currentStatus: { type: String, enum: ['DETECTED'], default: 'DETECTED' },
   count: { type: Number, required: true, min: 1, max: 3 },
 }));
+const SuspendedLoadIncident = Incident.discriminator('personUnderSuspendedLoad', new Schema({
+  adminId: { type: Schema.Types.ObjectId, ref: 'Admin' },
+  zoneName: String,
+  count: { type: Number, min: 1 },
+  triggerNotification: { type: Boolean, default: true },
+  playbackStart: Date,
+  playbackEnd: Date,
+}));
 
 export  {
   PersonSittingOnCanIncident,
+  SuspendedLoadIncident,
   PersonPostureDetectionIncident,
   CansStackDetectionIncident,
   GenderAgeDetectionIncident,

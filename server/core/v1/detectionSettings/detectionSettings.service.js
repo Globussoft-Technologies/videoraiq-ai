@@ -36,6 +36,7 @@ import {
   foodServicePPEDetectionSettings,
   mobilePhoneDetectionSettings,
   lightingVisibilitySiteConditionsDetectionSettings,
+  suspendedLoadSettings,
 } from "../../../constants/detectionTypes.js";
 import pythonService from "../../../services/python.service.js";
 import logger from "../../../utils/logger.js";
@@ -77,7 +78,8 @@ import {
   MobilePhoneDetectionSetting,
   carModelDetectionSchemaSetting,
   attendanceDetectionSetting,
-  LightingVisibilitySiteConditionsDetectionSetting
+  LightingVisibilitySiteConditionsDetectionSetting,
+  SuspendedLoadSetting
 } from "./detectionSettings.model.js";
 import Channel from "../channels/channels.model.js";
 import {
@@ -126,6 +128,7 @@ const modelMap = {
   carModelDetectionSettings: carModelDetectionSchemaSetting,
   faceAuthenticationSettings: attendanceDetectionSetting,
   lightingVisibilitySiteConditionsDetectionSettings: LightingVisibilitySiteConditionsDetectionSetting,
+  suspendedLoadSettings: SuspendedLoadSetting,
 };
 
 const DEFAULT_DETECTION_SCHEDULE = { mode: "always" };
@@ -2070,6 +2073,7 @@ class DetectionSettingService {
         vehicleObstructionSettings,
         unauthorizedParkingDetectionSettings,
         lightingVisibilitySiteConditionsDetectionSettings,
+        suspendedLoadSettings,
       };
 
       return res.status(200).json(
