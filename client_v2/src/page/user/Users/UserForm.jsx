@@ -11,7 +11,7 @@ import { userLoginSchema } from "./Schema/UserLoginSchema";
 import { userLoginByPass } from "./api/post/Index";
 import KhanbasLogo from "@/components/KhanbasLogo";
 import WaveIqLogo from "@/components/WaveIqLogo";
-import { BRAND_NAME, IS_ALLWAVE, IS_KHANBAS as isKhanbas, IS_NWTECHS, IS_RAPIDCONNECTX, brandIconOnDark as logo, defaultBrandName } from "@/lib/branding";
+import { BRAND_NAME, IS_ALLWAVE, IS_KHANBAS as isKhanbas, IS_NWTECHS, IS_RAPIDCONNECTX, brandIconOnDark as logo, defaultBrandName, nwTechDarkFavicon } from "@/lib/branding";
 import RapidConnectXLogo from "@/components/RapidConnectXLogo";
 import AuthLoader from "./AuthLoader";
 import AuthHero from "./AuthHero";
@@ -484,7 +484,7 @@ const LoginForm = () => {
                   position: "absolute",
                   inset: 6,
                   borderRadius: "50%",
-                  background: IS_ALLWAVE ? "#090c10" : "#ffffff",
+                  background: IS_ALLWAVE || IS_NWTECHS ? "#090c10" : "#ffffff",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
@@ -492,7 +492,7 @@ const LoginForm = () => {
                 }}
               >
                 {IS_ALLWAVE ? <WaveIqLogo width={42} decorative onDark /> : <img
-                  src={logo}
+                  src={IS_NWTECHS ? nwTechDarkFavicon : logo}
                   alt=""
                   style={{ width: 28, height: 28, objectFit: "contain", filter: "var(--vq-brand-logo-filter, grayscale(1) drop-shadow(0 0 8px rgba(59,130,246,.5)))" }}
                 />}
