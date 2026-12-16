@@ -61,6 +61,31 @@ it('preserves v2 header output while avoiding the second admin query', async () 
   } finally { find.mockRestore(); }
 });
 
+it("uses the requested account date range for both sidebar alerts and their count", async () => {
+  const beforeWindow = new Date("2026-05-01T18:29:59.999Z");
+  const startOfWindow = new Date("2026-05-01T18:30:00.000Z");
+  const afterWindow = new Date("2026-05-31T18:30:00.000Z");
+  await Incident.collection.insertMany([beforeWindow, startOfWindow, afterWindow].map((timeOfIncident) => ({
+    userId: USER_ID,
+    incidentType: "unauthorizedAccess",
+    timeOfIncident,
+  })));
+
+  const run = async (body) => {
+    const { req, res, next } = ctx({ body });
+    req.verified.userData.timezone = "Asia/Kolkata";
+    await DashboardService.criticalityStats(req, res, next);
+    expect(next.calls).toEqual([]);
+    expect(res.statusCode).toBe(200);
+    return payload(res).data;
+  };
+
+  const scoped = await run({ recentAlertDateRange: { startDate: "2026-05-02", endDate: "2026-05-31" } });
+  expect(scoped.totalCount).toBe(1);
+  expect(scoped.recentAlerts.map((alert) => alert.timeOfIncident)).toEqual([startOfWindow]);
+  expect((await run({})).totalCount).toBe(3);
+});
+
 let admin;
 let mongo;
 

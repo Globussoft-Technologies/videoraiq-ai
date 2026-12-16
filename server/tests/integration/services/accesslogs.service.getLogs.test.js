@@ -158,7 +158,51 @@ async function seedLog({
 // ---------------------------------------------------------------------------
 // getLogs
 // ---------------------------------------------------------------------------
-describe("AccessLogsService (v2) lifetime history", () => {
+describe("AccessLogsService (v2) getLogs", () => {
+  it("returns the authorized total with the page and applies the same date and camera filters", async () => {
+    const timestamp = new Date("2025-01-07T09:00:00.000Z");
+    const authorizedLog = await seedLog({ timestamp });
+    const unknownLog = await seedLog({ timestamp });
+    const otherCameraLog = await seedLog({ timestamp, nvrId: nvr2._id, channelId: channel2._id });
+    const olderLog = await seedLog({ timestamp });
+    await OptimizedAccessLogs.collection.updateMany(
+      { _id: { $in: [authorizedLog._id, unknownLog._id, otherCameraLog._id] } },
+      { $set: { createdAt: timestamp } },
+    );
+    await OptimizedAccessLogs.collection.updateOne(
+      { _id: unknownLog._id },
+      { $unset: { userId: "" } },
+    );
+    await OptimizedAccessLogs.collection.updateOne(
+      { _id: olderLog._id },
+      { $set: { createdAt: new Date("2025-01-06T09:00:00.000Z") } },
+    );
+
+    const run = async (removeUnknown) => {
+      const { req, res, next } = serviceCtx({
+        adminId: admin._id,
+        body: {
+          startDate: "2025-01-07",
+          endDate: "2025-01-07",
+          channelIds: [channel._id],
+          limit: 1,
+          includeAuthorizedTotal: true,
+          removeUnknown,
+        },
+      });
+      await AccessLogsServiceV2.getLogs(req, res, next);
+      expect(payload(res).status).toBe("success");
+      return payload(res).data;
+    };
+
+    const all = await run(false);
+    expect(all).toMatchObject({ total: 2, authorizedTotal: 1 });
+    expect(all.usersLogs).toHaveLength(1);
+    const authorized = await run(true);
+    expect(authorized).toMatchObject({ total: 1, authorizedTotal: 1 });
+    expect(authorized.usersLogs[0].logId).toEqual(authorizedLog._id);
+  });
+
   it("returns older logs and applies the time-of-day filter to lifetime results", async () => {
     const morning = new Date("2025-01-02T04:00:00.000Z");
     const afternoon = new Date("2025-01-07T09:00:00.000Z");

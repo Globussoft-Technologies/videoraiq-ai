@@ -8,6 +8,8 @@ import channelsModel from "../channels/channels.model.js";
 import {Incident} from "../incidents/incidents.model.js";
 import alertModel from "../alerts/alerts.model.js";
 import moment from "moment";
+import momentTimezone from "moment-timezone";
+import { getRequestTimezone } from "../../../utils/timezone.js";
 import sideBarConfigData from './dashboardSidebar.model.js'
 import dashboardSidebarModel from "./dashboardSidebar.model.js";
 import NVR from "../NVR/nvr.model.js"
@@ -62,9 +64,10 @@ class DashboardService {
 
           const dateFilter = {};
           if (startDate && endDate) {
+            const timezone = req.body.useAccountTimezone === true ? getRequestTimezone(req) : "UTC";
             dateFilter.timeOfIncident = {
-              $gte: new Date(`${startDate}T00:00:00.000Z`),
-              $lte: new Date(`${endDate}T23:59:59.999Z`)
+              $gte: momentTimezone.tz(startDate, "YYYY-MM-DD", timezone).startOf("day").toDate(),
+              $lte: momentTimezone.tz(endDate, "YYYY-MM-DD", timezone).endOf("day").toDate(),
             };
           }
 
@@ -582,6 +585,17 @@ class DashboardService {
           const filter = {
             userId: data?.user_id.toString(),
           };
+          const recentAlertDateRange = req.body.recentAlertDateRange;
+          if (recentAlertDateRange != null) {
+            const timezone = getRequestTimezone(req);
+            const { startDate: fromDate, endDate: toDate } = recentAlertDateRange;
+            const start = momentTimezone.tz(fromDate, "YYYY-MM-DD", true, timezone);
+            const end = momentTimezone.tz(toDate, "YYYY-MM-DD", true, timezone);
+            if (!fromDate || !toDate || !start.isValid() || !end.isValid() || end.isBefore(start, "day")) {
+              return res.status(400).json(Response.userFailResp("Choose a valid alert date range."));
+            }
+            filter.timeOfIncident = { $gte: start.startOf("day").toDate(), $lte: end.endOf("day").toDate() };
+          }
           if (data?.memberId) {
             const canViewAlerts = req?.verified?.permissionConfig?.[0]?.permissionConfig?.alerts?.view === true;
             const allowedChannels = req?.verified?.authorizedChannel?.channels || [];

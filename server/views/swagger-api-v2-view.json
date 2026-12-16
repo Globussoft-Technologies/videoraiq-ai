@@ -4642,6 +4642,100 @@
         }
       }
     },
+    "/api/v2/incidents/logs/door-access": {
+      "get": {
+        "description": "",
+        "parameters": [
+          {
+            "name": "tab",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "zone",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "person",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "accessType",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "channelId",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "channelIds",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "nvrId",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "nvrIds",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request"
+          }
+        }
+      }
+    },
+    "/api/v2/incidents/logs/door-access/{id}/review": {
+      "patch": {
+        "description": "",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/v2/incidents/logs/sack-loading-unloading/numbers": {
       "get": {
         "description": "",
@@ -4757,6 +4851,16 @@
       }
     },
     "/api/v2/incidents/logs/person-sitting-on-can": {
+      "get": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v2/incidents/logs/suspended-load": {
       "get": {
         "description": "",
         "responses": {
@@ -5975,6 +6079,16 @@
             "EncryptedAuthToken": []
           }
         ]
+      }
+    },
+    "/api/v2/incidents/logs/pit-barricade-detection": {
+      "get": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
       }
     },
     "/api/v2/incidents/logs/working-at-height-detection": {
@@ -15611,6 +15725,66 @@
                 }
               }
             }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v2/agent-chat/conversations/{cid}/image-messages": {
+      "post": {
+        "description": "",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "request_id": {
+                  "example": "any"
+                },
+                "message": {
+                  "example": "any"
+                },
+                "images": {
+                  "example": "any"
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v2/agent-chat/conversations/{cid}/images/{imageId}": {
+      "get": {
+        "description": "",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "imageId",
+            "in": "path",
+            "required": true,
+            "type": "string"
           }
         ],
         "responses": {

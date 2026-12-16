@@ -337,19 +337,14 @@ class AttendanceService {
           user: asObjectId(adminId),
           employee: { $in: expectedEmployeeIds },
           createdAt: { $gte: startOfDay, $lte: endOfDay },
+          "events.cameraType": "checkin",
         })
-          .select("employee events")
+          .select("employee")
           .lean()
       : [];
 
     const checkedInEmployeeIds = new Set(
-      attendances
-        .filter(
-          (attendance) =>
-            Array.isArray(attendance?.events) &&
-            attendance.events.some((event) => event.cameraType === "checkin")
-        )
-        .map((attendance) => String(attendance.employee))
+      attendances.map((attendance) => String(attendance.employee))
     );
 
     const rows = expectedEmployees
@@ -636,16 +631,8 @@ class AttendanceService {
 
       const { pipeline, countPipeline } = await this.buildAttendancePipeline(req);
 
-      // pipeline and countPipeline share the exact same expensive prefix —
-      // $match, $unwind, four $lookups, $group, then the status/time filters
-      // (countPipeline IS that prefix; pipeline is that prefix + name filter +
-      // sort + skip/limit). Below, running them as three separate
-      // Attendance.aggregate() calls repeated that whole unwind+lookup+group
-      // fan-out three times per request (and the frontend calls this endpoint
-      // twice per filter change — once for the page, once for the KPI tiles
-      // — so six times total), which is what made multi-week/month ranges
-      // slow. $facet runs the shared prefix ONCE and branches into three cheap
-      // tails off the same intermediate result set instead.
+      // Compute the page, total, and tiles from one pass through the shared
+      // event and shift aggregation.
       //
       // The unauthorized-channel/NVR short-circuit returns a bare
       // `[{ $match: { _id: null } }]` array rather than
@@ -681,7 +668,10 @@ class AttendanceService {
             },
           },
         ]).collation({ locale: "en", strength: 2 }),
-        Attendance.findOne().sort({ createdAt: 1 }).select("createdAt"),
+        Attendance.findOne({ user: req.verified.userData.adminId })
+          .sort({ createdAt: 1 })
+          .select("createdAt")
+          .lean(),
         this.buildNotCheckedInDataset(summaryBreakdownReq),
       ]);
 
@@ -1072,29 +1062,18 @@ class AttendanceService {
       // This org's Present / Half Day / Absent thresholds, read once per
       // pipeline build and baked into the aggregation below.
       const attendanceRules = await resolveAttendanceSettings(adminId);
+      const eventFilter = {
+        ...(effectiveNvrIds.length && { nvr: { $in: effectiveNvrIds } }),
+        ...(effectiveChannelIds.length && { channel: { $in: effectiveChannelIds } }),
+      };
+      const eventMatch = Object.fromEntries(
+        Object.entries(eventFilter).map(([field, condition]) => [`events.${field}`, condition])
+      );
+      const filtersEvents = Object.keys(eventFilter).length > 0;
+
       const pipeline = [
         { $match: matchStage },
-        { $unwind: "$events" }, // break out each event
-
-        // optional filtering by NVR/Channel
-        ...(effectiveNvrIds.length
-          ? [
-              {
-                $match: {
-                  "events.nvr": { $in: effectiveNvrIds },
-                },
-              },
-            ]
-          : []),
-        ...(effectiveChannelIds.length
-          ? [
-              {
-                $match: {
-                  "events.channel": { $in: effectiveChannelIds },
-                },
-              },
-            ]
-          : []),
+        ...(filtersEvents ? [{ $match: { events: { $elemMatch: eventFilter } } }] : []),
 
         // Lookup Employee
         {
@@ -1119,6 +1098,20 @@ class AttendanceService {
         { $unwind: { path: "$department", preserveNullAndEmptyArrays: true } },
         { $addFields: { "employee.departmentId": "$department" } },
 
+        ...(req.query.departmentIds
+          ? [
+              {
+                $match: {
+                  "employee.departmentId._id": {
+                    $in: req.query.departmentIds
+                      .split(",")
+                      .map((id) => new mongoose.Types.ObjectId(id)),
+                  },
+                },
+              },
+            ]
+          : []),
+
         // Lookup Shift. Rows whose employee holds no shift keep a null `shift`
         // and go on being graded by the org-wide duration thresholds.
         { $lookup: {
@@ -1134,19 +1127,10 @@ class AttendanceService {
           { $arrayElemAt: ['$__initialEffective.shiftId', 0] }, '$employee.shiftId',
         ] }),
 
-        ...(req.query.departmentIds
-          ? [
-              {
-                $match: {
-                  "employee.departmentId._id": {
-                    $in: req.query.departmentIds
-                      .split(",")
-                      .map((id) => new mongoose.Types.ObjectId(id)),
-                  },
-                },
-              },
-            ]
-          : []),
+        // Employee, department, and initial shift belong to the attendance document.
+        // Only the camera and NVR lookups need to run for each matching event.
+        { $unwind: "$events" },
+        ...(filtersEvents ? [{ $match: eventMatch }] : []),
 
         // Lookup Channel info from event
         {

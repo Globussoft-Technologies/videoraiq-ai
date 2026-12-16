@@ -658,6 +658,7 @@ async getLogs(req, res, next) {
         }
 
         let { skip = 0, limit = 10, startDate, endDate, searchQuery, departmentIds, channelIds, nvrIds ,removeUnknown, fromTime, toTime,isExport=false,employeeLocations=[],tag,liveDemoData,videoId,allTime} = req.body;
+        const includeAuthorizedTotal = req.body.includeAuthorizedTotal === true && tag !== true;
         const shouldRemoveUnknown = ["true", true, 1, "1", "yes"].includes(removeUnknown);
         skip = Number(skip);
         limit = Number(limit);
@@ -761,9 +762,10 @@ async getLogs(req, res, next) {
                 : { _id: { $in: [] } },
             }]
           : [];
-        const authorizedUserIds = shouldRemoveUnknown
+        const authorizedUserIds = shouldRemoveUnknown || includeAuthorizedTotal
           ? await userModel.distinct("_id", { adminId: new ObjectId(adminId) })
           : [];
+        const authorizedUserObjectIds = authorizedUserIds.map((id) => new ObjectId(id));
 
         // Convert department IDs to ObjectIds
         const deptObjectIds = departmentIds?.length ? departmentIds.map(id => new ObjectId(id)) : [];
@@ -813,7 +815,7 @@ async getLogs(req, res, next) {
 
           // Remove unknown users if requested
           ...(shouldRemoveUnknown
-            ? [{ $match: { userId: { $in: authorizedUserIds.map((id) => new ObjectId(id)) } } }]
+            ? [{ $match: { userId: { $in: authorizedUserObjectIds } } }]
             : []),
           ...locationAwareMatch,
 
@@ -960,10 +962,22 @@ async getLogs(req, res, next) {
         const hintFiltered = (agg) =>
           sessionFilterActive ? agg.hint({ admin: 1, createdAt: -1 }) : agg;
 
-        // Get total count before pagination
-        const countPipeline = [...pipeline, { $count: "total" }];
-        const countResult = await hintFiltered(OptimizedAccessLogs.aggregate(countPipeline));
-        const total = countResult[0]?.total || 0;
+        // Count matching rows for the table and the authorized-user tile in one pass.
+        const countStage = includeAuthorizedTotal && !shouldRemoveUnknown
+          ? {
+              $group: {
+                _id: null,
+                total: { $sum: 1 },
+                authorizedTotal: {
+                  $sum: { $cond: [{ $in: ["$userId", authorizedUserObjectIds] }, 1, 0] },
+                },
+              },
+            }
+          : { $count: "total" };
+        const countPipeline = [...pipeline, countStage];
+        const [counts] = await hintFiltered(OptimizedAccessLogs.aggregate(countPipeline));
+        const total = counts?.total || 0;
+        const authorizedTotal = shouldRemoveUnknown ? total : counts?.authorizedTotal || 0;
 
         pipeline.push({ $sort: { [sortField_]: sortDir, _id: -1 } });
 
@@ -1117,6 +1131,7 @@ async getLogs(req, res, next) {
           Response.userSuccessResp("Access logs fetched successfully", {
             accessLogsStartDate,
             total: combinedTotal,
+            ...(includeAuthorizedTotal && { authorizedTotal }),
             skip,
             limit,
             usersLogs

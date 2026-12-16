@@ -434,9 +434,39 @@ describe("AttendanceService (v2) getAttendance", () => {
     }
   });
 
-  it("returns the start date of the earliest attendance row", async () => {
+  it("applies the camera and NVR filters to the same event", async () => {
+    const seeded = await seed();
+    const row = await seedAttendance(seeded);
+    const otherChannel = new mongoose.Types.ObjectId();
+    const otherNvr = new mongoose.Types.ObjectId();
+    row.events[1].channel = otherChannel;
+    row.events[1].nvr = otherNvr;
+    await row.save();
+
+    const getWithFilters = async (channelId, nvrId) => {
+      const { req, res } = serviceCtx({
+        adminId: seeded.admin._id,
+        query: { channelId: String(channelId), nvrId: String(nvrId) },
+        body: {},
+      });
+      await AttendanceService.getAttendance(req, res);
+      expect(res.statusCode).toBe(200);
+      return payload(res).data.attendanceLogs;
+    };
+
+    expect(await getWithFilters(seeded.channel._id, otherNvr)).toEqual([]);
+    const rows = await getWithFilters(seeded.channel._id, seeded.nvrId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].imageUrls.map((event) => event.cameraType)).toEqual(["checkin"]);
+  });
+
+  it("returns the earliest attendance date within the requesting tenant", async () => {
     const seeded = await seed();
     const old = new Date("2024-01-01T08:00:00Z");
+    await seedAttendance({
+      ...seeded,
+      admin: { _id: new mongoose.Types.ObjectId() },
+    }, { createdAt: new Date("2023-01-01T08:00:00Z") });
     await seedAttendance(seeded, {
       checkinAt: old,
       checkoutAt: new Date(old.getTime() + 3600_000),
@@ -452,6 +482,6 @@ describe("AttendanceService (v2) getAttendance", () => {
     });
     await AttendanceService.getAttendance(req, res);
     expect(res.statusCode).toBe(200);
-    expect(payload(res).data.attendanceLogsStartDate).toBeDefined();
+    expect(new Date(payload(res).data.attendanceLogsStartDate)).toEqual(old);
   });
 });
