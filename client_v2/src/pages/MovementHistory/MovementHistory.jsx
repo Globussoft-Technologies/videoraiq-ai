@@ -461,7 +461,11 @@ export default function MovementHistory() {
     if (!groupedVisits.has(key)) groupedVisits.set(key, []);
     groupedVisits.get(key).push(visit);
   }
-  const firstVisits = [...groupedVisits].map(([employeeKey, sightings]) => ({ ...sightings[0], employeeKey }));
+  // Newest activity first: people are ordered by their latest sighting; each person's sightings stay chronological.
+  const latestStart = sightings => Date.parse(sightings[sightings.length - 1].start) || 0;
+  const firstVisits = [...groupedVisits]
+    .sort(([, a], [, b]) => latestStart(b) - latestStart(a))
+    .map(([employeeKey, sightings]) => ({ ...sightings[0], employeeKey }));
   const pageCount = Math.max(1, Math.ceil(firstVisits.length / rowsPerPage));
   const visiblePage = Math.min(page, pageCount - 1);
   const orderedVisits = firstVisits;
