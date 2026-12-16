@@ -26,8 +26,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/pages/AttendanceLogs/
 
 import { initialState, reducer } from './incidentState';
 // Keep the log renderer and exports on the same revision when staging caches source modules.
-import { buildColumns, renderIncidentCard, StockPlaybackLink } from './incidentColumns';
-import { handleIncidentExport } from './incidentExport';
+import { buildColumns, renderIncidentCard, StockPlaybackLink } from './incidentColumns?v=machine-ops-logs-4';
+import { handleIncidentExport } from './incidentExport?v=machine-ops-logs-4';
 import { handleStockCountingExport } from './stockCountingExport';
 import { boxSplitLabel, stockMovementColumns } from './stockMovement';
 import { packingExportValues, packingZones } from './boxPacking';

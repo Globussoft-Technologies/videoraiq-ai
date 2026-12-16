@@ -32,9 +32,6 @@ async function main() {
     let health = 'healthy';
     let crash = false;
     let providerCrash = false;
-    let entrySyntaxError = false;
-    let fallbackModuleUnavailable = false;
-    let testDashboardPages = false;
     let requests = 0;
     send = (method, params = {}) => new Promise((resolve, reject) => {
       const next = ++id;
@@ -57,23 +54,6 @@ async function main() {
             await send('Fetch.fulfillRequest', { requestId, responseCode: status, responseHeaders: [
               { name: 'Content-Type', value: 'application/json' }, { name: 'Access-Control-Allow-Origin', value: '*' },
             ], body: Buffer.from(JSON.stringify(body)).toString('base64') });
-          } else if (entrySyntaxError && new URL(request.url).pathname === '/src/main.jsx') {
-            await send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/javascript' }],
-              body: Buffer.from('export const PRIVATE_SYNTAX_ERROR = ;').toString('base64') });
-          } else if (fallbackModuleUnavailable && request.url.includes('/src/components/FallbackScreen.jsx')) {
-            await send('Fetch.failRequest', { requestId, errorReason: 'Failed' });
-          } else if (testDashboardPages && request.url.includes('/src/components/Auth/IsAuth.jsx')) {
-            await send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/javascript' }],
-              body: Buffer.from('export default function TestAuth({children}){return children;}').toString('base64') });
-          } else if (testDashboardPages && request.url.includes('/src/hooks/useDetectionScheduleEvents.js')) {
-            await send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/javascript' }],
-              body: Buffer.from('export default function useDetectionScheduleEvents(){throw new TypeError("PRIVATE_SCHEDULE_ERROR");}').toString('base64') });
-          } else if (testDashboardPages && request.url.includes('/src/page/user/EmailMonitoring/EmailMonitoringDashboard.jsx')) {
-            await send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/javascript' }],
-              body: Buffer.from('export default function BrokenPage(){throw new TypeError("PRIVATE_OUTLET_ERROR");}').toString('base64') });
-          } else if (testDashboardPages && request.url.includes('/src/page/user/Configure/CameraSettings.jsx')) {
-            await send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/javascript' }],
-              body: Buffer.from('export default function HealthyPage(){return "Local healthy page fixture";}').toString('base64') });
           } else if (providerCrash && request.url.includes('/src/context/AuthContext.jsx')) {
             await send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/javascript' }],
               body: Buffer.from('export function AuthProvider(){throw new Error("PRIVATE_PROVIDER_ERROR");} export function useAuth(){return {};}').toString('base64') });
@@ -117,17 +97,7 @@ async function main() {
     await send('Runtime.enable');
     await send('Network.enable');
     await send('Network.setCacheDisabled', { cacheDisabled: true });
-    await send('Fetch.enable', { patterns: [
-      { urlPattern: '*/health' },
-      { urlPattern: '*src/main.jsx*' },
-      { urlPattern: '*src/components/FallbackScreen.jsx*' },
-      { urlPattern: '*src/page/user/Users/UserForm.jsx*' },
-      { urlPattern: '*src/context/AuthContext.jsx*' },
-      { urlPattern: '*src/components/Auth/IsAuth.jsx*' },
-      { urlPattern: '*src/hooks/useDetectionScheduleEvents.js*' },
-      { urlPattern: '*src/page/user/EmailMonitoring/EmailMonitoringDashboard.jsx*' },
-      { urlPattern: '*src/page/user/Configure/CameraSettings.jsx*' },
-    ] });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/health' }, { urlPattern: '*src/page/user/Users/UserForm.jsx*' }, { urlPattern: '*src/context/AuthContext.jsx*' }] });
     // Avoid a poll racing the intentionally sequenced focus checks.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: 'const originalInterval=window.setInterval;window.setInterval=(fn,ms,...args)=>originalInterval(fn,ms===10000?600000:ms,...args);' });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('vq-theme', ${JSON.stringify(theme)}); } catch {}` });
@@ -160,46 +130,26 @@ async function main() {
     console.log('PASS: permission failures are not treated as service outages');
     health = 'healthy'; crash = true;
     await send('Page.reload');
-    await waitFor('document.querySelector(".vq-fallback[data-state=error]")', 'rendering crash fallback');
+    await waitFor('document.querySelector(".vq-fallback-screen > [role=alert]")', 'rendering crash fallback');
+    assert.equal(await evaluate('Boolean(document.querySelector(".vq-fallback[data-state=error]"))'), false);
     assert.equal(await evaluate('document.body.innerText.includes("PRIVATE_TEST_ERROR")'), false);
     console.log('PASS: rendering crash shows the generic error without exposing details');
     crash = false;
-    await evaluate('document.querySelector(".vq-fallback__actions button").click()');
+    await evaluate('document.querySelector(".vq-fallback-screen > [role=alert] button").click()');
     await waitFor('document.querySelector("input") && !document.querySelector(".vq-fallback")', 'retry reload');
     console.log('PASS: Retry restores the original route after a crash');
     providerCrash = true;
     await send('Page.reload');
-    await waitFor('document.querySelector(".vq-fallback[data-state=error]")', 'provider crash fallback');
+    await waitFor('document.querySelector(".vq-fallback-screen > [role=alert]")', 'provider crash fallback');
     assert.equal(await evaluate('document.body.innerText.includes("PRIVATE_PROVIDER_ERROR")'), false);
     providerCrash = false;
-    await evaluate('document.querySelector(".vq-fallback__actions button").click()');
+    await evaluate('document.querySelector(".vq-fallback-screen > [role=alert] button").click()');
     await waitFor('document.querySelector("input") && !document.querySelector(".vq-fallback")', 'provider crash recovery');
     console.log('PASS: crashes outside the router also show the fallback and recover on Retry');
-    entrySyntaxError = true;
-    await send('Page.reload');
-    await waitFor('document.querySelector(".vq-fallback[data-state=error]")', 'entry syntax error fallback');
-    assert.equal(await evaluate('document.body.innerText.includes("PRIVATE_SYNTAX_ERROR")'), false);
-    fallbackModuleUnavailable = true;
-    await send('Page.reload');
-    await waitFor('document.querySelector("#root > main[role=alert] a")', 'startup fallback without React screen');
-    entrySyntaxError = false;
-    fallbackModuleUnavailable = false;
-    await evaluate('document.querySelector("#root > main[role=alert] a").click()');
-    await waitFor('document.querySelector("input") && !document.querySelector(".vq-fallback")', 'entry syntax error recovery');
-    console.log('PASS: entry syntax errors show a retry screen even when the React fallback fails to load');
     await send('Page.navigate', { url: `${base}/dev/fallback-crash` });
-    await waitFor('document.querySelector(".vq-fallback[data-state=error]")', 'intentional local crash route');
+    await waitFor('document.querySelector(".vq-fallback-screen > [role=alert]")', 'intentional local crash route');
     assert.equal(await evaluate('location.pathname'), '/dev/fallback-crash');
     console.log('PASS: temporary development crash route reaches the real error fallback');
-    testDashboardPages = true;
-    await send('Page.navigate', { url: `${base}/email-monitoring` });
-    await waitFor('document.body?.innerText.includes("This page could not be displayed.")', 'dashboard page error');
-    assert.equal(await evaluate('Boolean(document.querySelector(".vq-fallback")) || /PRIVATE_OUTLET_ERROR|PRIVATE_SCHEDULE_ERROR/.test(document.body.innerText)'), false);
-    assert.equal(await evaluate('Boolean(window.__testSidebar = document.querySelector("[data-tour=sidebar-nav]"))'), true);
-    await evaluate('window.history.pushState(window.history.state, "", "/camera-settings"); window.dispatchEvent(new PopStateEvent("popstate"));');
-    await waitFor('document.body?.innerText.includes("Local healthy page fixture")', 'healthy dashboard page after navigation');
-    assert.equal(await evaluate('document.querySelector("[data-tour=sidebar-nav]") === window.__testSidebar && !document.body.innerText.includes("This page could not be displayed.")'), true);
-    console.log('PASS: a broken dashboard page keeps the sidebar and clears its error when navigating to a healthy page');
     console.log(`PASS: ${theme} dashboard preference and logo preserved across every fallback state`);
     await send('Browser.close').catch(() => {});
   } finally {

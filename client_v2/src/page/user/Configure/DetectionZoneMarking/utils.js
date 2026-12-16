@@ -11,7 +11,7 @@ import { HYGIENE_SETTING_TYPE, hygieneZoneSettings } from '../../../../helpers/h
 import { PIT_BARRICADE_SETTING, pitBarricadeZoneOptions } from '../../../../helpers/pitBarricadeDetection';
 import { LIGHTING_SETTING_TYPE, lightingZoneSettings } from '../../../../helpers/lightingDetection';
 import { EMOTION_SETTING_TYPE, emotionZoneSettings } from '../../../../helpers/emotionDetection';
-import { MACHINE_OPS_SETTING_TYPE, ROLLER_MACHINE_TYPE, machineOpsZoneSettings, machineOpsSharedZones } from '../../../../helpers/machineOpsDetection';
+import { MACHINE_OPS_SETTING_TYPE, ROLLER_MACHINE_TYPE, machineOpsZoneSettings, machineOpsSharedZones } from '../../../../helpers/machineOpsDetection?v=shared-zones-2';
 import { GENDER_AGE_SETTING_TYPE, genderAgeZoneSettings } from '../../../../helpers/genderAgeDetection';
 import { CASH_MOVEMENT_SETTING } from '../../../../helpers/cashMovement';
 

@@ -22,8 +22,6 @@ import { useCameraStatusStream } from '../hooks/useCameraStatusStream';
 import { timeAgo } from '../lib/format';
 import { shouldHidePlayback } from '../lib/nvrCapabilities';
 import PageLoader from '@/components/PageLoader';
-import AppErrorBoundary from '@/components/AppErrorBoundary';
-import { ErrorState } from '@/components/States';
 import MobilePageLoader from '@/components/MobilePageLoader';
 import { hasLiveDemoPlan } from '../utils/jwt';
 import { BRAND_NAME, HIDE_BRAND_COPYRIGHT } from '../lib/branding';
@@ -33,15 +31,6 @@ import { usePermissions } from '../context/PermissionContext';
 const SEV_COLOR = { high: 'var(--crit)', critical: 'var(--crit)', moderate: 'var(--warn)', medium: 'var(--warn)', low: 'var(--tx3)' };
 const agentLauncherEnabled = import.meta.env.VITE_AGENT_LAUNCHER_ENABLED === 'true';
 const LiveDemo = lazy(() => import('../pages/LiveDemo/LiveDemo'));
-const pageError = (
-  <div role="alert">
-    <ErrorState
-      error={{ message: 'This page could not be displayed.' }}
-      minH={280}
-      onRetry={() => window.location.reload()}
-    />
-  </div>
-);
 
 // Incident types the Alerts feed deliberately leaves out: it only lists
 // incidents carrying a snapshot image, and these two never have one (a person
@@ -130,6 +119,14 @@ function Shell() {
   const embedded = isMobileEmbedded();
   const { permissions, loading: permissionsLoading } = usePermissions();
   const canViewAlerts = !permissionsLoading && permissions?.alerts?.view === true;
+  // Mounted on the shell rather than only on the scheduling page, so a DS
+  // start/stop that fails is visible wherever the user happens to be. The
+  // hook toasts each transition as it arrives over the socket, including the
+  // reason DS gave when a call did not take effect — without this, a camera
+  // that silently refused to stop looked like a scheduling bug rather than a
+  // detection-service one.
+  useDetectionScheduleEvents();
+
   const { theme } = useTheme();
   // The tour needs the sidebar visible for its nav-anchored steps; below md the
   // sidebar is a drawer, so it has to be opened on the tour's behalf.
@@ -397,17 +394,13 @@ function Shell() {
            
             {(hasVisitedLiveDemo || isLiveDemo) && (
               <div style={{ display: isLiveDemo ? 'contents' : 'none' }}>
-                <AppErrorBoundary resetKey={isLiveDemo} fallback={pageError}>
-                  <Suspense fallback={<PageLoader />}><LiveDemo active={isLiveDemo} /></Suspense>
-                </AppErrorBoundary>
+                <Suspense fallback={<PageLoader />}><LiveDemo active={isLiveDemo} /></Suspense>
               </div>
             )}
             <div style={{ display: isLiveDemo ? 'none' : 'contents' }}>
-              <AppErrorBoundary resetKey={`${location.pathname}${location.search}`} fallback={pageError}>
-                <Suspense fallback={embedded ? <MobilePageLoader /> : <PageLoader />}>
-                  <Outlet context={outletCtx} />
-                </Suspense>
-              </AppErrorBoundary>
+              <Suspense fallback={embedded ? <MobilePageLoader /> : <PageLoader />}>
+                <Outlet context={outletCtx} />
+              </Suspense>
             </div>
             {!HIDE_BRAND_COPYRIGHT && !embedded && !fixedViewportPage && (
               <footer
@@ -432,11 +425,6 @@ function Shell() {
   );
 }
 
-function DetectionScheduleNotifications() {
-  useDetectionScheduleEvents();
-  return null;
-}
-
 export default function V2Layout() {
   return (
     <V2ThemeProvider defaultTheme="light">
@@ -444,9 +432,6 @@ export default function V2Layout() {
           router and the permission/logs-config contexts (all above this point),
           while Shell needs to read tour state to drive the mobile drawer. */}
       <TourProvider>
-        <AppErrorBoundary fallback={null}>
-          <DetectionScheduleNotifications />
-        </AppErrorBoundary>
         <Shell />
       </TourProvider>
     </V2ThemeProvider>
