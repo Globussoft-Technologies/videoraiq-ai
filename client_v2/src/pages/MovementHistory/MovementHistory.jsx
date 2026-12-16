@@ -610,8 +610,9 @@ export default function MovementHistory() {
   const currentLocation = data?.currentLocation;
   const openEmployeeSnapshotJourney = visit => {
     setSnapshotEmployee(snapshotEmployeeKey(visit));
-    setSnapshotMode(FACE_TRACKING);
+    setSnapshotMode(intelligence ? PERSON_INTELLIGENCE : FACE_TRACKING);
     setSnapshotDateRange({ start: startDate, end: endDate });
+    setPhotoMatch(null);
     setJourneyView('snapshots');
     snapshotTab.current?.focus();
   };
@@ -662,14 +663,16 @@ export default function MovementHistory() {
             <fieldset>
               <legend className="sr-only">Tracking mode</legend>
               <div className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
-                {TRACKING_MODES.map(({ value }) => (
+                {HISTORY_TRACKING_MODES.map(({ value, label }) => (
                     <button key={value} type="button" aria-pressed={snapshotMode === value} onClick={() => {
                       if (value !== snapshotMode) setSnapshotEmployee(null);
                       setSnapshotMode(value);
                     }}
                     className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-teal-600 aria-pressed:bg-teal-700 aria-pressed:text-white dark:text-slate-200 dark:hover:bg-slate-800 dark:aria-pressed:bg-teal-700">
-                    {value === FACE_TRACKING ? <ShieldCheck size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />}
-                    {value === FACE_TRACKING ? 'With face auth' : 'Without face auth'}
+                    {value === FACE_TRACKING ? <ShieldCheck size={15} aria-hidden="true" />
+                      : value === PERSON_INTELLIGENCE ? <ScanFace size={15} aria-hidden="true" />
+                        : <EyeOff size={15} aria-hidden="true" />}
+                    {label}
                   </button>
                 ))}
               </div>
@@ -1020,11 +1023,11 @@ export default function MovementHistory() {
                                 <ChevronDown size={16} className={`text-violet-500 transition-transform ${cameraActivityCollapsed ? '' : 'rotate-180'}`} aria-hidden="true" />
                               </span>
                             </button>
-                            {!intelligence && <button type="button" aria-label={`Open Camera journey for ${name}`} title="Open Camera journey"
+                            <button type="button" aria-label={`Open Camera journey for ${name}`} title="Open Camera journey"
                               onClick={() => openEmployeeSnapshotJourney(first)}
                               className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border border-violet-200 bg-white text-violet-700 hover:bg-violet-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500 dark:border-violet-500/40 dark:bg-violet-500/10 dark:text-violet-200 dark:hover:bg-violet-500/25">
                               <ArrowUpRight size={15} aria-hidden="true" />
-                            </button>}
+                            </button>
                           </div>
 
                           {!cameraActivityCollapsed && (
