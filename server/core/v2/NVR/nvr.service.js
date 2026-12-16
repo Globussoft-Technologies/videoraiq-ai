@@ -717,49 +717,36 @@ class NVRService {
   async deleteNvr(req, res, _next) {
     try {
       const { id } = req.params;
-      // const deletedNVR = await NVR.findByIdAndDelete(nvrId);
-
-      // if (!deletedNVR) {
-      //   return res.status(400).json(Response.userFailResp("NVR not found"));
-      // }
-
-      // // 👇 Delete associated cameras
-      // await Camera.deleteMany({ nvrId });
-
       if (!id) {
         return res
           .status(400)
           .json(Response.userFailResp("NVR ID is required"));
       }
-
-      // ! new
-      // const nvrId = await NVR.findOne({ localNvrId: id }).select("_id");
-
-      // !old
-      const effectiveAppEnv = await this.getEffectiveAppEnv(req);
-      const nvrId =
-        effectiveAppEnv === "cloud"
-          ? await NVR.findOne({ _id: id }).select("_id")
-          : await NVR.findOne({
-              $or: [
-                { localNvrId: id },
-                ...(mongoose.Types.ObjectId.isValid(id) ? [{ _id: id }] : []),
-              ],
-            }).select("_id");
-
-      if (!nvrId) {
-        return res.status(400).json(Response.userFailResp("NVR not found"));
+      const userId = req?.verified?.userData?.user_id;
+      if (!userId) {
+        return res.status(403).json(Response.accessDeniedResp("An account is required to delete an NVR"));
       }
 
-      const deletedNVR = await DeleteService.deleteNVR(nvrId, {
+      // The web app sends the document ID and the installer sends its local ID.
+      const byDocumentId = mongoose.isObjectIdOrHexString(id)
+        ? await NVR.findOne({ userId, _id: id }).select("_id")
+        : null;
+      const nvr = byDocumentId ?? await NVR.findOne({ userId, localNvrId: id }).select("_id");
+
+      if (!nvr) {
+        return res.status(404).json(Response.notFoundResp("NVR not found"));
+      }
+
+      const effectiveAppEnv = await this.getEffectiveAppEnv(req);
+      const deletedNVR = await DeleteService.deleteNVR(nvr._id, {
         appEnv: effectiveAppEnv,
       });
       if (!deletedNVR) {
-        return res.status(400).json(Response.userFailResp("NVR not found"));
+        return res.status(404).json(Response.notFoundResp("NVR not found"));
       }
 
       // Deleting an NVR takes its cameras with it, so the added count dropped.
-      emitCameraLimit({ userId: req?.verified?.userData?.user_id });
+      emitCameraLimit({ userId });
 
       return res
         .status(200)
