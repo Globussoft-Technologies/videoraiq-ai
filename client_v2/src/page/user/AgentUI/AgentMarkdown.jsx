@@ -23,6 +23,8 @@ const calloutKinds = new Set(['important', 'warning', 'success', 'error', 'info'
 // each incident readable as one flowing list item.
 export function normalizeRecordWraps(text) {
   return String(text || '')
+    // Strip report actions before ID cleanup can split their Markdown syntax.
+    .replace(/\\?\[Submit Report\\?\][ \t]*\\?\(\/agent\/submit-report\/[^)\r\n]*(?:\r?\n[ \t]*(?:Record[ \t]+)?ID:[^)\r\n]*)*\)/gi, '')
     .replace(/[ \t]*\(Asia\/Kolkata\)/gi, '')
     // Remove recommendation sections and internal source citations from chat text.
     .replace(/^[ \t]*(?:#{1,6}[ \t]+)?[*_]{0,2}(?:Operational[ \t]+)?Recommendations?[*_]{0,2}[ \t]*:?[ \t]*[*_]{0,2}[ \t]*(?:\r?\n|$)[\s\S]*?(?=^[ \t]*#{1,6}[ \t]+|^[ \t]*(?:\*\*|__)[^\r\n]+?(?::(?:\*\*|__)|(?:\*\*|__)[ \t]*:)|(?![\s\S]))/gim, '')

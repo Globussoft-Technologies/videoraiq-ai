@@ -13,6 +13,21 @@
    OS `prefers-color-scheme`, so `dark:` utilities follow the in-app theme. */
 @custom-variant dark (&:where([data-vq-theme=dark], [data-vq-theme=dark] *));
 
+@keyframes camera-journey-blink {
+  0%, 100% { opacity: 0; }
+  35%, 65% { opacity: 1; }
+}
+/* Last-seen journey card: pink border with a wide glow that pulses. */
+@keyframes camera-journey-last-seen {
+  0%, 100% { box-shadow: 0 0 0 0 #ec4899, 0 0 0 0 rgb(236 72 153 / 0); }
+  35%, 65% { box-shadow: 0 0 0 2px #ec4899, 0 0 26px 8px rgb(236 72 153 / .55); }
+}
+/* Journey card the user last previewed: same border and glow, in purple, blinking twice. */
+@keyframes camera-journey-last-viewed {
+  0%, 34%, 70%, 100% { box-shadow: 0 0 0 0 #b026ff, 0 0 0 0 rgb(176 38 255 / 0); }
+  8%, 24%, 46%, 62% { box-shadow: 0 0 0 2px #b026ff, 0 0 26px 8px rgb(176 38 255 / .55); }
+}
+
 * {
   box-sizing: border-box;
 }

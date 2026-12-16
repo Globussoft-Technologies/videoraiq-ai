@@ -5,6 +5,7 @@ const PPE_ITEMS = [
   { id: 'head_cap', label: 'Head cap' },
   { id: 'mask', label: 'Mask' },
   { id: 'dangri', label: 'Dangri' },
+  { id: 'fr_jacket', label: 'FR Jacket' },
   { id: 'helmet', label: 'Helmet' },
   { id: 'vest', label: 'Vest' },
 ];

@@ -3,7 +3,7 @@ export const ROLLER_STOCK_SETTING_MODE = "rollerLoadingUnloadingSettings";
 export const STEEL_STACK_STOCK_SETTING_MODE = "steelStackOverloadSettings";
 export const STOCK_SETTING_MODES = [ROLLER_STOCK_SETTING_MODE, STEEL_STACK_STOCK_SETTING_MODE];
 export const normalizeStockSettingMode = (mode) => mode === "steelStackSettings" ? STEEL_STACK_STOCK_SETTING_MODE : mode;
-export const PPE_REQUIRED_ITEMS = ["head_cap", "mask", "dangri", "helmet", "vest"];
+export const PPE_REQUIRED_ITEMS = ["head_cap", "mask", "dangri", "helmet", "vest", "fr_jacket"];
 // Objects a person can be sitting on for Person Posture Detection.
 export const POSTURE_SEAT_TARGETS = ["machine", "coil"];
 export const isMovementTrackingSetting = type =>

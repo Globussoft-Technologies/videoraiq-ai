@@ -347,6 +347,7 @@ class IncidentsService {
             recentIncident.timeSeries.push({
               croudCount: req.body.count ?? 0, // or appropriate value
               ppe: {
+                ...req.body.ppe,
                 helmet: {
                   yes: req.body.ppe?.helmet?.yes ?? 0,
                   no: req.body.ppe?.helmet?.no ?? 0,
@@ -486,10 +487,11 @@ class IncidentsService {
         });
       } else if (incidentType === "personalProtectiveEquipment") {
         newIncident.timeOfIncident = req?.body?.timeOfIncident;
-        newIncident.helmetCount = req.body.count;
+        newIncident.croudCount = req.body.count;
         newIncident.timeSeries.push({
           croudCount: req.body.count ?? 0, // or appropriate value
           ppe: {
+            ...req.body.ppe,
             helmet: {
               yes: req.body.ppe?.helmet?.yes ?? 0,
               no: req.body.ppe?.helmet?.no ?? 0,

@@ -1,13 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ImagePlus, Mic, Send, Square, X } from 'lucide-react';
-import { agentApi } from './agentApi';
 import AgentImagePreview from './AgentImagePreview';
 import { imageFileSizeLabel, readChatImage } from './chatImageFiles';
 import { credentialKind } from './credentialGuard';
 import { commandName } from './slashCommands';
 import { prompts } from './data';
+import { stopSpeech } from './kokoroSpeech';
+import { WhisperRecognition, isSpeechSupported, preloadSpeechModel } from './whisperRecognition';
 
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const warmVoice = () => { if (isSpeechSupported()) preloadSpeechModel().catch(() => {}); };
+const joinText = (...parts) => parts.map((part) => String(part || '').trim()).filter(Boolean).join(' ');
+
+function correctIncidentDictation(text) {
+  // This count question occasionally decodes "incidents" as the singular "sit-in".
+  return text.replace(/^(how many\s+)sit[- ]in(?=\s+did we get today[?.!]?\s*$)/i, '$1incidents');
+}
 const drafts = new Map();
 const imageDrafts = new Map();
 const draftKey = (id) => id || 'new';
@@ -34,7 +41,6 @@ export default function ChatInput({ onSend, sending, lockReason, submissionLocke
     else drafts.delete(key);
   }, [conversationId, value]);
   const [voiceState, setVoiceState] = useState('idle');
-  const [voiceLevel, setVoiceLevel] = useState(0);
   const [promptIndex, setPromptIndex] = useState(0);
   const placeholder = existingChat ? 'Ask a follow-up question' : prompts[promptIndex];
   useEffect(() => {
@@ -71,9 +77,8 @@ export default function ChatInput({ onSend, sending, lockReason, submissionLocke
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  const recorderRef = useRef(null); const streamRef = useRef(null); const chunksRef = useRef([]);
-  const audioRef = useRef(null); const frameRef = useRef(null); const abortRef = useRef(null);
-  const cancelledRef = useRef(false); const requestRef = useRef(0); const conversationRef = useRef(conversationId);
+  const conversationRef = useRef(conversationId);
+  const liveRef = useRef(null);
   const [commandIndex, setCommandIndex] = useState(0);
   const activeCommandRef = useRef(null);
   const [dismissCommands, setDismissCommands] = useState(false);
@@ -180,10 +185,14 @@ export default function ChatInput({ onSend, sending, lockReason, submissionLocke
   }, [value, conversationId, voiceState]);
 
 
-  const stopTracks = () => { streamRef.current?.getTracks().forEach((track) => track.stop()); streamRef.current = null; if (frameRef.current) cancelAnimationFrame(frameRef.current); frameRef.current = null; audioRef.current?.close?.().catch(() => {}); audioRef.current = null; setVoiceLevel(0); };
-  const cancelVoice = () => { cancelledRef.current = true; requestRef.current += 1; abortRef.current?.abort(); abortRef.current = null; if (recorderRef.current?.state === 'recording') recorderRef.current.stop(); stopTracks(); setVoiceState('idle'); };
+  const abortLive = () => {
+    const recognition = liveRef.current;
+    liveRef.current = null;
+    recognition?.abort();
+  };
+  const cancelVoice = () => { abortLive(); setVoiceState('idle'); };
   useEffect(() => { if (conversationRef.current !== conversationId) { conversationRef.current = conversationId; cancelVoice(); setValue(drafts.get(draftKey(conversationId)) || ''); } }, [conversationId]);
-  useEffect(() => () => { cancelledRef.current = true; abortRef.current?.abort(); if (recorderRef.current?.state === 'recording') recorderRef.current.stop(); stopTracks(); }, []);
+  useEffect(() => () => abortLive(), []);
 
   const submit = async (event, chosen = value) => {
     event?.preventDefault();
@@ -210,41 +219,37 @@ export default function ChatInput({ onSend, sending, lockReason, submissionLocke
     }
   };
 
-  const startVoice = async () => {
-    if (busy) return; setError(''); cancelledRef.current = false; const request = ++requestRef.current; const chatId = conversationId; setVoiceState('starting');
-    try {
-      if (!window.isSecureContext) throw new Error('Voice input requires HTTPS or localhost.');
-      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') throw new Error('This browser does not support microphone recording.');
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: {
-        channelCount: { ideal: 1 },
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      } });
-      if (cancelledRef.current || request !== requestRef.current) { stream.getTracks().forEach((track) => track.stop()); return; }
-      streamRef.current = stream;
-      const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((type) => MediaRecorder.isTypeSupported(type)) || '';
-      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined); recorderRef.current = recorder; chunksRef.current = [];
-      recorder.ondataavailable = (chunk) => { if (chunk.data?.size) chunksRef.current.push(chunk.data); };
-      recorder.onerror = () => { stopTracks(); setVoiceState('idle'); setError('Recording failed. Please try again.'); };
-      recorder.onstop = async () => {
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || mimeType || 'audio/webm' }); stopTracks();
-        if (cancelledRef.current || request !== requestRef.current) return;
-        if (!blob.size) { setVoiceState('idle'); setError('No audio was recorded. Please try again.'); return; }
-        if (blob.size > MAX_FILE_BYTES) { setVoiceState('idle'); setError('Recording exceeds the 10 MB upload limit.'); return; }
-        setVoiceState('processing'); const controller = new AbortController(); abortRef.current = controller;
-        const extension = blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm';
-        try { const result = await agentApi.transcribe({ audio: new File([blob], `voice-${Date.now()}.${extension}`, { type: blob.type }), signal: controller.signal }); if (cancelledRef.current || request !== requestRef.current || chatId !== conversationRef.current) return; const transcript = String(result?.text || '').trim(); if (!transcript) throw new Error('No speech was detected. Please try again.'); setValue((current) => current.trim() ? `${current.trim()} ${transcript}` : transcript); setVoiceState('idle'); window.setTimeout(() => textInput.current?.focus(), 0); }
-        catch (failure) { if (failure?.name !== 'AbortError' && request === requestRef.current) { setError(failure?.response?.data?.body?.message || failure?.response?.data?.message || failure?.message || 'Transcription failed. Please try again.'); setVoiceState('idle'); } }
-        finally { if (abortRef.current === controller) abortRef.current = null; }
-      };
-      recorder.start(); setVoiceState('recording');
-      try { const AudioContext = window.AudioContext || window.webkitAudioContext; if (AudioContext) { const context = new AudioContext(); const analyser = context.createAnalyser(); analyser.fftSize = 64; context.createMediaStreamSource(stream).connect(analyser); audioRef.current = context; const samples = new Uint8Array(analyser.fftSize); const update = () => { analyser.getByteTimeDomainData(samples); setVoiceLevel(Math.min(1, samples.reduce((sum, sample) => sum + Math.abs(sample - 128), 0) / samples.length / 32)); frameRef.current = requestAnimationFrame(update); }; update(); } } catch { /* Recording works without the optional waveform. */ }
-    } catch (failure) {
-      stopTracks(); setVoiceState('idle');
-      if (failure?.name === 'NotFoundError' && onToast) onToast('No microphone was found.');
-      else setError(failure?.name === 'NotAllowedError' ? 'Allow microphone access in your browser and try again.' : failure?.name === 'NotFoundError' ? 'No microphone was found.' : failure?.message || 'Microphone could not start.');
+  const startVoice = () => {
+    if (busy || liveRef.current) return;
+    setError('');
+    if (!window.isSecureContext || !isSpeechSupported()) {
+      setError('Voice typing requires HTTPS and a supported microphone.');
+      return;
     }
+    stopSpeech();
+    const recognition = new WhisperRecognition();
+    let transcript = '';
+    const isCurrent = () => liveRef.current === recognition;
+    recognition.onstart = () => { if (isCurrent()) setVoiceState('recording'); };
+    recognition.onresult = ({ results }) => {
+      if (isCurrent()) transcript = results[0]?.[0]?.transcript || '';
+    };
+    recognition.onerror = ({ error }) => {
+      if (!isCurrent()) return;
+      setError(error === 'not-allowed' ? 'Allow microphone access and try again.'
+        : error === 'audio-capture' ? 'Could not open the microphone.'
+          : 'The on-device Whisper model could not transcribe the recording. Please try again.');
+    };
+    recognition.onend = () => {
+      if (!isCurrent()) return;
+      liveRef.current = null;
+      setVoiceState('idle');
+      if (transcript) setValue((draft) => joinText(draft, correctIncidentDictation(transcript)));
+      window.setTimeout(() => textInput.current?.focus(), 0);
+    };
+    liveRef.current = recognition;
+    setVoiceState('starting');
+    recognition.start();
   };
   const chooseCommand = (command, run = false) => {
     const text = '/' + command.name;
@@ -270,7 +275,11 @@ export default function ChatInput({ onSend, sending, lockReason, submissionLocke
       } else submit(event);
     }
   };
-  const stopVoice = () => { if (recorderRef.current?.state === 'recording') { setVoiceState('processing'); recorderRef.current.stop(); } };
+  const stopVoice = () => {
+    if (!liveRef.current) return;
+    setVoiceState('processing');
+    liveRef.current.stop();
+  };
 
   return <form className={`relative agent-composer ${existingChat ? 'agent-composer-existing' : ''}`} onSubmit={submit}>
     {matches.length > 0 && <div className="absolute inset-x-0 bottom-full z-20 mb-2 rounded-xl border border-[var(--agent-line)] bg-[var(--agent-bg3)] shadow-xl" aria-label="Slash commands">
@@ -285,7 +294,7 @@ export default function ChatInput({ onSend, sending, lockReason, submissionLocke
       <p className="px-4 pb-2 pt-1 text-[11px] text-[var(--agent-muted)]">↑ ↓ to pick · Enter to run · Tab to complete · Esc to close</p>
     </div>}
     <div className={`agent-input${isDragging ? ' agent-input-dragging' : ''}`} onDragEnter={handleDrag} onDragLeave={handleDrag} onDragOver={handleDrag} onDrop={handleDrag}>
-      {voiceState !== 'idle' ? <div className={`agent-voice-state ${voiceState}`} role="status"><span className="agent-voice-dot" /><span>{voiceState === 'starting' ? 'Starting microphone…' : voiceState === 'recording' ? 'Listening…' : 'Processing…'}</span><div className="agent-waveform" aria-label="Audio activity">{Array.from({ length: 10 }, (_, index) => <i key={index} style={{ height: `${5 + voiceLevel * (8 + (index % 4) * 3)}px`, animationDelay: `${index * .07}s` }} />)}</div>{voiceState === 'recording' && <button type="button" onClick={stopVoice} aria-label="Stop recording"><Square size={14} />Stop</button>}<button type="button" onClick={cancelVoice} aria-label="Cancel recording"><X size={15} /></button></div> : <>
+      {voiceState !== 'idle' ? <div className={`agent-voice-state ${voiceState}`} role="status"><span className="agent-voice-dot" /><span>{voiceState === 'starting' ? 'Starting microphone…' : voiceState === 'recording' ? 'Listening…' : 'Transcribing…'}</span>{voiceState === 'recording' && <div className="agent-waveform" aria-hidden="true">{Array.from({ length: 10 }, (_, index) => <i key={index} style={{ height: `${6 + (index % 4) * 3}px`, animationDelay: `${(9 - index) * .07}s` }} />)}</div>}{voiceState === 'recording' && <button type="button" onClick={stopVoice} aria-label="Stop recording"><Square size={14} />Stop</button>}<button type="button" onClick={cancelVoice} aria-label="Cancel recording"><X size={15} /></button></div> : <>
         {images.length > 0 && <ul className="agent-attachments" aria-label="Images to send">
           {images.map((image, index) => <li key={image.id} className="agent-attachment">
             <button type="button" className="agent-attachment-preview" aria-label={`Preview image ${index + 1}`} onClick={() => setPreviewId(image.id)}>
@@ -304,7 +313,7 @@ export default function ChatInput({ onSend, sending, lockReason, submissionLocke
               event.currentTarget.value = '';
             }} />
           </div>}
-          <div className="agent-input-submit ml-auto">{!submissionLocked && <span className="agent-input-hint">Enter to send</span>}<button type="button" className="agent-tool" title="Record voice" aria-label="Start voice recording" disabled={busy || readingImages} onClick={startVoice}><Mic size={18} /></button><button className="agent-send" type="submit" title="Send message" aria-label="Send message" disabled={submissionLocked || (!value.trim() && !(imageLimits && images.length)) || value.trim().length > 16000 || readingImages || (!commandInput && (busy || Boolean(images.length && !imageLimits)))}>{sending ? <span className="agent-send-spinner" /> : <Send size={18} />}</button></div>
+          <div className="agent-input-submit ml-auto">{!submissionLocked && <span className="agent-input-hint">Enter to send</span>}<button type="button" className="agent-tool" title="Voice typing" aria-label="Start voice typing" disabled={busy || readingImages} onPointerEnter={warmVoice} onFocus={warmVoice} onClick={startVoice}><Mic size={18} /></button><button className="agent-send" type="submit" title="Send message" aria-label="Send message" disabled={submissionLocked || (!value.trim() && !(imageLimits && images.length)) || value.trim().length > 16000 || readingImages || (!commandInput && (busy || Boolean(images.length && !imageLimits)))}>{sending ? <span className="agent-send-spinner" /> : <Send size={18} />}</button></div>
         </div>
       </>}
     </div>

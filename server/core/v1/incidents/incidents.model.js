@@ -5,7 +5,7 @@ import { PIT_BARRICADE_INCIDENT } from "../../../constants/pitBarricadeDetection
 import mongoose from 'mongoose';
 import { HYGIENE_CATEGORIES } from "../../../constants/hygieneDetection.js";
 import { CASH_MOVEMENT_INCIDENT, CASH_ZONE_ROLES } from "../../../constants/cashMovement.js";
-import { normalizeStockSettingMode, STOCK_SETTING_MODES } from "../../../constants/detectionTypes.js";
+import { normalizeStockSettingMode, PPE_REQUIRED_ITEMS, STOCK_SETTING_MODES } from "../../../constants/detectionTypes.js";
 import { AgentIncidentLifecycle, AgentEventGroup, AgentEvidence } from '../../v2/agentData/agentData.model.js';
 
 const { Schema, model } = mongoose;
@@ -418,17 +418,13 @@ const ppeItemSchema = new Schema(
   },
   { _id: false }
 );
+const ppeCounts = {
+  ...Object.fromEntries(PPE_REQUIRED_ITEMS.map(item => [item, { type: ppeItemSchema }])),
+  helmet: { type: ppeItemSchema, default: () => ({}) },
+  safety_jacket: { type: ppeItemSchema, default: () => ({}) },
+};
 const safetyHelmetSchema = new Schema({
-  ppe: {
-        helmet: {
-          type: ppeItemSchema,
-          default: () => ({})
-        },
-        safety_jacket: {
-          type: ppeItemSchema,
-          default: () => ({})
-        }
-  },
+  ppe: ppeCounts,
   croudCount: {type:Number},
   triggerNotification: { type: Boolean, default: true },
   timeSeries: [
@@ -438,16 +434,7 @@ const safetyHelmetSchema = new Schema({
         default: Date.now,
       },
       croudCount: {type:Number},
-      ppe: {
-        helmet: {
-          type: ppeItemSchema,
-          default: () => ({})
-        },
-        safety_jacket: {
-          type: ppeItemSchema,
-          default: () => ({})
-        }
-      }
+      ppe: ppeCounts,
     }
   ]
 });

@@ -1,16 +1,25 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { agentApi } from './agentApi';
+import { WhisperRecognition, isSpeechSupported, preloadSpeechModel } from './whisperRecognition';
+import { createUtterance, selectBrowserVoice, speakUtterance, stopSpeech, supportsSpeechPlayback } from './kokoroSpeech';
 
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const SILENCE_MS = 1400;
 const BARGE_IN_LEVEL = 0.04;
 const BARGE_IN_HOLD_MS = 160;
 const SPEECH_LEVEL = 0.018;
 const SPEECH_CONTINUATION_LEVEL = 0.009;
 const VOICE_REPLY_WAIT_MS = 30_000;
-const PLAYBACK_START_MS = 5_000;
+const PLAYBACK_START_MS = 8_000;
 const TABLE = /^[^\n]*\n\s*\|?\s*:?-{3,}:?\s*\|[^\n]*(?:\n[^\n]*\|[^\n]*)*/gm;
 const pendingStatuses = new Set(['queued', 'running', 'verification_pending']);
+const getSpeechRecognition = () => (isSpeechSupported() ? WhisperRecognition : null);
+
+function stopRecognition(session) {
+  const recognition = session.recognition;
+  session.recognition = null;
+  if (!recognition) return;
+  recognition.onresult = recognition.onerror = recognition.onend = null;
+  try { recognition.abort(); } catch { /* already stopped */ }
+}
 
 function measureTurn(turn, stage, start) {
   if (!turn || start == null) return;
@@ -75,10 +84,10 @@ export function useAgentVoice({ activeId, messages, sending, lockReason, uncerta
     clearTimeout(session.playbackTimer);
     clearTimeout(session.replyTimer);
     session.controller?.abort();
-    if (session.recorder?.state === 'recording') session.recorder.stop();
+    stopRecognition(session);
     session.stream?.getTracks().forEach((track) => track.stop());
     session.context?.close().catch(() => {});
-    if (session.utterance) window.speechSynthesis.cancel();
+    if (session.utterance) stopSpeech();
   }, []);
 
   const end = useCallback(() => {
@@ -99,7 +108,7 @@ export function useAgentVoice({ activeId, messages, sending, lockReason, uncerta
     clearTimeout(session.replyTimer);
     session.previousTurn = session.turn;
     session.listenSince = performance.now();
-    window.speechSynthesis.cancel();
+    stopSpeech();
     setSpokenOffset(-1);
     setReply(null);
     setStatus('Waiting to listen');
@@ -156,6 +165,7 @@ export function useAgentVoice({ activeId, messages, sending, lockReason, uncerta
     setErrorMessage('');
     setCaptions([]);
     setQuestion(transcript);
+    startReplyDeadline(session);
     setStatus('Thinking');
     session.submitting = true;
     const turn = session.turn ??= { requestId: crypto.randomUUID().replace(/-/g, ''), conversationId: session.chatId };
@@ -175,66 +185,73 @@ export function useAgentVoice({ activeId, messages, sending, lockReason, uncerta
     setReply(accepted);
   }
 
+  // Speech-to-text runs in the browser with Whisper.
+  // The level meter still decides when the user has finished speaking.
   function listen(session) {
     if (sessionRef.current !== session) return;
     const { analyser, samples, stream } = session;
-    const recorder = new MediaRecorder(stream, {
-      ...(session.mimeType ? { mimeType: session.mimeType } : {}),
-      audioBitsPerSecond: 48_000,
-    });
-    session.recorder = recorder;
-    const chunks = [];
+    const Recognition = getSpeechRecognition();
+    const recognition = new Recognition({ stream, context: session.context });
+    recognition.lang = navigator.language || 'en-US';
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    session.recognition = recognition;
+    let finalText = '';
+    let interimText = '';
+    let submit = false;
     let heardSpeech = false;
     let speechStarted = 0;
     let lastSpeech = 0;
     let aboveThreshold = null;
-    let submit = false;
     const started = performance.now();
     const turn = { requestId: crypto.randomUUID().replace(/-/g, ''), conversationId: session.chatId };
     session.turn = turn;
+    const isCurrent = () => sessionRef.current === session && session.recognition === recognition;
+    const transcript = () => [finalText, interimText].filter(Boolean).join(' ').trim();
 
-    recorder.ondataavailable = ({ data }) => { if (data.size) chunks.push(data); };
-    recorder.onerror = () => fail(session, new Error('Microphone recording failed.'));
-    recorder.onstop = async () => {
-      if (sessionRef.current !== session || session.recorder !== recorder) return;
-      session.recorder = null;
+    recognition.onresult = (event) => {
+      if (!isCurrent()) return;
+      let interim = '';
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        const result = event.results[index];
+        const words = result[0]?.transcript?.trim() || '';
+        if (result.isFinal) finalText = [finalText, words].filter(Boolean).join(' ');
+        else interim += `${words} `;
+      }
+      interimText = interim.trim();
+      const live = transcript();
+      if (!live || submit) return;
+      // Recognised words also count as speech, in case the level meter missed a quiet voice.
+      const now = performance.now();
+      if (!heardSpeech) speechStarted = now;
+      heardSpeech = true;
+      lastSpeech = now;
+      setQuestion(live);
+    };
+    recognition.onerror = (event) => {
+      if (!isCurrent() || event.error === 'no-speech' || event.error === 'aborted') return;
+      fail(session, new Error(event.error === 'not-allowed' || event.error === 'service-not-allowed'
+        ? 'Allow microphone access in your browser and try again.'
+        : event.error === 'audio-capture' ? 'No microphone was found.'
+          : event.error === 'model-unavailable' ? 'The speech model could not load. Check your connection and try again.'
+              : 'Speech recognition stopped. Please try again.'));
+    };
+    recognition.onend = () => {
+      if (!isCurrent()) return;
       if (!submit) {
-        try { listen(session); } catch (error) { fail(session, error); }
-        return;
+        // Browsers end recognition after a pause; keep listening until the user finishes a question.
+        finalText = transcript();
+        interimText = '';
+        try { recognition.start(); return; } catch (error) { fail(session, error); return; }
       }
-      try {
-        const blob = new Blob(chunks, { type: recorder.mimeType || session.mimeType || 'audio/webm' });
-        if (blob.size > MAX_FILE_BYTES) throw new Error('Recording exceeds the 10 MB upload limit.');
-        const extension = blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm';
-        const controller = new AbortController();
-        session.controller = controller;
-        const uploadStarted = performance.now();
-        let uploadMeasured = false;
-        measureTurn(turn, 'recording', started);
-        const result = blob.size ? await agentApi.transcribe({
-          audio: new File([blob], `voice-${Date.now()}.${extension}`, { type: blob.type }),
-          signal: controller.signal,
-          requestId: turn.requestId,
-          onUploadProgress: ({ progress }) => {
-            if (sessionRef.current !== session || uploadMeasured || progress !== 1) return;
-            uploadMeasured = true;
-            measureTurn(turn, 'audio_upload', uploadStarted);
-          },
-        }).catch((error) => {
-          if (error?.response?.status === 422) return null;
-          throw error;
-        }) : null;
-        if (sessionRef.current !== session) return;
-        measureTurn(turn, 'transcription_roundtrip', uploadStarted);
-        session.controller = null;
-        await submitTranscript(session, result?.text);
-      } catch (error) {
-        fail(session, error);
-      }
+      session.recognition = null;
+      measureTurn(turn, 'transcription_roundtrip', started);
+      submitTranscript(session, transcript()).catch((error) => fail(session, error));
     };
 
     stream.getAudioTracks().forEach((track) => { track.enabled = true; });
-    recorder.start();
+    try { recognition.start(); } catch (error) { session.recognition = null; throw error; }
     measureTurn(session.previousTurn, 'microphone_ready', session.listenSince);
     session.listenSince = null;
     setStatus('Listening');
@@ -244,8 +261,7 @@ export function useAgentVoice({ activeId, messages, sending, lockReason, uncerta
       if (sessionRef.current !== session) return;
       if (latest.current.sending || latest.current.lockReason || latest.current.blocked) {
         clearInterval(session.meter);
-        recorder.onstop = null;
-        recorder.stop();
+        stopRecognition(session);
         stream.getAudioTracks().forEach((track) => { track.enabled = false; });
         setStatus('Waiting to listen');
         return;
@@ -263,16 +279,13 @@ export function useAgentVoice({ activeId, messages, sending, lockReason, uncerta
         }
       } else aboveThreshold = null;
 
-      submit = heardSpeech && (now - lastSpeech >= SILENCE_MS || now - speechStarted >= 30000);
-      if (submit || (!heardSpeech && aboveThreshold === null && now - started >= 12000)) {
+      if (heardSpeech && (now - lastSpeech >= SILENCE_MS || now - speechStarted >= 30000)) {
         clearInterval(session.meter);
-        if (submit) startReplyDeadline(session);
-        recorder.stop();
-        if (submit) {
-          stream.getAudioTracks().forEach((track) => { track.enabled = false; });
-          setStatus('Transcribing');
-        }
-        return;
+        submit = true;
+        stream.getAudioTracks().forEach((track) => { track.enabled = false; });
+        setStatus('Transcribing');
+        measureTurn(turn, 'recording', started);
+        try { recognition.stop(); } catch { recognition.onend?.(); }
       }
     }, 40);
   }
@@ -288,9 +301,10 @@ export function useAgentVoice({ activeId, messages, sending, lockReason, uncerta
     try {
       if (!window.isSecureContext) throw new Error('Voice mode requires HTTPS or localhost.');
       const AudioContext = window.AudioContext || window.webkitAudioContext;
-      if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder || !AudioContext || !window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+      if (!navigator.mediaDevices?.getUserMedia || !getSpeechRecognition() || !AudioContext || !supportsSpeechPlayback()) {
         throw new Error('This browser does not support voice mode.');
       }
+      preloadSpeechModel().catch(() => {});
       const context = new AudioContext();
       session.context = context;
       // Resume from the mic button's user gesture.
@@ -312,9 +326,6 @@ export function useAgentVoice({ activeId, messages, sending, lockReason, uncerta
       session.analyser.fftSize = 1024;
       context.createMediaStreamSource(stream).connect(session.analyser);
       session.samples = new Float32Array(session.analyser.fftSize);
-      session.mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg']
-        .find((type) => MediaRecorder.isTypeSupported(type));
-      if (!session.mimeType) throw new Error('This browser does not offer a supported recording format.');
       setStatus('Waiting to listen');
     } catch (error) {
       fail(session, error);
@@ -356,6 +367,7 @@ export function useAgentVoice({ activeId, messages, sending, lockReason, uncerta
     const queuedAt = performance.now();
     const segments = text.trim().match(/.{1,200}(?=\s|$)|\S{1,200}/g) || [];
     const spokenLines = [];
+    const voice = selectBrowserVoice();
     const speakNext = () => {
       if (sessionRef.current !== session) return;
       const segment = segments.shift();
@@ -371,7 +383,7 @@ export function useAgentVoice({ activeId, messages, sending, lockReason, uncerta
         setStatus(message?.status === 'approval_required' ? 'Waiting for approval' : 'Waiting to listen');
         return;
       }
-      const utterance = new SpeechSynthesisUtterance(segment.trim());
+      const utterance = createUtterance(segment.trim(), voice);
       session.utterance = utterance;
       spokenLines.push(segment.trim());
       setCaptions([...spokenLines]);
@@ -411,7 +423,7 @@ export function useAgentVoice({ activeId, messages, sending, lockReason, uncerta
         clearTimeout(session.replyTimer);
         clearTimeout(session.playbackTimer);
         clearInterval(session.captionTimer);
-        window.speechSynthesis.cancel();
+        stopSpeech();
         session.previousTurn = turn;
         session.listenSince = performance.now();
         setErrorMessage('Playback was interrupted. The reply is available in Text chat.');
@@ -421,7 +433,7 @@ export function useAgentVoice({ activeId, messages, sending, lockReason, uncerta
       };
       utterance.onerror = playbackFailed;
       session.playbackTimer = setTimeout(playbackFailed, PLAYBACK_START_MS);
-      try { window.speechSynthesis.speak(utterance); } catch { playbackFailed(); }
+      try { speakUtterance(utterance); } catch { playbackFailed(); }
     };
     setStatus('Speaking');
     speakNext();

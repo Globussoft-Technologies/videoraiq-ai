@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import moment from 'moment-timezone';
 import { useSearchParams } from 'react-router-dom';
-import { ChevronDown, Clock3, Download, EyeOff, ShieldCheck, Users, Filter, Loader2, RefreshCw, ScanFace, Search, SearchX, UserRound, Video, X } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Clock3, Download, EyeOff, ShieldCheck, Users, Filter, Loader2, RefreshCw, ScanFace, Search, SearchX, UserRound, Video, X } from 'lucide-react';
 import api, { unwrap } from '@/helpers/client';
 import { getEveryChannel } from '@/helpers/monitoring';
 import { getAuthorizedUsers } from '@/api/administer';
@@ -14,6 +14,7 @@ import MultiSelect from '@/pages/AttendanceLogs/components/MultiSelect';
 import { Popover, PopoverTrigger, PopoverContent } from '@/pages/AttendanceLogs/components/Popover';
 import { ANONYMOUS_TRACKING, FACE_TRACKING, TRACKING_MODES } from '@/lib/personMovement';
 import { formatDuration } from './movementHistoryFormat';
+import CameraJourney, { AnonymousCameraJourney, snapshotEmployeeKey } from './CameraJourney';
 import AnonymousPeople, { PersonVisits } from './AnonymousPeople';
 import ImagePreviewModal from '@/pages/ANPRLogs/components/ImagePreviewModal';
 import { useTheme } from '@/theme/ThemeContext';
@@ -95,8 +96,10 @@ function mergeMovementDays(days) {
   };
 }
 
-const CAMERA_COLORS = ['#4f8cff', '#14c28f', '#ff9a3d'];
-const DARK_CAMERA_COLORS = ['#38bdf8', '#10b981', '#f59e0b'];
+const CAMERA_JOURNEY_VIEWS = [
+  { id: 'classic', label: 'Classic journey', light: ['#4f8cff', '#14c28f', '#ff9a3d'], dark: ['#38bdf8', '#10b981', '#f59e0b'] },
+  { id: 'snapshots', label: 'Camera journey', light: ['#0f8f83', '#ee9232', '#9147d6', '#2563a8', '#c0407a'], dark: ['#32d6c9', '#fbbf24', '#b198ff', '#60a5fa', '#f472b6'] },
+];
 const sightingColumns = 'lg:grid-cols-[56px_minmax(0,1.5fr)_minmax(0,1fr)_76px] lg:gap-4';
 const surface = 'border border-[#e4dcfa] bg-white/80 shadow-[0_10px_30px_-14px_#5a32c859] dark:border-[#263653] dark:bg-[#111c35] dark:shadow-[0_10px_30px_-14px_#000]';
 const pill = 'inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-full border px-4 py-2 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500';
@@ -282,7 +285,13 @@ export default function MovementHistory() {
   const linkedDate = /^\d{4}-\d{2}-\d{2}-\d+$/.test(personId) && personId.slice(0, 10);
   const hasLinkedPerson = Boolean(linkedDate && moment(linkedDate, 'YYYY-MM-DD', true).isValid());
   const [selectedMode, setMode] = useState(FACE_TRACKING);
-  const mode = hasLinkedPerson ? ANONYMOUS_TRACKING : selectedMode;
+  const [journeyView, setJourneyView] = useState('classic');
+  const [snapshotMode, setSnapshotMode] = useState(FACE_TRACKING);
+  const [snapshotDateRange, setSnapshotDateRange] = useState(null);
+  const [snapshotEmployee, setSnapshotEmployee] = useState(null);
+  const snapshotTab = useRef(null);
+  const snapshotJourney = journeyView === 'snapshots' && !hasLinkedPerson;
+  const mode = hasLinkedPerson ? ANONYMOUS_TRACKING : snapshotJourney ? snapshotMode : selectedMode;
   const clearLinkedPerson = () => {
     if (!hasLinkedPerson) return;
     setSearchParams(previous => {
@@ -321,14 +330,16 @@ export default function MovementHistory() {
   const anonymous = mode === ANONYMOUS_TRACKING;
   const displayTimezone = anonymous ? 'Asia/Kolkata' : timezone;
   const today = moment.tz(displayTimezone).format('YYYY-MM-DD');
-  const endDate = hasLinkedPerson ? linkedDate : dateRange?.end || today;
-  const startDate = hasLinkedPerson ? linkedDate : dateRange?.start || today;
+  const activeDateRange = snapshotJourney ? snapshotDateRange : dateRange;
+  const endDate = hasLinkedPerson ? linkedDate : activeDateRange?.end || today;
+  const startDate = hasLinkedPerson ? linkedDate : activeDateRange?.start || today;
   const day = endDate;
   const isToday = endDate === today;
   const autoRefresh = autoRefreshPreference ?? isToday;
-  const selectedId = anonymous ? null : employee?._id;
+  const selectedId = anonymous || snapshotJourney ? null : employee?._id;
   const resultKey = `${mode}:${selectedId || ''}:${startDate}:${endDate}:${displayTimezone}`;
-  useEffect(() => { setPage(0); setCameraFilter([]); setNvrFilter([]); setExpandedEmployees(new Set()); setCollapsedCameraEmployees(new Set()); }, [resultKey]);
+  const classicResultKey = `${selectedMode}:${employee?._id || ''}:${dateRange?.start || ''}:${dateRange?.end || ''}:${timezone}:${personId}`;
+  useEffect(() => { setPage(0); setCameraFilter([]); setNvrFilter([]); setExpandedEmployees(new Set()); setCollapsedCameraEmployees(new Set()); }, [classicResultKey]);
 
   const load = useCallback(async ({ quiet = false, latestOnly = false } = {}) => {
     if (anonymous || (quiet && movementRequest.current)) return;
@@ -549,7 +560,8 @@ export default function MovementHistory() {
     setPreview(null);
   };
   const pageEmployees = orderedVisits.slice(visiblePage * rowsPerPage, (visiblePage + 1) * rowsPerPage);
-  const palette = theme === 'dark' ? DARK_CAMERA_COLORS : CAMERA_COLORS;
+  const selectedJourney = CAMERA_JOURNEY_VIEWS.find(view => view.id === journeyView);
+  const palette = theme === 'dark' ? selectedJourney.dark : selectedJourney.light;
   const cameraColors = new Map(cameras.map((camera, index) => [String(camera.cameraId), palette[index % palette.length]]));
   const cameraColor = visit => cameraColors.get(String(visit.cameraId)) || palette[0];
   const bounds = visits.reduce(({ first, last }, visit) => ({
@@ -572,9 +584,90 @@ export default function MovementHistory() {
     return next;
   });
   const currentLocation = data?.currentLocation;
+  const openEmployeeSnapshotJourney = visit => {
+    setSnapshotEmployee(snapshotEmployeeKey(visit));
+    setSnapshotMode(FACE_TRACKING);
+    setSnapshotDateRange({ start: startDate, end: endDate });
+    setJourneyView('snapshots');
+    snapshotTab.current?.focus();
+  };
+  const selectJourneyView = view => {
+    if (view !== journeyView) setSnapshotEmployee(null);
+    setJourneyView(view);
+  };
   return (
-    <div className="flex w-full min-w-0 flex-auto flex-col bg-[linear-gradient(160deg,#f8f5ff,#eceeff_55%,#faf2ff)] p-3 text-sm leading-[1.45] text-[#1b1540] sm:p-5 dark:bg-[linear-gradient(160deg,#1b1450,#0b1220_34%)] dark:text-[#f8fafc]">
-      <div className="flex w-full min-w-0 flex-auto flex-col">
+    <div className={`flex w-full min-w-0 flex-auto flex-col p-3 text-sm leading-[1.45] sm:p-5 ${snapshotJourney
+      ? 'bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100'
+      : 'bg-[linear-gradient(160deg,#f8f5ff,#eceeff_55%,#faf2ff)] text-[#1b1540] dark:bg-[linear-gradient(160deg,#1b1450,#0b1220_34%)] dark:text-[#f8fafc]'}`}>
+      {(!hasLinkedPerson || snapshotJourney) && (
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+        {!hasLinkedPerson && (
+          <div role="tablist" aria-label="Camera journey view" className="inline-flex w-fit flex-wrap gap-1 rounded-xl border border-violet-200 bg-white/80 p-1 dark:border-[#263653] dark:bg-[#111c35]">
+            {CAMERA_JOURNEY_VIEWS.map(({ id, label }, index) => (
+            <button key={id} ref={id === 'snapshots' ? snapshotTab : undefined} id={`movement-journey-${id}`} type="button" role="tab"
+                aria-selected={journeyView === id} aria-controls="movement-journey-panel" tabIndex={journeyView === id ? 0 : -1}
+                className="min-h-8 cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold text-violet-800 hover:bg-violet-50 focus-visible:outline-2 focus-visible:outline-violet-500 aria-selected:bg-violet-700 aria-selected:text-white dark:text-violet-200 dark:hover:bg-violet-900 dark:aria-selected:bg-violet-700"
+              onClick={() => selectJourneyView(id)}
+                onKeyDown={event => {
+                  const keys = { ArrowLeft: 1 - index, ArrowRight: 1 - index, Home: 0, End: CAMERA_JOURNEY_VIEWS.length - 1 };
+                  const target = CAMERA_JOURNEY_VIEWS[keys[event.key]];
+                  if (!target) return;
+                  event.preventDefault();
+                selectJourneyView(target.id);
+                  event.currentTarget.parentElement?.querySelector(`#movement-journey-${target.id}`)?.focus();
+                }}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+          {snapshotJourney && (
+          <div className="flex flex-wrap items-center gap-3" aria-label="Camera journey filters" role="group">
+            <fieldset>
+              <legend className="sr-only">Tracking mode</legend>
+              <div className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
+                {TRACKING_MODES.map(({ value }) => (
+                    <button key={value} type="button" aria-pressed={snapshotMode === value} onClick={() => {
+                      if (value !== snapshotMode) setSnapshotEmployee(null);
+                      setSnapshotMode(value);
+                    }}
+                    className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-teal-600 aria-pressed:bg-teal-700 aria-pressed:text-white dark:text-slate-200 dark:hover:bg-slate-800 dark:aria-pressed:bg-teal-700">
+                    {value === FACE_TRACKING ? <ShieldCheck size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />}
+                    {value === FACE_TRACKING ? 'With face auth' : 'Without face auth'}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            <PresetDateRangePicker startDate={startDate} endDate={endDate} timezone={displayTimezone}
+              maxDate={today} minDate={moment.tz(displayTimezone).subtract(RETENTION_DAYS, 'days').format('YYYY-MM-DD')}
+                onRangeChange={({ start, end }) => {
+                  setSnapshotDateRange(start && end ? {
+                    start: moment.tz(start, displayTimezone).format('YYYY-MM-DD'),
+                    end: moment.tz(end, displayTimezone).format('YYYY-MM-DD'),
+                  } : null);
+                }} />
+          </div>
+          )}
+        </div>
+      )}
+      <div className="flex w-full min-w-0 flex-auto flex-col" role={hasLinkedPerson ? undefined : 'tabpanel'}
+        id={hasLinkedPerson ? undefined : 'movement-journey-panel'} aria-labelledby={hasLinkedPerson ? undefined : `movement-journey-${journeyView}`}>
+        {snapshotJourney ? (
+          <>
+            {anonymous ? <AnonymousCameraJourney key={resultKey} startDate={startDate} endDate={endDate} palette={palette} />
+              : status === 'ready' && allVisits.length > 0 ? (
+                <CameraJourney key={resultKey} visits={[...allVisits].sort((a, b) => Date.parse(a.start) - Date.parse(b.start))}
+                  cameraColor={cameraColor} initialEmployeeKey={snapshotEmployee} />
+              ) : (
+                <Message>
+                  {status === 'loading' || status === 'idle' ? 'Loading camera journey…'
+                    : status === 'denied' ? 'You don’t have permission to view this movement history.'
+                      : status === 'error' ? <button type="button" className="cursor-pointer underline" onClick={() => load()}>Could not load the camera journey. Retry</button>
+                        : 'No movement was recorded for the selected dates.'}
+                </Message>
+              )}
+          </>
+        ) : <>
         {anonymous && !hasLinkedPerson && <div ref={setAnonymousSummaryTarget} />}
         {!anonymous && (
           <section className="mb-[18px] grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Movement summary" aria-busy={status === 'loading'}>
@@ -866,62 +959,71 @@ export default function MovementHistory() {
                       <div className="rounded-b-2xl border-t border-[var(--bd)] bg-violet-50/45 px-3 dark:bg-[#131f39] sm:px-4">
                       {timePerCamera.length > 0 && (
                         <section className="my-3 rounded-xl border border-violet-200/80 bg-white/70 p-3.5 shadow-sm dark:border-violet-400/20 dark:bg-[#172442]/70" aria-label={`Time spent per camera for ${name}`}>
-                          <button type="button" aria-expanded={!cameraActivityCollapsed} onClick={() => toggleCameraActivity(first.employeeKey)} className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500">
-                            <div className="min-w-0">
-                              <h3 className="text-xs font-extrabold uppercase tracking-[0.1em] text-[var(--tx)]">Camera activity</h3>
-                              <p className="mt-0.5 text-[11px] text-[var(--tx2)]">Where {name} was seen during this period</p>
-                            </div>
-                            <span className="flex items-center gap-2">
-                              <span className="rounded-full bg-violet-100 px-2.5 py-1 text-[11px] font-bold tabular-nums text-violet-800 dark:bg-violet-400/15 dark:text-violet-200">{formatDuration(duration, { showSeconds: true })} total</span>
-                              <ChevronDown size={16} className={`text-violet-500 transition-transform ${cameraActivityCollapsed ? '' : 'rotate-180'}`} aria-hidden="true" />
-                            </span>
-                          </button>
-
-                          {!cameraActivityCollapsed && <div>
-                          <div className="mt-3 rounded-lg border border-violet-100 bg-violet-50/75 px-2.5 py-2 dark:border-violet-400/15 dark:bg-violet-400/10">
-                            <div className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--tx2)]">Camera journey</div>
-                            {cameraJourney.length > 25 ? (
-                              <div className="grid gap-2">
-                                <p className="text-xs text-[var(--tx2)]">{cameraJourney.length} camera stops across {journeyByDay.size} {journeyByDay.size === 1 ? 'day' : 'days'}</p>
-                                {[...journeyByDay].map(([day, transitions]) => (
-                                  <CameraJourneyDay key={day} day={day} transitions={transitions}>{renderCameraStop}</CameraJourneyDay>
-                                ))}
+                          <div className="flex items-center gap-2">
+                            <button type="button" aria-expanded={!cameraActivityCollapsed} onClick={() => toggleCameraActivity(first.employeeKey)} className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500">
+                              <div className="min-w-0">
+                                <h3 className="text-xs font-extrabold uppercase tracking-[0.1em] text-[var(--tx)]">Camera activity</h3>
+                                <p className="mt-0.5 text-[11px] text-[var(--tx2)]">Where {name} was seen during this period</p>
                               </div>
-                            ) : <div className="flex flex-wrap items-center gap-1.5" aria-label="Camera journey">
-                              {cameraJourney.map((camera, index) => (
-                                <React.Fragment key={`${camera.cameraId}-${index}`}>
-                                  {index > 0 && <span className="px-0.5 text-xs font-bold text-violet-400" aria-hidden="true">→</span>}
-                                  <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-violet-200 bg-white px-2 py-1 text-[11px] font-semibold text-violet-800 shadow-sm dark:border-violet-400/25 dark:bg-[#111c35] dark:text-violet-200" title={camera.cameraName}>
-                                    <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: cameraColor(camera) }} aria-hidden="true" />
-                                    <span className="max-w-[14rem] truncate">{camera.cameraName}</span>
-                                  </span>
-                                </React.Fragment>
-                              ))}
-                            </div>}
+                              <span className="flex items-center gap-2">
+                                <span className="rounded-full bg-violet-100 px-2.5 py-1 text-[11px] font-bold tabular-nums text-violet-800 dark:bg-violet-400/15 dark:text-violet-200">{formatDuration(duration, { showSeconds: true })} total</span>
+                                <ChevronDown size={16} className={`text-violet-500 transition-transform ${cameraActivityCollapsed ? '' : 'rotate-180'}`} aria-hidden="true" />
+                              </span>
+                            </button>
+                            <button type="button" aria-label={`Open Camera journey for ${name}`} title="Open Camera journey"
+                              onClick={() => openEmployeeSnapshotJourney(first)}
+                              className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border border-violet-200 bg-white text-violet-700 hover:bg-violet-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500 dark:border-violet-500/40 dark:bg-violet-500/10 dark:text-violet-200 dark:hover:bg-violet-500/25">
+                              <ArrowUpRight size={15} aria-hidden="true" />
+                            </button>
                           </div>
 
-                          <div className="mt-3 flex items-center gap-2">
-                            <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--tx2)]">Time by camera</span>
-                            <span className="h-px flex-1 bg-violet-100 dark:bg-violet-400/15" aria-hidden="true" />
-                          </div>
-                          <div className="mt-2 grid gap-2.5">
-                            {timePerCamera.map(camera => {
-                              const share = duration > 0 ? Math.round((camera.totalSec / duration) * 100) : 0;
-                              return (
-                                <div key={camera.cameraId} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_auto] items-center gap-2.5 text-xs">
-                                  <span className="min-w-0 truncate font-semibold text-[var(--tx)]" title={camera.cameraName}>{camera.cameraName}</span>
-                                  <span className="h-2.5 overflow-hidden rounded-full bg-violet-100 dark:bg-violet-400/15" aria-hidden="true">
-                                    <span className="block h-full rounded-full transition-[width]" style={{ width: `${Math.max(3, (camera.totalSec / longestCameraSeconds) * 100)}%`, backgroundColor: cameraColor(camera) }} />
-                                  </span>
-                                  <span className="flex min-w-[5.8rem] items-center justify-end gap-1.5 whitespace-nowrap text-right tabular-nums">
-                                    <strong className="text-[var(--tx)]">{formatDuration(camera.totalSec, { showSeconds: true })}</strong>
-                                    <span className="text-[10px] text-[var(--tx2)]">({share}%)</span>
-                                  </span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                          </div>}
+                          {!cameraActivityCollapsed && (
+                            <div>
+                              <div className="mt-3 rounded-lg border border-violet-100 bg-violet-50/75 px-2.5 py-2 dark:border-violet-400/15 dark:bg-violet-400/10">
+                                <div className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--tx2)]">Camera journey</div>
+                                {cameraJourney.length > 25 ? (
+                                  <div className="grid gap-2">
+                                    <p className="text-xs text-[var(--tx2)]">{cameraJourney.length} camera stops across {journeyByDay.size} {journeyByDay.size === 1 ? 'day' : 'days'}</p>
+                                    {[...journeyByDay].map(([day, transitions]) => (
+                                      <CameraJourneyDay key={day} day={day} transitions={transitions}>{renderCameraStop}</CameraJourneyDay>
+                                    ))}
+                                  </div>
+                                ) : <div className="flex flex-wrap items-center gap-1.5" aria-label="Camera journey">
+                                  {cameraJourney.map((camera, index) => (
+                                    <React.Fragment key={`${camera.cameraId}-${index}`}>
+                                      {index > 0 && <span className="px-0.5 text-xs font-bold text-violet-400" aria-hidden="true">→</span>}
+                                      <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-violet-200 bg-white px-2 py-1 text-[11px] font-semibold text-violet-800 shadow-sm dark:border-violet-400/25 dark:bg-[#111c35] dark:text-violet-200" title={camera.cameraName}>
+                                        <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: cameraColor(camera) }} aria-hidden="true" />
+                                        <span className="max-w-[14rem] truncate">{camera.cameraName}</span>
+                                      </span>
+                                    </React.Fragment>
+                                  ))}
+                                </div>}
+                              </div>
+
+                              <div className="mt-3 flex items-center gap-2">
+                                <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--tx2)]">Time by camera</span>
+                                <span className="h-px flex-1 bg-violet-100 dark:bg-violet-400/15" aria-hidden="true" />
+                              </div>
+                              <div className="mt-2 grid gap-2.5">
+                                {timePerCamera.map(camera => {
+                                  const share = duration > 0 ? Math.round((camera.totalSec / duration) * 100) : 0;
+                                  return (
+                                    <div key={camera.cameraId} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_auto] items-center gap-2.5 text-xs">
+                                      <span className="min-w-0 truncate font-semibold text-[var(--tx)]" title={camera.cameraName}>{camera.cameraName}</span>
+                                      <span className="h-2.5 overflow-hidden rounded-full bg-violet-100 dark:bg-violet-400/15" aria-hidden="true">
+                                        <span className="block h-full rounded-full transition-[width]" style={{ width: `${Math.max(3, (camera.totalSec / longestCameraSeconds) * 100)}%`, backgroundColor: cameraColor(camera) }} />
+                                      </span>
+                                      <span className="flex min-w-[5.8rem] items-center justify-end gap-1.5 whitespace-nowrap text-right tabular-nums">
+                                        <strong className="text-[var(--tx)]">{formatDuration(camera.totalSec, { showSeconds: true })}</strong>
+                                        <span className="text-[10px] text-[var(--tx2)]">({share}%)</span>
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
                         </section>
                       )}
                       <div
@@ -985,6 +1087,7 @@ export default function MovementHistory() {
           total={previewIndex >= 0 ? previewVisits.length : 0}
           imageAlt={preview?.profileName ? `Photo of ${preview.profileName}` : 'Movement history capture'}
         />
+        </>}
       </div>
     </div>
   );
