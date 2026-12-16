@@ -680,10 +680,11 @@ function BoxPackingPreview({ section, rows }) {
   const review = records.filter((row) => row.status === 'Needs review').length;
   const avgCycle = records.length ? Math.round(records.reduce((sum, row) => sum + row.cycle, 0) / records.length) : 0;
   const cardStyle = { padding: '10px 12px', border: '1px solid var(--bd)', borderRadius: 9, background: 'var(--bg2)' };
+  const cardLabelStyle = { fontSize: 10, fontWeight: 700, letterSpacing: '0.05em' };
   const headers = ['Log ID', 'Box ID', 'Completed By', 'Zone', 'Boxes', 'Cycle', 'Status', 'Source', 'Camera', 'Time', 'Snapshot', 'Notes'];
   return <div style={{ minWidth: 1080 }}>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10, marginBottom: 14 }}>
-      {[['EVENTS', records.length, '#4f46e5'], ['BOXES PACKED', boxes, '#059669'], ['NEEDS REVIEW', review, '#d97706'], ['AVG CYCLE', `${avgCycle}s`, '#7e22ce']].map(([title, value, color]) => <div key={title} style={cardStyle}><div style={{ ...label, color }}>{title}</div><div style={{ fontSize: 20, fontWeight: 700, marginTop: 5, color: 'var(--tx)' }}>{value}</div></div>)}
+      {[['EVENTS', records.length, '#4f46e5'], ['BOXES PACKED', boxes, '#059669'], ['NEEDS REVIEW', review, '#d97706'], ['AVG CYCLE', `${avgCycle}s`, '#7e22ce']].map(([title, value, color]) => <div key={title} style={cardStyle}><div style={{ ...cardLabelStyle, color }}>{title}</div><div style={{ fontSize: 20, fontWeight: 700, marginTop: 5, color: 'var(--tx)' }}>{value}</div></div>)}
     </div>
     {section?.title && <div style={{ margin: '0 0 9px', color: 'var(--tx)', fontSize: 13, fontWeight: 700 }}>Packing alerts and confirmation evidence</div>}
     <div style={{ overflowX: 'auto', border: '1px solid var(--bd)', borderRadius: 9 }}>
@@ -839,6 +840,21 @@ export default function AutoEmailReports() {
     setSearchParams({}, { replace: true });
   }, [canCreateReports, formOpen, searchParams, setSearchParams]);
 
+  const tableRows = useMemo(() => reports.map((report) => {
+    const contentTypes = reportContentTypes(report);
+    const contentLabels = [
+      contentTypes.includes('attendance') && 'Attendance',
+      contentTypes.includes('incidents') && `Incidents (${report.incidentTypes?.length || 0}) · ${report.pdfLayout === 'grid' ? 'Grid' : 'List'}`,
+    ].filter(Boolean);
+    return {
+      ...report,
+      frequencyLabel: frequencyLabel(report.schedule, report.timezone || adminTimezone),
+      recipientsLabel: recipientsLabel(report.recipients),
+      contentLabel: `${contentLabels.join(' + ')} · ${formatsLabel(report.formats)}`,
+      sendStatus: scheduledSendStatus(report),
+    };
+  }), [reports, adminTimezone]);
+
   if (permissionsLoading) return <PageLoader />;
   if (!canViewReports) return <AccessDenied message="You don't have permission to view Auto Email Reports." />;
 
@@ -989,20 +1005,6 @@ export default function AutoEmailReports() {
     }
   };
 
-  const tableRows = useMemo(() => reports.map((report) => {
-    const contentTypes = reportContentTypes(report);
-    const contentLabels = [
-      contentTypes.includes('attendance') && 'Attendance',
-      contentTypes.includes('incidents') && `Incidents (${report.incidentTypes?.length || 0}) · ${report.pdfLayout === 'grid' ? 'Grid' : 'List'}`,
-    ].filter(Boolean);
-    return {
-      ...report,
-      frequencyLabel: frequencyLabel(report.schedule, report.timezone || adminTimezone),
-      recipientsLabel: recipientsLabel(report.recipients),
-      contentLabel: `${contentLabels.join(' + ')} · ${formatsLabel(report.formats)}`,
-      sendStatus: scheduledSendStatus(report),
-    };
-  }), [reports, adminTimezone]);
   const historyReport = historyTarget && (reports.find((report) => report._id === historyTarget._id) || historyTarget);
 
   return (

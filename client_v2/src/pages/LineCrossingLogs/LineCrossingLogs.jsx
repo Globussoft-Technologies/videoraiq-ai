@@ -180,7 +180,7 @@ function statCard(label, value, sub, Icon, color = STAT_COLOR) {
   );
 }
 
-function movementStatCard({ kind, value, rows, dropdownOpen, onToggle }) {
+function MovementStatCard({ kind, value, rows, dropdownOpen, onToggle }) {
   const wrapRef = useRef(null);
   const isEntry = kind === 'entry';
   const color = isEntry ? '#10b981' : '#ef4444';
@@ -1183,20 +1183,20 @@ export default function LineCrossingLogs() {
       <section style={{ background: 'var(--bg1)', border: '1px solid var(--bd)', borderRadius: 12, padding: 12 }}>
         <div style={{ fontSize: 13, fontWeight: 900, color: 'var(--tx)', marginBottom: 8 }}>People Movement</div>
         <div className="vq-lcl-movement-grid">
-          {movementStatCard({
-            kind: 'entry',
-            value: movementStats.totalEntry,
-            rows: entryRows,
-            dropdownOpen: movementDropdown === 'entry',
-            onToggle: () => setMovementDropdown((current) => (current === 'entry' ? null : 'entry')),
-          })}
-          {movementStatCard({
-            kind: 'exit',
-            value: movementStats.totalExit,
-            rows: exitRows,
-            dropdownOpen: movementDropdown === 'exit',
-            onToggle: () => setMovementDropdown((current) => (current === 'exit' ? null : 'exit')),
-          })}
+          <MovementStatCard
+            kind="entry"
+            value={movementStats.totalEntry}
+            rows={entryRows}
+            dropdownOpen={movementDropdown === 'entry'}
+            onToggle={() => setMovementDropdown((current) => (current === 'entry' ? null : 'entry'))}
+          />
+          <MovementStatCard
+            kind="exit"
+            value={movementStats.totalExit}
+            rows={exitRows}
+            dropdownOpen={movementDropdown === 'exit'}
+            onToggle={() => setMovementDropdown((current) => (current === 'exit' ? null : 'exit'))}
+          />
           <div style={{ minWidth: 0, height: '100%' }}>
             {movementTotalCard(movementStats.net)}
           </div>

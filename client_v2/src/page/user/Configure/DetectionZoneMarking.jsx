@@ -46,7 +46,7 @@ import { PIT_BARRICADE_SETTING, pitBarricadeZoneErrors, pitBarricadeZoneOptions 
 import { LIGHTING_SETTING_TYPE, lightingZoneSettings, lightingZoneErrors, lightingZonePayload } from '../../../helpers/lightingDetection';
 import { HYGIENE_SETTING_TYPE, hygieneZoneSettings, hygieneZoneErrors, hygieneZonePayload } from '../../../helpers/hygieneDetection';
 import { EMOTION_SETTING_TYPE, emotionZoneSettings, emotionAlertGroupsError } from '../../../helpers/emotionDetection';
-import { MACHINE_OPS_SETTING_TYPE, ROLLER_MACHINE_TYPE, nextMachineOpsZone, machineOpsMachines, groupMachineOpsZones, machineOpsId, machineOpsSharedZones } from '../../../helpers/machineOpsDetection?v=roller-export-1';
+import { MACHINE_OPS_SETTING_TYPE, ROLLER_MACHINE_TYPE, nextMachineOpsZone, machineOpsMachines, groupMachineOpsZones, machineOpsId, machineOpsSharedZones } from '../../../helpers/machineOpsDetection';
 import { GENDER_AGE_SETTING_TYPE, genderAgeZoneSettings } from '../../../helpers/genderAgeDetection';
 import { CASH_MOVEMENT_SETTING, CASH_ZONE_ROLE_LABELS } from '../../../helpers/cashMovement';
 import {
