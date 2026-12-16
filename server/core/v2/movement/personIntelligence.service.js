@@ -10,6 +10,7 @@ import { resolveAdminEndpoints } from "../../../utils/adminEndpoints.js";
 import { aiAuthHeaders } from "../../../utils/aiAuthHeaders.js";
 import { getMovementHistoryAccess, movementCameraNames, summarizeDay } from "./movement.service.js";
 import { IntelligenceDeletion, IntelligenceMerge, IntelligenceVisit } from "./personIntelligence.model.js";
+import { PersonIntelligenceIncident } from "../../v1/incidents/incidents.model.js";
 
 const id = Joi.string().hex().length(24).lowercase();
 const personId = Joi.alternatives().try(id, Joi.string().pattern(/^P-\d{4,}$/).max(64));
@@ -28,6 +29,8 @@ const visitSchema = Joi.object({
   status: Joi.string().valid("open", "closed", "cancelled").required(),
   source: Joi.string().valid("FACE", "BODY").required(), score: Joi.number().min(0).max(1).required(),
   images: Joi.object({ face: imageUrl, person: imageUrl, frame: imageUrl }),
+  // DS tags every visit with its detector (always "personTrackingIntelligence"); optional for older workers.
+  detectionName: Joi.string().trim().max(100),
 }).required();
 const mergeSchema = Joi.object({
   adminId: id.required(), mergeId: uuid.required(), fromUserId: personId.required(),
@@ -81,6 +84,32 @@ async function deletedVisit(adminId, userId, start) {
   return IntelligenceDeletion.exists({ adminId, userId, at: { $gte: start } });
 }
 
+// Mirror a stored visit into the Incident Center so it has its own Person Intelligence filter.
+// Built from the saved visit, so it always carries the newest photos. Written straight to the
+// model rather than through incident creation, so it is a record and never sends alerts.
+async function syncVisitIncident(adminId, visitId, ownerUserId) {
+  const visit = await IntelligenceVisit.findOne({ adminId, visitId }).lean();
+  if (!visit || visit.status === "cancelled") {
+    await PersonIntelligenceIncident.deleteOne({ adminId, visitId });
+    return;
+  }
+  const images = visit.images || {};
+  const update = { $set: {
+    timeOfIncident: visit.start, playBackTime: visit.start, visitEnd: visit.end,
+    Image: images.frame || images.person || images.face || null, images,
+    cameraId: String(visit.cameraId), channelId: visit.cameraId, nvrId: visit.nvrId, userId: String(ownerUserId),
+    severity: "info", incidentName: "Person Intelligence", description: `${visit.personName} seen`,
+    personId: visit.userId, personName: visit.personName, personType: visit.personType,
+    source: visit.source, detectionName: visit.detectionName,
+  } };
+  try {
+    await PersonIntelligenceIncident.updateOne({ adminId, visitId }, update, { upsert: true });
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+    await PersonIntelligenceIncident.updateOne({ adminId, visitId }, update);
+  }
+}
+
 // Visits retain the identity received at their highest sequence. Resolving the alias
 // when reading makes the move atomic across history and applies it to late deliveries.
 export async function saveIntelligenceVisit(req, res, next) {
@@ -96,6 +125,8 @@ export async function saveIntelligenceVisit(req, res, next) {
 
     if (await deletedVisit(adminId, latest.userId, latest.start)) return res.json({ success: true });
     const filter = { adminId, visitId, seq: { $lt: seq } };
+    // Photos arrive in a later message (higher seq) than the first one. Only non-empty URLs are written,
+    // so a newer message's photos replace older ones while an empty "" (e.g. no face seen) never erases one.
     const photos = Object.fromEntries(Object.entries(images).filter(([, url]) => url).map(([key, url]) => [`images.${key}`, url]));
     const update = { $set: { seq, cameraId, nvrId, ...latest, ...photos } };
     try {
@@ -107,6 +138,7 @@ export async function saveIntelligenceVisit(req, res, next) {
     if (await deletedVisit(adminId, latest.userId, latest.start)) {
       await IntelligenceVisit.deleteOne({ adminId, visitId, seq, userId: latest.userId });
     }
+    await syncVisitIncident(adminId, visitId, owner.user_id);
     return res.json({ success: true });
   } catch (error) {
     return next(error);
@@ -269,6 +301,7 @@ export async function deleteIntelligencePerson(req, res, next) {
       updateOne: { filter: { adminId, userId: id }, update: { $max: { at } }, upsert: true },
     })));
     await IntelligenceVisit.deleteMany({ adminId, userId: { $in: ids }, start: { $lte: at } });
+    await PersonIntelligenceIncident.deleteMany({ adminId, personId: { $in: ids }, timeOfIncident: { $lte: at } });
     return res.json(data);
   } catch (error) {
     if (axios.isAxiosError(error)) return fail(res, 503, "Deletion is temporarily unavailable");

@@ -296,7 +296,6 @@ export default function MovementHistory() {
   const mode = hasLinkedPerson ? ANONYMOUS_TRACKING : snapshotJourney ? snapshotMode : selectedMode;
   const intelligence = mode === PERSON_INTELLIGENCE;
   const [photoMatch, setPhotoMatch] = useState(null);
-  const [deletingPerson, setDeletingPerson] = useState(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const activeMatch = intelligence ? photoMatch : null;
   const clearLinkedPerson = () => {
@@ -562,9 +561,12 @@ export default function MovementHistory() {
     const [url] = snapshotUrls(visit.images);
     return url ? [{ visitId: visit.visitId, url }] : [];
   });
-  const previewIndex = preview ? previewVisits.findIndex(visit => visit.visitId === preview.visitId) : -1;
+  // A profile photo is not a sighting; it anchors to the person's first sighting so next/previous still work.
+  const previewIndex = preview ? previewVisits.findIndex(visit => visit.visitId === (preview.visitId ?? preview.anchorVisitId)) : -1;
   const movePreview = offset => {
-    const next = previewIndex >= 0 ? previewVisits[previewIndex + offset] : null;
+    // From a profile photo, Next opens the anchor sighting itself rather than skipping it.
+    const step = preview?.profileName && offset > 0 ? 0 : offset;
+    const next = previewIndex >= 0 ? previewVisits[previewIndex + step] : null;
     if (next) setPreview(next);
   };
   const closePreview = () => {
@@ -627,20 +629,6 @@ export default function MovementHistory() {
       setSearchQuery('');
     }
     setMode(value);
-  };
-  const deletePerson = async (userId, name) => {
-    if (!window.confirm(`Delete ${name} and their Person Intelligence visits?`)) return;
-    setDeletingPerson(userId);
-    try {
-      await api.post('/person-intelligence/delete', { userId }, { timeout: MOVEMENT_REQUEST_TIMEOUT_MS });
-      toast.success('Person deleted');
-      setPhotoMatch(current => current && current === activeMatch ? null : current);
-      setRefreshVersion(version => version + 1);
-    } catch {
-      toast.error('Could not delete this person. Try again.');
-    } finally {
-      setDeletingPerson(null);
-    }
   };
 
   return (
@@ -950,9 +938,9 @@ export default function MovementHistory() {
                 const name = first.employeeName || data.personName || (intelligence ? first.employeeId : employeeName(employee));
                 const profilePhoto = first.employeeProfilePhoto || (!intelligence && employee?.profilePics?.find(Boolean));
                 const unknown = first.personType === 'unknown';
-                const unknownPhoto = sightings.find(visit => visit.images?.face)?.images.face
-                  || sightings.find(visit => visit.images?.person)?.images.person;
-                const avatarUrls = unknown ? [unknownPhoto].filter(Boolean) : [...new Set([
+                // Unregistered people have no profile photo: try every face, body and frame snapshot,
+                // newest first, so one broken link does not leave the avatar blank.
+                const avatarUrls = unknown ? [...new Set([...sightings].reverse().flatMap(visit => snapshotUrls(visit.images)).map(mediaUrl))] : [...new Set([
                   ...(profilePhoto ? [mediaUrl(profilePhoto)] : []),
                   ...[...sightings].reverse().flatMap(visit => snapshotUrls(visit.images)),
                 ].filter(Boolean))];
@@ -993,7 +981,10 @@ export default function MovementHistory() {
                 return (
                   <li key={first.employeeKey} className={`rounded-2xl border bg-[var(--bg1solid)] ${activeMatch ? 'ring-2 ring-violet-500' : ''} ${expanded ? 'border-violet-300 shadow-lg shadow-violet-500/10 dark:border-violet-500/55' : 'border-[var(--bd)]'}`}>
                     <div className={`flex min-w-0 items-center gap-3 rounded-2xl px-3 sm:px-4 ${expanded ? 'bg-violet-100/65 dark:bg-violet-500/15' : 'hover:bg-[var(--bg2)]'}`}>
-                      <EmployeeAvatar key={JSON.stringify(avatarUrls)} name={name} urls={avatarUrls} onPreview={(url, name) => setPreview({ url, profileName: name })} />
+                      <EmployeeAvatar key={JSON.stringify(avatarUrls)} name={name} urls={avatarUrls} onPreview={(url, name) => {
+                        const match = sightings.find(visit => snapshotUrls(visit.images).some(src => src === url || mediaUrl(src) === url));
+                        setPreview(match ? { visitId: match.visitId, url } : { url, profileName: name, anchorVisitId: sightings[0]?.visitId });
+                      }} />
                     <button type="button" aria-expanded={expanded} aria-disabled={Boolean(activeMatch)} onClick={() => { if (!activeMatch) toggleEmployee(first.employeeKey); }} className="grid min-h-16 min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-xl py-3 text-left focus-visible:outline-2 focus-visible:outline-violet-500 sm:min-h-[76px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto_20px]">
                       <span className="min-w-0">
                         <strong className="block break-words text-sm text-[var(--tx)]">{name}</strong>
@@ -1034,12 +1025,6 @@ export default function MovementHistory() {
                               className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border border-violet-200 bg-white text-violet-700 hover:bg-violet-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500 dark:border-violet-500/40 dark:bg-violet-500/10 dark:text-violet-200 dark:hover:bg-violet-500/25">
                               <ArrowUpRight size={15} aria-hidden="true" />
                             </button>}
-                            {intelligence && data.canDelete && (
-                              <button type="button" disabled={Boolean(deletingPerson)} onClick={() => deletePerson(first.employeeId, name)}
-                                className="rounded-lg border border-rose-300 px-2 py-1 text-xs font-semibold text-rose-700 disabled:opacity-50 dark:text-rose-300">
-                                {deletingPerson === first.employeeId ? 'Deleting…' : 'Delete person'}
-                              </button>
-                            )}
                           </div>
 
                           {!cameraActivityCollapsed && (
@@ -1144,8 +1129,8 @@ export default function MovementHistory() {
           previewImage={preview?.url}
           imageKey={preview?.visitId}
           onClose={closePreview}
-          onPrevious={preview?.profileName ? undefined : () => movePreview(-1)}
-          onNext={preview?.profileName ? undefined : () => movePreview(1)}
+          onPrevious={() => movePreview(-1)}
+          onNext={() => movePreview(1)}
           hasPrevious={previewIndex > 0}
           hasNext={previewIndex >= 0 && previewIndex < previewVisits.length - 1}
           position={previewIndex + 1}

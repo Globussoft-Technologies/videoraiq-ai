@@ -16,6 +16,7 @@ const visitSchema = new mongoose.Schema({
   source: String,
   score: Number,
   images: { face: String, person: String, frame: String },
+  detectionName: String,
 }, { timestamps: true });
 
 visitSchema.index({ adminId: 1, visitId: 1 }, { unique: true });

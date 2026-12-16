@@ -2,9 +2,10 @@ import { useDetectionLabels } from '@/context/DetectionDisplayNamesContext';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
+import { useLogsConfig } from '../../../context/LogsConfigContext';
 import moment from 'moment-timezone';
 import { useTimezone } from '@/context/TimezoneContext';
-import { Search, X, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowUpDown, ArrowUp, ArrowDown, SlidersHorizontal, Maximize2, Minimize2, Flag, Trash2, Check, Clock, Car, Building2, CalendarClock, Hash, Server, Video, Minus, Plus, RotateCcw, LayoutGrid, List, FileText, FileSpreadsheet, Loader2, ImageOff, PlayCircle } from 'lucide-react';
+import { Search, X, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowUpDown, ArrowUp, ArrowDown, SlidersHorizontal, Maximize2, Minimize2, Flag, Trash2, Check, Clock, Car, Building2, CalendarClock, Hash, Server, Video, Minus, Plus, RotateCcw, LayoutGrid, List, FileText, FileSpreadsheet, Loader2, ImageOff, PlayCircle, ShieldCheck, EyeOff, ScanFace } from 'lucide-react';
 import { toast } from 'sonner';
 import { AsyncBoundary } from '../../../components/States';
 import DraggableZoomControls from '../../../components/DraggableZoomControls';
@@ -53,6 +54,19 @@ const DOOR_ACCESS_MODES = [
   { value: 'authorizedAccess', label: 'Authorized Access' },
   { value: 'doorAccessUnauthorized', label: 'Unauthorized Access' },
 ];
+// Person Movement groups incidents by tracking mode, like Door Access. Each mode maps to the incident
+// types it raises: "without face auth" raises Potential Theft, and Person Intelligence visits are
+// mirrored in as records by the server. Face-auth movement only records visits in Movement History.
+const PERSON_MOVEMENT_FILTER = 'personMovement';
+const PERSON_INTELLIGENCE_INCIDENT = 'personTrackingIntelligenceSettings';
+const NO_MOVEMENT_INCIDENTS = 'personMovementNoIncidents'; // matches no incident, so the list is empty
+const PERSON_MOVEMENT_MODES = [
+  { value: 'all', label: 'All', incidentTypes: ['potentialTheft', PERSON_INTELLIGENCE_INCIDENT] },
+  { value: 'faceAuth', label: 'With face auth', Icon: ShieldCheck, incidentTypes: [] },
+  { value: 'noFaceAuth', label: 'Without face auth', Icon: EyeOff, incidentTypes: ['potentialTheft'] },
+  { value: 'intelligence', label: 'Person Intelligence', Icon: ScanFace, incidentTypes: [PERSON_INTELLIGENCE_INCIDENT] },
+];
+const PERSON_MOVEMENT_INCIDENT_TYPES = ['potentialTheft', PERSON_INTELLIGENCE_INCIDENT];
 const INCIDENT_LIST_DETAILS = {
   [CASH_MOVEMENT_INCIDENT]: [
     { field: 'zone', label: 'Zone Name', width: 145 },
@@ -1778,6 +1792,8 @@ export default function IncidentCenter() {
   const [navFailedAt, setNavFailedAt] = useState(0);
   const [detTypes, setDetTypes] = useState(() => new Set());
   const [doorAccessMode, setDoorAccessMode] = useState('all');
+  const [movementMode, setMovementMode] = useState('all');
+  const { logs: logsConfig } = useLogsConfig();
   const [stockMode, setStockMode] = useState('');
   const [zoneRole, setZoneRole] = useState('');
   const showsStockMode = detTypes.has(STOCK_INCIDENT_TYPE);
@@ -1877,6 +1893,10 @@ export default function IncidentCenter() {
     if (ctxLoc)            f.location           = ctxLoc;
     if (detTypes.size) {
       f.incidentTypeFilter = [...detTypes].flatMap(type => {
+        if (type === PERSON_MOVEMENT_FILTER) {
+          const { incidentTypes } = PERSON_MOVEMENT_MODES.find(mode => mode.value === movementMode);
+          return incidentTypes.length ? incidentTypes : NO_MOVEMENT_INCIDENTS;
+        }
         if (type !== DOOR_ACCESS_FILTER) return type === 'unauthorizedAccess' ? 'incidentCenterIntrusion' : type;
         return doorAccessMode === 'all' ? DOOR_ACCESS_MODES.slice(1).map(mode => mode.value) : doorAccessMode;
       });
@@ -1916,7 +1936,7 @@ export default function IncidentCenter() {
       if (utcTo) f.toTime = utcTo;
     }
     return f;
-  }, [ctxLoc, detTypes, doorAccessMode, dateFrom, dateTo, nvrIds, channelIds, deptIds, locIds, sevSet, statusSet, showsVehicleControls, debouncedVehicleSearch, tagStatus, timeFrom, timeTo, timeRangeError, showsStockMode, stockMode, showsCashZoneRole, zoneRole]);
+  }, [ctxLoc, detTypes, doorAccessMode, movementMode, dateFrom, dateTo, nvrIds, channelIds, deptIds, locIds, sevSet, statusSet, showsVehicleControls, debouncedVehicleSearch, tagStatus, timeFrom, timeTo, timeRangeError, showsStockMode, stockMode, showsCashZoneRole, zoneRole]);
 
   const isResolvedView = statusSet.size === 1 && statusSet.has('resolved');
   const isReportedView = statusSet.size === 1 && statusSet.has('reported');
@@ -2556,6 +2576,7 @@ export default function IncidentCenter() {
   const clearAll = useCallback(() => {
     setDetTypes(new Set());
     setDoorAccessMode('all');
+    setMovementMode('all');
     setStockMode('');
     setZoneRole('');
     setSevSet(new Set()); setStatusSet(new Set());
@@ -2617,15 +2638,19 @@ export default function IncidentCenter() {
     const raw = Array.isArray(types.data) ? types.data : [];
     const options = raw.flatMap((t) => {
       const v = t.incidentType || t.type || t.value || t;
-      if ([DOOR_ACCESS_FILTER, 'authorizedAccess', 'doorAccessUnauthorized'].includes(v)) return [];
+      if ([DOOR_ACCESS_FILTER, 'authorizedAccess', 'doorAccessUnauthorized', ...PERSON_MOVEMENT_INCIDENT_TYPES].includes(v)) return [];
       if (v === 'unauthorizedAccess') return { value: v, label: 'Intrusion Detection' };
       return { value: v, label: labels.label(v) };
     });
     if (raw.some(type => type.incidentType === 'doorAccess' || type.incidentType === 'authorizedAccess' || type.incidentType === 'doorAccessUnauthorized')) {
       options.push({ value: DOOR_ACCESS_FILTER, label: 'Door Access' });
     }
+    if (logsConfig?.movementLogs || raw.some(type => PERSON_MOVEMENT_INCIDENT_TYPES.includes(type.incidentType || type.type || type.value || type))) {
+      options.push({ value: PERSON_MOVEMENT_FILTER, label: 'Person Movement' });
+    }
     return options;
-  }, [types.data, labels]);
+  }, [types.data, labels, logsConfig?.movementLogs]);
+  const movementModeInfo = detTypes.has(PERSON_MOVEMENT_FILTER) ? PERSON_MOVEMENT_MODES.find(mode => mode.value === movementMode) : null;
 
   return (
     <div ref={pageRef} className="vq-inc-page" style={{ padding: '22px 24px', display: 'flex', flexDirection: 'column', gap: 20, background: 'var(--bg0)', minHeight: '100%', overflow: isPageFS ? 'auto' : undefined }}>
@@ -2727,6 +2752,7 @@ export default function IncidentCenter() {
           onChange={(next) => {
             setDetTypes(next);
             if (!next.has(DOOR_ACCESS_FILTER)) setDoorAccessMode('all');
+            if (!next.has(PERSON_MOVEMENT_FILTER)) setMovementMode('all');
             if (!next.has(STOCK_INCIDENT_TYPE)) setStockMode('');
             if (!next.has(CASH_MOVEMENT_INCIDENT)) setZoneRole('');
             setPage(0);
@@ -2741,6 +2767,20 @@ export default function IncidentCenter() {
                 className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold ${doorAccessMode === value
                   ? 'bg-[var(--blue)] text-white'
                   : 'text-[var(--tx2)] hover:bg-[var(--bg3)]'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {movementModeInfo && (
+          <div role="group" aria-label="Person Movement tracking mode" className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--bd)] bg-[var(--bg2)] p-1">
+            {PERSON_MOVEMENT_MODES.map(({ value, label, Icon }) => (
+              <button key={value} type="button" aria-pressed={movementMode === value}
+                onClick={() => { setMovementMode(value); setPage(0); }}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold ${movementMode === value
+                  ? 'bg-[var(--blue)] text-white'
+                  : 'text-[var(--tx2)] hover:bg-[var(--bg3)]'}`}>
+                {Icon && <Icon size={14} aria-hidden="true" />}
                 {label}
               </button>
             ))}

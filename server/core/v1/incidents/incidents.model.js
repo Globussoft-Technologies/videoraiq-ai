@@ -1073,6 +1073,25 @@ const PersonSittingOnCanIncident = Incident.discriminator('personSittingOnCan', 
   currentStatus: { type: String, enum: ['DETECTED'], default: 'DETECTED' },
   count: { type: Number, required: true, min: 1, max: 3 },
 }));
+// Person Intelligence visits mirrored into the Incident Center as records (severity "info"), one per visit.
+// The incident type is the setting type, so licensing and log filters already recognise it.
+const personIntelligenceSchema = new Schema({
+  adminId: { type: Schema.Types.ObjectId, ref: 'Admin', required: true },
+  visitId: { type: String, required: true },
+  personId: String,
+  personName: String,
+  personType: { type: String, enum: ['registered', 'unknown'] },
+  source: { type: String, enum: ['FACE', 'BODY'] },
+  detectionName: String,
+  images: { face: String, person: String, frame: String },
+  visitEnd: Date,
+});
+personIntelligenceSchema.index({ adminId: 1, visitId: 1 }, {
+  unique: true, partialFilterExpression: { incidentType: 'personTrackingIntelligenceSettings' },
+});
+// Model name differs from the stored type: a detection-settings model already owns that name.
+const PersonIntelligenceIncident = Incident.discriminator('PersonIntelligenceIncident', personIntelligenceSchema, 'personTrackingIntelligenceSettings');
+
 const SuspendedLoadIncident = Incident.discriminator('personUnderSuspendedLoad', new Schema({
   adminId: { type: Schema.Types.ObjectId, ref: 'Admin' },
   zoneName: String,
@@ -1090,6 +1109,7 @@ export  {
   GenderAgeDetectionIncident,
   MachinePersonAbsenceIncident,
   PotentialTheftIncident,
+  PersonIntelligenceIncident,
   MachineOpsDetectionIncident,
   GenderAgeCountIncident,
   EmotionDetectionIncident,
