@@ -1,5 +1,4 @@
-// Local-only browser verification. Mocks health responses inside an isolated
-// Chromium session; it never stops a service or changes backend data.
+// Local-only browser verification of the 404 screen and render failures.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -29,10 +28,9 @@ async function main() {
     await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
     let id = 0;
     const pending = new Map();
-    let health = 'healthy';
     let crash = false;
     let providerCrash = false;
-    let requests = 0;
+    const consoleErrors = [];
     send = (method, params = {}) => new Promise((resolve, reject) => {
       const next = ++id;
       const timeout = setTimeout(() => { pending.delete(next); reject(Error(`CDP timeout: ${method}`)); }, 15000);
@@ -44,17 +42,14 @@ async function main() {
       if (pending.has(message.id)) {
         const item = pending.get(message.id); pending.delete(message.id); clearTimeout(item.timeout);
         message.error ? item.reject(Error(message.error.message)) : item.resolve(message.result);
+      } else if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') {
+        consoleErrors.push(...message.params.args.map(arg => arg.description ?? arg.value));
+      } else if (message.method === 'Runtime.exceptionThrown') {
+        consoleErrors.push(message.params.exceptionDetails.exception?.description);
       } else if (message.method === 'Fetch.requestPaused') {
         const { requestId, request } = message.params;
         try {
-          if (new URL(request.url).pathname.endsWith('/health')) {
-            requests++;
-            const status = health === 'healthy' ? 200 : health === 'permission' ? 403 : 503;
-            const body = health === 'healthy' ? { status: 'ok' } : health === 'maintenance' ? { code: 'MAINTENANCE_MODE' } : {};
-            await send('Fetch.fulfillRequest', { requestId, responseCode: status, responseHeaders: [
-              { name: 'Content-Type', value: 'application/json' }, { name: 'Access-Control-Allow-Origin', value: '*' },
-            ], body: Buffer.from(JSON.stringify(body)).toString('base64') });
-          } else if (providerCrash && request.url.includes('/src/context/AuthContext.jsx')) {
+          if (providerCrash && request.url.includes('/src/context/AuthContext.jsx')) {
             await send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/javascript' }],
               body: Buffer.from('export function AuthProvider(){throw new Error("PRIVATE_PROVIDER_ERROR");} export function useAuth(){return {};}').toString('base64') });
           } else if (crash && request.url.includes('/src/page/user/Users/UserForm.jsx')) {
@@ -86,71 +81,40 @@ async function main() {
       const page = await evaluate('JSON.stringify({url:location.href,text:document.body.innerText.slice(0,1200)})');
       throw Error(`Timed out: ${label}; ${page}`);
     };
-    const checkHealth = async () => {
-      const previous = requests;
-      await evaluate('window.dispatchEvent(new Event("focus"))');
-      for (let i = 0; i < 40 && requests === previous; i++) await sleep(100);
-      assert.ok(requests > previous, 'focus triggered a health probe');
-      await sleep(150);
+    const checkBlankCrash = async (errorText, label) => {
+      for (let i = 0; i < 100 && !consoleErrors.some(error => String(error).includes(errorText)); i++) {
+        await sleep(150);
+      }
+      assert.ok(consoleErrors.some(error => String(error).includes(errorText)), `${label} logged in DevTools`);
+      await waitFor('document.querySelector("#root")?.innerText.trim() === "" && !document.querySelector(".vq-fallback, input")', label);
     };
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Network.enable');
     await send('Network.setCacheDisabled', { cacheDisabled: true });
-    await send('Fetch.enable', { patterns: [{ urlPattern: '*/health' }, { urlPattern: '*src/page/user/Users/UserForm.jsx*' }, { urlPattern: '*src/context/AuthContext.jsx*' }] });
-    // Avoid a poll racing the intentionally sequenced focus checks.
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'const originalInterval=window.setInterval;window.setInterval=(fn,ms,...args)=>originalInterval(fn,ms===10000?600000:ms,...args);' });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*src/page/user/Users/UserForm.jsx*' }, { urlPattern: '*src/context/AuthContext.jsx*' }] });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('vq-theme', ${JSON.stringify(theme)}); } catch {}` });
     await send('Page.navigate', { url: `${base}/this-route-does-not-exist-fallback-test` });
     await waitFor('document.querySelector(".vq-fallback[data-state=not-found]")', '404 fallback');
-    assert.equal(requests, 0, 'unknown URLs do not start health polling');
     console.log('PASS: unknown URLs show the full-screen 404');
     await send('Page.navigate', { url: `${base}/admin-login` });
     await waitFor('document.querySelector("input") && !document.querySelector(".vq-fallback")', 'normal login');
-    await sleep(400);
-    await evaluate('window.__fallbackDraftInput=document.querySelector("input");window.__fallbackDraftInput.value="local-test-draft"');
-    health = 'unavailable';
-    await checkHealth(); await checkHealth();
-    assert.equal(await evaluate('Boolean(document.querySelector(".vq-fallback"))'), false, 'two failures are tolerated');
-    await checkHealth();
-    await waitFor('document.querySelector(".vq-fallback[data-state=unavailable]")', 'outage fallback');
-    assert.equal(await evaluate('location.pathname'), '/admin-login');
-    console.log('PASS: repeated health failures show service unavailable without redirecting');
-    health = 'healthy'; await checkHealth();
-    await waitFor('!document.querySelector(".vq-fallback")', 'outage recovery');
-    assert.equal(await evaluate('document.querySelector("input")===window.__fallbackDraftInput && window.__fallbackDraftInput.value==="local-test-draft"'), true);
-    console.log('PASS: recovery preserves the original page and draft');
-    health = 'maintenance'; await checkHealth();
-    await waitFor('document.querySelector(".vq-fallback[data-state=maintenance]")', 'maintenance fallback');
-    health = 'healthy'; await checkHealth();
-    await waitFor('!document.querySelector(".vq-fallback")', 'maintenance recovery');
-    console.log('PASS: explicit maintenance and recovery');
-    health = 'permission'; await checkHealth(); await checkHealth(); await checkHealth();
-    assert.equal(await evaluate('Boolean(document.querySelector(".vq-fallback"))'), false);
-    console.log('PASS: permission failures are not treated as service outages');
-    health = 'healthy'; crash = true;
+    crash = true;
     await send('Page.reload');
-    await waitFor('document.querySelector(".vq-fallback-screen > [role=alert]")', 'rendering crash fallback');
-    assert.equal(await evaluate('Boolean(document.querySelector(".vq-fallback[data-state=error]"))'), false);
-    assert.equal(await evaluate('document.body.innerText.includes("PRIVATE_TEST_ERROR")'), false);
-    console.log('PASS: rendering crash shows the generic error without exposing details');
+    await checkBlankCrash('PRIVATE_TEST_ERROR', 'route render crash leaves the page blank');
+    console.log('PASS: route render crash leaves the page blank');
     crash = false;
-    await evaluate('document.querySelector(".vq-fallback-screen > [role=alert] button").click()');
-    await waitFor('document.querySelector("input") && !document.querySelector(".vq-fallback")', 'retry reload');
-    console.log('PASS: Retry restores the original route after a crash');
+    await send('Page.reload');
+    await waitFor('document.querySelector("input") && !document.querySelector(".vq-fallback")', 'manual reload');
+    console.log('PASS: a manual reload renders the page once the error is gone');
     providerCrash = true;
     await send('Page.reload');
-    await waitFor('document.querySelector(".vq-fallback-screen > [role=alert]")', 'provider crash fallback');
-    assert.equal(await evaluate('document.body.innerText.includes("PRIVATE_PROVIDER_ERROR")'), false);
+    await checkBlankCrash('PRIVATE_PROVIDER_ERROR', 'provider crash leaves the page blank');
     providerCrash = false;
-    await evaluate('document.querySelector(".vq-fallback-screen > [role=alert] button").click()');
+    await send('Page.reload');
     await waitFor('document.querySelector("input") && !document.querySelector(".vq-fallback")', 'provider crash recovery');
-    console.log('PASS: crashes outside the router also show the fallback and recover on Retry');
-    await send('Page.navigate', { url: `${base}/dev/fallback-crash` });
-    await waitFor('document.querySelector(".vq-fallback-screen > [role=alert]")', 'intentional local crash route');
-    assert.equal(await evaluate('location.pathname'), '/dev/fallback-crash');
-    console.log('PASS: temporary development crash route reaches the real error fallback');
-    console.log(`PASS: ${theme} dashboard preference and logo preserved across every fallback state`);
+    console.log('PASS: provider crash leaves the page blank and recovers on reload once the error is gone');
+    console.log(`PASS: ${theme} theme and logo preserved on the 404 page`);
     await send('Browser.close').catch(() => {});
   } finally {
     ws?.close();

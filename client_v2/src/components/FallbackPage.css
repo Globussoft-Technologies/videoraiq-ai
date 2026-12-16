@@ -1,7 +1,5 @@
 .vq-fallback-screen { width: 100%; min-height: 100vh; min-height: 100dvh; background: var(--appbg); }
 .vq-fallback { --fallback-accent: var(--blue); position: relative; isolation: isolate; width: 100%; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; color: var(--tx); font-family: var(--ui); }
-.vq-fallback[data-state='error'], .vq-fallback[data-state='maintenance'] { --fallback-accent: var(--warn-ink); }
-.vq-fallback[data-state='unavailable'] { --fallback-accent: var(--crit-ink); }
 .vq-fallback::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 46px 46px; }
 .vq-fallback__topline, .vq-fallback__footer { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 0 44px; color: var(--tx2); }
 .vq-fallback__topline { flex: 0 0 80px; border-bottom: 1px solid var(--bd); }
@@ -21,7 +19,7 @@
 .vq-fallback p { color: var(--tx2); font-size: 17px; line-height: 1.65; max-width: 440px; margin: 0; }
 .vq-fallback__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .vq-fallback__button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; padding: 14px 22px; min-height: 48px; border-radius: 12px; border: 1px solid transparent; background: var(--vq-brand-gradient, linear-gradient(135deg, var(--blue), #7c5cf0)); color: #fff; font: 600 14px var(--disp); cursor: pointer; text-decoration: none; transition: transform .2s, box-shadow .2s; }
-.vq-fallback__button--secondary, .vq-fallback__secondary .vq-fallback__button { background: var(--bg2); border-color: var(--bd2); color: var(--tx); }
+.vq-fallback__button--secondary { background: var(--bg2); border-color: var(--bd2); color: var(--tx); }
 .vq-fallback__button:hover { transform: translateY(-2px); box-shadow: 0 8px 24px color-mix(in srgb, var(--blue) 20%, transparent); }
 .vq-fallback__button:focus-visible, .vq-fallback__brand:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
 .vq-fallback__button:disabled { opacity: .55; cursor: default; }
@@ -39,10 +37,6 @@
 .vq-fallback__state-icon .lk1 { animation: vq-fallback-link-left 3.2s ease-in-out infinite; }
 .vq-fallback__state-icon .lk2 { animation: vq-fallback-link-right 3.2s ease-in-out infinite; }
 .vq-fallback__state-icon .sp { animation: vq-fallback-spark 3.2s ease-in-out infinite; }
-.vq-fallback__state-icon .crack { stroke-dasharray: 1; animation: vq-fallback-crack 4s ease-in-out infinite; }
-.vq-fallback__state-icon .led1 { animation: vq-fallback-led 3s ease-in-out infinite; }
-.vq-fallback__state-icon .led2 { animation: vq-fallback-led 3s 1.5s ease-in-out infinite; }
-.vq-fallback__state-icon .sand { stroke-dasharray: 7; animation: vq-fallback-sand 3s ease-in-out infinite; }
 .vq-fallback__number { position: absolute; right: 20px; bottom: 18px; font: 500 24px var(--mono); color: var(--fallback-accent); }
 .vq-fallback__footer { min-height: 56px; border-top: 1px solid var(--bd); font-size: 12px; }
 .vq-fallback__footer > :first-child { font-family: var(--disp); font-weight: 600; }
@@ -52,9 +46,6 @@
 @keyframes vq-fallback-link-left { 35%, 65% { transform: translateX(-1.2px); } }
 @keyframes vq-fallback-link-right { 35%, 65% { transform: translateX(1.2px); } }
 @keyframes vq-fallback-spark { 0%, 100% { opacity: .2; } 35%, 65% { opacity: 1; } }
-@keyframes vq-fallback-crack { 0%, 100% { stroke-dashoffset: 0; } 50% { stroke-dashoffset: .65; } }
-@keyframes vq-fallback-led { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
-@keyframes vq-fallback-sand { 0%, 100% { stroke-dashoffset: 0; } 50% { stroke-dashoffset: 4; } }
 @media (max-width: 780px) {
   .vq-fallback__topline { flex-basis: 72px; padding: 0 22px; }
   .vq-fallback__content { grid-template-columns: minmax(0, 480px); gap: 42px; padding: 48px 24px; }
