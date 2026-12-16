@@ -5,6 +5,7 @@ import authRoutes from "../../core/v1/Auth/auth.routes.js";
 import incidentsRoutes from "../../core/v1/incidents/incidents.routes.js";
 import verifyToken from "../../middlewares/verifyToken.js";
 import { saveTrackedVisit } from "../../core/v2/movement/personTracking.service.js";
+import { saveIntelligenceMerge, saveIntelligenceVisit } from "../../core/v2/movement/personIntelligence.service.js";
 import { rejectAgentGatewayBypass } from "../../core/v2/agentActions/agentGateway.js";
 
 const rejectLegacyAgentMutation = (req, res, next) => {
@@ -58,6 +59,9 @@ router.use("/auth", authRoutes);
 router.use("/uploads", uploadRoutes);
 router.use("/incidents", verifyToken, incidentsRoutes);
 router.post("/person-tracking/visits", verifyToken, saveTrackedVisit);
+// The DS worker posts Person Intelligence events to v1, like person tracking; the dashboard reads them via /api/v2/person-intelligence.
+router.post("/person-intelligence/visits", verifyToken, saveIntelligenceVisit);
+router.post("/person-intelligence/merges", verifyToken, saveIntelligenceMerge);
 router.use("/alert", verifyToken, alertRoutes);
 router.use("/recipients", recipientsRoutes);
 router.use("/dashboard", verifyToken, dashboardRoutes);
