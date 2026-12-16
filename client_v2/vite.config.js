@@ -15,26 +15,12 @@ export default defineConfig(({ mode }) => {
     ...(serverHost ? { host: serverHost } : {}),
     ...(serverPort ? { port: Number(serverPort) } : {}),
     ...(allowedHosts ? { allowedHosts: [allowedHosts] } : {}),
-    // A cached dev module can reference a previous React dependency bundle.
-    headers: { 'Cache-Control': 'no-store' },
   },
 
   resolve: {
-    dedupe: ['react', 'react-dom'],
     alias: {
       '@': path.resolve(__dirname, 'src'),
     },
-  },
-
-  optimizeDeps: {
-    include: [
-      'react',
-      'react/jsx-runtime',
-      'react/jsx-dev-runtime',
-      'react-dom',
-      'react-dom/client',
-      'react-router-dom',
-    ],
   },
 
   esbuild: {
