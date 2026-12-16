@@ -29,6 +29,11 @@ const GRAPH_CARD_ACCENT = '#0b3b8f';
 const LINE_AUDIO_STORAGE_KEY = 'lineCrossingAudioMuted';
 const GRID_OPTIONS = [1, 2, 3, 4];
 
+function todayDateRange() {
+  const today = moment().tz(getConfiguredTimezone()).format('YYYY-MM-DD');
+  return { startDate: today, endDate: today };
+}
+
 function canViewLineCrossing(permissions) {
   const logs = permissions?.logs;
   if (!logs) return false;
@@ -560,15 +565,12 @@ export default function LineCrossingLogs() {
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resettingAnalytics, setResettingAnalytics] = useState(false);
   const [resetTarget, setResetTarget] = useState('date');
-  const [resetDraft, setResetDraft] = useState(() => {
-    const today = moment().tz(getConfiguredTimezone()).format('YYYY-MM-DD');
-    return { startDate: today, endDate: today, nvrIds: [], cameraIds: [] };
-  });
-  const [dateFilter, setDateFilter] = useState({ startDate: '', endDate: '' });
+  const [resetDraft, setResetDraft] = useState(() => ({ ...todayDateRange(), nvrIds: [], cameraIds: [] }));
+  const [dateFilter, setDateFilter] = useState(todayDateRange);
   const lineAudioMutedRef = useRef(true);
   const audioContextRef = useRef(null);
   const dragRef = useRef(null);
-  const filtersRef = useRef({ startDate: '', endDate: '', nvrIds: [], channelIds: [] });
+  const filtersRef = useRef({ ...dateFilter, nvrIds: [], channelIds: [] });
   const activeLogRequest = useRef(null);
 
   const canView = canViewLineCrossing(permissions);
@@ -1141,10 +1143,17 @@ export default function LineCrossingLogs() {
               maxDate={moment.tz(getConfiguredTimezone()).toDate()}
               startDate={dateFilter.startDate ? moment.tz(dateFilter.startDate, getConfiguredTimezone()).toDate() : null}
               endDate={dateFilter.endDate ? moment.tz(dateFilter.endDate, getConfiguredTimezone()).toDate() : null}
-              onRangeChange={({ start, end }) => setDateFilter({
-                startDate: start ? moment(start).tz(getConfiguredTimezone()).format('YYYY-MM-DD') : '',
-                endDate: end ? moment(end).tz(getConfiguredTimezone()).format('YYYY-MM-DD') : '',
-              })}
+              onRangeChange={({ start, end }) => {
+                if (!start) {
+                  setDateFilter(todayDateRange());
+                  return;
+                }
+                const timezone = getConfiguredTimezone();
+                setDateFilter({
+                  startDate: moment(start).tz(timezone).format('YYYY-MM-DD'),
+                  endDate: moment(end || start).tz(timezone).format('YYYY-MM-DD'),
+                });
+              }}
             />
           </div>
           <button
