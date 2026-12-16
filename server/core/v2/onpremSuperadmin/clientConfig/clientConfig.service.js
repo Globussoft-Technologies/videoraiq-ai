@@ -12,7 +12,8 @@ import { redis } from "../../../../utils/database.js";
 
 const PERSON_MOVEMENT = "personMovementSettings";
 const ANONYMOUS_MOVEMENT = "personTrackingNoFaceAuthSettings";
-const MOVEMENT_MODES = [PERSON_MOVEMENT, ANONYMOUS_MOVEMENT];
+const PERSON_INTELLIGENCE = "personTrackingIntelligenceSettings";
+const MOVEMENT_MODES = [PERSON_MOVEMENT, ANONYMOUS_MOVEMENT, PERSON_INTELLIGENCE];
 
 const MODULE_KEYS = {
   mattressMeasurement: [
@@ -66,7 +67,7 @@ class ClientConfigService {
 
       const byType = Object.fromEntries(existing.map((a) => [a.settingType, a]));
       const sharesMovementAllocation = !byType[ANONYMOUS_MOVEMENT] && byType[PERSON_MOVEMENT]?.enabled === true;
-      const enabledMovement = MOVEMENT_MODES.map(type => byType[type]).filter(row => row?.enabled);
+      const enabledMovement = [PERSON_MOVEMENT, ANONYMOUS_MOVEMENT].map(type => byType[type]).filter(row => row?.enabled);
       const movementUsage = liveChannels.filter(channel =>
         MOVEMENT_MODES.some(type => channel.detections?.[type]?.enabled === true)).length;
 
@@ -93,7 +94,8 @@ class ClientConfigService {
       const detections = catalog.detections.map(({ settingType, name, dsSupported }) => {
         const isMovement = settingType === PERSON_MOVEMENT;
         const isAnonymousMovement = settingType === ANONYMOUS_MOVEMENT;
-        const inheritsAllocation = sharesMovementAllocation && isAnonymousMovement;
+        const isIntelligence = settingType === PERSON_INTELLIGENCE;
+        const inheritsAllocation = isIntelligence || (sharesMovementAllocation && isAnonymousMovement);
         const a = inheritsAllocation ? byType[PERSON_MOVEMENT] : byType[settingType];
         return {
           settingType,
@@ -105,7 +107,7 @@ class ClientConfigService {
           enabled: isMovement ? enabledMovement.length > 0 : a?.enabled || false,
           camerasInUse: isMovement ? movementUsage : usageByType[settingType] || 0,
           ...(isMovement && byType[ANONYMOUS_MOVEMENT] ? { cameraModeAllocation: a?.cameraAllocation || 0 } : {}),
-          ...(isAnonymousMovement ? { allocationManagedBy: PERSON_MOVEMENT } : {}),
+          ...(isAnonymousMovement || isIntelligence ? { allocationManagedBy: PERSON_MOVEMENT } : {}),
           // false = the detection engine does not exist in DS, so licensing it
           // here would never result in anything running.
           dsSupported: dsSupported ?? null,
@@ -212,6 +214,9 @@ class ClientConfigService {
   async updateDetectionAllocation(req, res) {
     try {
       const { adminId, settingType } = req.params;
+      if (settingType === PERSON_INTELLIGENCE) {
+        return res.status(400).send(Response.userFailResp("Person Intelligence uses the Person Movement Detection allocation"));
+      }
       if (!mongoose.isValidObjectId(adminId)) {
         return res.status(400).send(Response.userFailResp("Invalid adminId"));
       }

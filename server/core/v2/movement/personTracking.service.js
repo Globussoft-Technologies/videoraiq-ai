@@ -125,7 +125,7 @@ export async function getTrackedPeople(req, res, next) {
       return res.status(400).json(Response.userFailResp("Invalid tracking date range"));
     }
     const searchPattern = search ? new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : null;
-    const trackingDays = { $gte: startDate, $lte: date };
+    const trackingDays = startDate === date ? date : { $gte: startDate, $lte: date };
     const scope = { ...scopeFor(access, date), trackingDate: trackingDays };
     const match = { ...scopeFor(access, date, value), trackingDate: trackingDays };
     const firstDay = dayInIst(startDate).startOf("day");
@@ -140,7 +140,7 @@ export async function getTrackedPeople(req, res, next) {
       start: { $max: ["$start", visitDayStart] },
       end: { $min: ["$end", { $add: [visitDayStart, 86_399_999] }] },
     } };
-    const [cameraRows, [grouped], liveRows, cameraBoundaries] = await Promise.all([
+    const [cameraRows, [grouped]] = await Promise.all([
       PersonTrackingVisit.aggregate([{ $match: scope }, { $sort: { end: -1 } }, {
         $group: { _id: "$cameraId", cameraName: { $first: "$cameraName" }, nvrId: { $first: "$nvrId" } },
       }]),
@@ -154,6 +154,8 @@ export async function getTrackedPeople(req, res, next) {
           snapshotUrl: { $first: "$snapshotUrl" },
           firstSeen: { $min: "$start" },
           lastSeen: { $max: "$end" },
+          firstVisit: { $min: { start: "$start", end: "$end", visitId: "$visitId", cameraId: "$cameraId", cameraName: "$cameraName" } },
+          lastVisit: { $max: { end: "$end", start: "$start", visitId: "$visitId", cameraId: "$cameraId", cameraName: "$cameraName" } },
           cameras: { $addToSet: "$cameraId" },
           isLive: { $max: { $cond: [{ $and: [{ $eq: ["$status", "open"] }, { $gte: ["$updatedAt", new Date(Date.now() - STALE_MS)] }] }, 1, 0] } },
           durationMs: { $sum: { $subtract: ["$end", "$start"] } },
@@ -173,10 +175,20 @@ export async function getTrackedPeople(req, res, next) {
           ],
         } },
       ]),
+    ]);
+    const rows = grouped?.people || [];
+    const pagePeople = { $in: rows.map(row => row._id) };
+    const nvrIds = [...new Set(cameraRows.map(row => String(row.nvrId)).filter(mongoose.isValidObjectId))];
+    // Resolve per-person details only for the requested page.
+    const [names, nvrs, liveRows, snapshots] = await Promise.all([
+      movementCameraNames(cameraRows.map(row => row._id), access.userId),
+      access.userId && nvrIds.length
+        ? NVR.find({ _id: { $in: nvrIds }, userId: String(access.userId) }).select("nvrName").lean()
+        : [],
       // Keep the exact active visit beside each person so the list and card
       // views can take the user to the camera that is live right now.
-      PersonTrackingVisit.aggregate([
-        { $match: scopeFor(access, date, { ...value, live: true }) },
+      rows.length ? PersonTrackingVisit.aggregate([
+        { $match: { ...scopeFor(access, date, { ...value, live: true }), personId: pagePeople } },
         { $sort: { updatedAt: -1, start: -1, end: -1 } },
         { $group: {
           _id: "$personId",
@@ -184,24 +196,16 @@ export async function getTrackedPeople(req, res, next) {
           cameraName: { $first: "$cameraName" },
           start: { $first: "$start" },
         } },
-      ]),
-      PersonTrackingVisit.aggregate([
-        { $match: match },
-        clipVisit,
-        { $sort: { personId: 1, start: 1, end: 1, visitId: 1 } },
-        { $group: {
-          _id: "$personId",
-          firstSeenCameraId: { $first: "$cameraId" },
-          firstSeenCameraName: { $first: "$cameraName" },
-          latestVisit: { $max: { end: "$end", start: "$start", visitId: "$visitId", cameraId: "$cameraId", cameraName: "$cameraName" } },
-        } },
-      ]),
+      ]) : [],
+      // A photo may come from a visit excluded by the active filters.
+      !access.cameraIds && rows.length && (cameraId || value.cameraIds || value.nvrIds || live)
+        ? PersonTrackingVisit.aggregate([
+          { $match: { ...scope, personId: pagePeople, snapshotUrl: { $gt: "" } } },
+          { $sort: { snapshotAt: -1, end: -1 } },
+          { $group: { _id: "$personId", snapshotUrl: { $first: "$snapshotUrl" } } },
+        ])
+        : rows,
     ]);
-    const names = await movementCameraNames(cameraRows.map(row => row._id), access.userId);
-    const nvrIds = [...new Set(cameraRows.map(row => String(row.nvrId)).filter(mongoose.isValidObjectId))];
-    const nvrs = access.userId && nvrIds.length
-      ? await NVR.find({ _id: { $in: nvrIds }, userId: String(access.userId) }).select("nvrName").lean()
-      : [];
     const nvrNames = new Map(nvrs.map(nvr => [String(nvr._id), nvr.nvrName]));
     const cameras = cameraRows.map(row => ({
       cameraId: String(row._id),
@@ -210,19 +214,8 @@ export async function getTrackedPeople(req, res, next) {
       nvrName: nvrNames.get(String(row.nvrId)) || "",
     }))
       .sort((a, b) => a.cameraName.localeCompare(b.cameraName));
-    const rows = grouped?.people || [];
-    // The AI usually sends the photo once per person/day. It may arrive on a
-    // different camera or on a visit the current filter excludes.
-    const snapshots = !access.cameraIds && rows.length && (cameraId || value.cameraIds || value.nvrIds || live)
-      ? await PersonTrackingVisit.aggregate([
-        { $match: { ...scope, personId: { $in: rows.map(row => row._id) }, snapshotUrl: { $gt: "" } } },
-        { $sort: { snapshotAt: -1, end: -1 } },
-        { $group: { _id: "$personId", snapshotUrl: { $first: "$snapshotUrl" } } },
-      ])
-      : rows;
     const pictures = new Map(snapshots.map(row => [row._id, row.snapshotUrl]));
     const liveByPerson = new Map(liveRows.map(row => [String(row._id), row]));
-    const cameraBoundaryByPerson = new Map(cameraBoundaries.map(row => [String(row._id), row]));
     const metrics = grouped?.metrics?.[0];
     const cameraMetrics = grouped?.cameraMetrics?.[0];
     const busiest = cameraMetrics?.busiest;
@@ -240,7 +233,6 @@ export async function getTrackedPeople(req, res, next) {
       },
       people: rows.map(row => {
         const liveVisit = liveByPerson.get(String(row._id));
-        const cameraBoundary = cameraBoundaryByPerson.get(String(row._id));
         return {
           personId: row._id,
           trackingDate: row._id.slice(0, 10),
@@ -248,8 +240,8 @@ export async function getTrackedPeople(req, res, next) {
           snapshotUrl: access.cameraIds ? "" : pictures.get(row._id) || "",
           firstSeen: formatTime(row.firstSeen),
           lastSeen: formatTime(row.lastSeen),
-          firstSeenCameraName: names[String(cameraBoundary?.firstSeenCameraId)] || cameraBoundary?.firstSeenCameraName || "",
-          lastSeenCameraName: names[String(cameraBoundary?.latestVisit?.cameraId)] || cameraBoundary?.latestVisit?.cameraName || "",
+          firstSeenCameraName: names[String(row.firstVisit?.cameraId)] || row.firstVisit?.cameraName || "",
+          lastSeenCameraName: names[String(row.lastVisit?.cameraId)] || row.lastVisit?.cameraName || "",
           cameraCount: row.cameras.length,
           totalTrackedSec: Math.round(row.durationMs / 1000),
           isLive: Boolean(row.isLive) || Boolean(liveVisit),

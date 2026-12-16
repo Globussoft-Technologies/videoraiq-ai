@@ -21,6 +21,7 @@ import { HYGIENE_CATEGORIES, HYGIENE_DEFAULTS } from "../constants/hygieneDetect
 import {
   DETECTION_MODES_MAP,
   DS_DETECTOR_BY_MODE,
+  PERSON_INTELLIGENCE,
   INDUSTRIAL_SETTING_TYPES,
   normalizeStockSettingMode,
   STEEL_STACK_STOCK_SETTING_MODE,
@@ -317,6 +318,7 @@ const appendIndustrialDetectors = (
 const THRESHOLD_FIELDS_BY_DETECTOR = {
   personMovementSettings: ["person_threshold"],
   personTrackingNoFaceAuthSettings: ["person_threshold"],
+  [PERSON_INTELLIGENCE]: ["person_threshold"],
   faceAuth: ["person_threshold"],
   uniformDetectionSettings: ["person_threshold", "uniform_confidence"],
   personalProtectiveEquipmentSettings: [
@@ -828,6 +830,10 @@ class PythonService {
       }
       if (detection_modes?.includes("personMovementSettings")) {
         detectors.push({ name: "personMovementSettings" });
+      }
+      if (detection_modes?.includes(PERSON_INTELLIGENCE)) {
+        const polygons = trackingZones(zones);
+        detectors.push({ name: PERSON_INTELLIGENCE, ...(polygons.length && { zones: polygons }) });
       }
       if (detection_modes?.includes(ANONYMOUS_TRACKING)) {
         const polygons = trackingZones(zones);
@@ -1505,6 +1511,10 @@ class PythonService {
     mobile_phone_confidence = {},
     vehicle_check_in_out_settings = {},
   ) {
+    if (type === PERSON_INTELLIGENCE) {
+      return this.handleDetectionStartStop(channel, admin_id, true, type, zones, zone_configs, videoResolution,
+        obstruction_threshold_sec, severity, confidence_thresholds, line_crossing_settings, vehicle_check_in_out_settings);
+    }
     if (type === ANONYMOUS_TRACKING) {
       return this.updateNewDetection({
         camera_id: channel?._id?.toString(),

@@ -660,7 +660,7 @@ class ClientService {
         channelModel.find(cameraFilter).populate("nvrId", "nvrName").lean(),
         // Detection types this admin has enabled at the allocation level.
         clientDetectionAllocationModel
-          .find({ adminId, enabled: true })
+          .find({ adminId, enabled: true, settingType: { $ne: "personTrackingIntelligenceSettings" } })
           .select("settingType cameraAllocation")
           .lean(),
       ]);
@@ -744,6 +744,9 @@ class ClientService {
     try {
       const { adminId, cameraId } = req.params;
       const { settingType, enabled } = req.body || {};
+      if (settingType === "personTrackingIntelligenceSettings") {
+        return res.status(400).send(Response.userFailResp("Assign cameras through Person Movement Detection"));
+      }
 
       if (!mongoose.isValidObjectId(adminId) || !mongoose.isValidObjectId(cameraId)) {
         return res.status(400).send(Response.userFailResp("Invalid adminId or cameraId"));

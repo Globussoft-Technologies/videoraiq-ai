@@ -12,9 +12,10 @@ import PaginationBar from '@/pages/DetectedUsers/components/PaginationBar';
 import AutoRefreshComponent from '@/pages/AttendanceLogs/components/AutoRefreshComponent';
 import MultiSelect from '@/pages/AttendanceLogs/components/MultiSelect';
 import { Popover, PopoverTrigger, PopoverContent } from '@/pages/AttendanceLogs/components/Popover';
-import { ANONYMOUS_TRACKING, FACE_TRACKING, TRACKING_MODES } from '@/lib/personMovement';
+import { ANONYMOUS_TRACKING, FACE_TRACKING, PERSON_INTELLIGENCE, TRACKING_MODES } from '@/lib/personMovement';
 import { formatDuration } from './movementHistoryFormat';
 import CameraJourney, { AnonymousCameraJourney, snapshotEmployeeKey } from './CameraJourney';
+import PersonIntelligenceSearch from './PersonIntelligenceSearch';
 import AnonymousPeople, { PersonVisits } from './AnonymousPeople';
 import ImagePreviewModal from '@/pages/ANPRLogs/components/ImagePreviewModal';
 import { useTheme } from '@/theme/ThemeContext';
@@ -100,6 +101,7 @@ const CAMERA_JOURNEY_VIEWS = [
   { id: 'classic', label: 'Classic journey', light: ['#4f8cff', '#14c28f', '#ff9a3d'], dark: ['#38bdf8', '#10b981', '#f59e0b'] },
   { id: 'snapshots', label: 'Camera journey', light: ['#0f8f83', '#ee9232', '#9147d6', '#2563a8', '#c0407a'], dark: ['#32d6c9', '#fbbf24', '#b198ff', '#60a5fa', '#f472b6'] },
 ];
+const HISTORY_TRACKING_MODES = [...TRACKING_MODES, { value: PERSON_INTELLIGENCE, label: 'Person Intelligence' }];
 const sightingColumns = 'lg:grid-cols-[56px_minmax(0,1.5fr)_minmax(0,1fr)_76px] lg:gap-4';
 const surface = 'border border-[#e4dcfa] bg-white/80 shadow-[0_10px_30px_-14px_#5a32c859] dark:border-[#263653] dark:bg-[#111c35] dark:shadow-[0_10px_30px_-14px_#000]';
 const pill = 'inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-full border px-4 py-2 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500';
@@ -292,6 +294,11 @@ export default function MovementHistory() {
   const snapshotTab = useRef(null);
   const snapshotJourney = journeyView === 'snapshots' && !hasLinkedPerson;
   const mode = hasLinkedPerson ? ANONYMOUS_TRACKING : snapshotJourney ? snapshotMode : selectedMode;
+  const intelligence = mode === PERSON_INTELLIGENCE;
+  const [photoMatch, setPhotoMatch] = useState(null);
+  const [deletingPerson, setDeletingPerson] = useState(null);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const activeMatch = intelligence ? photoMatch : null;
   const clearLinkedPerson = () => {
     if (!hasLinkedPerson) return;
     setSearchParams(previous => {
@@ -314,6 +321,7 @@ export default function MovementHistory() {
   const [anonymousSummaryTarget, setAnonymousSummaryTarget] = useState(null);
   const [anonymousToolbarTarget, setAnonymousToolbarTarget] = useState(null);
   const [anonymousSearchTarget, setAnonymousSearchTarget] = useState(null);
+  const [photoFeedbackTarget, setPhotoFeedbackTarget] = useState(null);
   const [exporting, setExporting] = useState(false);
   const [result, setResult] = useState({ status: 'idle' });
   const [preview, setPreview] = useState(null);
@@ -335,10 +343,10 @@ export default function MovementHistory() {
   const startDate = hasLinkedPerson ? linkedDate : activeDateRange?.start || today;
   const day = endDate;
   const isToday = endDate === today;
-  const autoRefresh = autoRefreshPreference ?? isToday;
-  const selectedId = anonymous || snapshotJourney ? null : employee?._id;
-  const resultKey = `${mode}:${selectedId || ''}:${startDate}:${endDate}:${displayTimezone}`;
-  const classicResultKey = `${selectedMode}:${employee?._id || ''}:${dateRange?.start || ''}:${dateRange?.end || ''}:${timezone}:${personId}`;
+  const autoRefresh = autoRefreshPreference ?? (intelligence || isToday);
+  const selectedId = intelligence ? activeMatch?.person.userId : anonymous || snapshotJourney ? null : employee?._id;
+  const resultKey = `${mode}:${selectedId || ''}:${startDate}:${endDate}:${displayTimezone}:${activeMatch?.person.matchedBy || ''}`;
+  const classicResultKey = `${intelligence}:${selectedMode}:${employee?._id || ''}:${dateRange?.start || ''}:${dateRange?.end || ''}:${timezone}:${personId}`;
   useEffect(() => { setPage(0); setCameraFilter([]); setNvrFilter([]); setExpandedEmployees(new Set()); setCollapsedCameraEmployees(new Set()); }, [classicResultKey]);
 
   const load = useCallback(async ({ quiet = false, latestOnly = false } = {}) => {
@@ -348,6 +356,18 @@ export default function MovementHistory() {
     movementRequest.current = request;
     if (!quiet) setResult({ status: 'loading', key: resultKey });
     try {
+      if (intelligence) {
+        const data = unwrap(await api.get('/person-intelligence', {
+          params: {
+            userId: selectedId || undefined, tz: displayTimezone,
+            from: activeMatch ? undefined : startDate, to: activeMatch ? undefined : endDate,
+          },
+          signal: request.signal,
+          timeout: MOVEMENT_REQUEST_TIMEOUT_MS,
+        }));
+        if (!request.signal.aborted) setResult({ status: 'ready', key: resultKey, data });
+        return;
+      }
       const reuseHistory = latestOnly && cachedDays.current?.key === resultKey;
       const days = reuseHistory ? cachedDays.current.days.slice(0, -1) : [];
       for (let cursor = moment(reuseHistory ? endDate : startDate); cursor.format('YYYY-MM-DD') <= endDate;) {
@@ -376,28 +396,29 @@ export default function MovementHistory() {
       if (movementRequest.current === request) movementRequest.current = null;
       request.abort();
     }
-  }, [anonymous, selectedId, startDate, endDate, displayTimezone, resultKey]);
+  }, [anonymous, intelligence, activeMatch, selectedId, startDate, endDate, displayTimezone, resultKey]);
 
   useEffect(() => {
     load();
     return () => movementRequest.current?.abort();
-  }, [load]);
+  }, [load, refreshVersion]);
   useEffect(() => {
     if (anonymous || !autoRefresh || refreshInterval <= 0) return undefined;
     let stopped = false;
     let timer;
     const tick = async () => {
-      if (cachedDays.current?.key === resultKey) await load({ quiet: true, latestOnly: isToday });
+      if (intelligence || cachedDays.current?.key === resultKey) await load({ quiet: true, latestOnly: isToday });
       if (!stopped) timer = setTimeout(tick, refreshInterval * 1000);
     };
     timer = setTimeout(tick, refreshInterval * 1000);
     return () => { stopped = true; clearTimeout(timer); };
-  }, [anonymous, isToday, autoRefresh, refreshInterval, load, resultKey]);
+  }, [anonymous, intelligence, isToday, autoRefresh, refreshInterval, load, resultKey]);
 
   const status = result.key === resultKey ? result.status : 'loading';
   const data = status === 'ready' ? result.data : null;
   const cameras = data?.timePerCamera || [];
-  const allVisits = data?.visits || [];
+  const matchedVisitIds = new Set(activeMatch?.visits.map(visit => visit.visitId));
+  const allVisits = (data?.visits || []).filter(visit => activeMatch?.person.matchedBy !== 'appearance' || matchedVisitIds.has(visit.visitId));
   const [cameraSearch, setCameraSearch] = useState('');
   const employeeTotals = new Map();
   for (const visit of allVisits) {
@@ -423,7 +444,8 @@ export default function MovementHistory() {
   const query = searchQuery.trim().toLocaleLowerCase();
   const hasActiveFilters = hasLinkedPerson || startDate !== today || endDate !== today ||
     (anonymous ? anonymousFiltersActive : Boolean(query || employee || activeFilterCount));
-  const visits = nvrVisits.filter(visit => {
+  const visits = (activeMatch ? allVisits : nvrVisits).filter(visit => {
+    if (activeMatch) return true;
     if (cameraFilter.length && !cameraFilter.includes(String(visit.cameraId))) return false;
     if (!query) return true;
     return [
@@ -444,12 +466,12 @@ export default function MovementHistory() {
   const pageCount = Math.max(1, Math.ceil(firstVisits.length / rowsPerPage));
   const visiblePage = Math.min(page, pageCount - 1);
   const orderedVisits = firstVisits;
-  const rangeLabel = startDate === endDate ? moment(startDate).format('DD MMM YYYY') : `${moment(startDate).format('DD MMM YYYY')} – ${moment(endDate).format('DD MMM YYYY')}`;
-  const timePattern = startDate === endDate ? 'h:mm:ss A' : 'DD MMM YYYY, h:mm:ss A';
+  const rangeLabel = activeMatch ? 'Photo search' : startDate === endDate ? moment(startDate).format('DD MMM YYYY') : `${moment(startDate).format('DD MMM YYYY')} – ${moment(endDate).format('DD MMM YYYY')}`;
+  const timePattern = startDate === endDate && !activeMatch ? 'h:mm:ss A' : 'DD MMM YYYY, h:mm:ss A';
   const exportLogs = async format => {
     setExporting(true);
     try {
-      const headers = ['Employee', 'NVR', 'Camera', 'Start', 'End', 'Duration', 'Snapshot'];
+      const headers = [intelligence ? 'Person' : 'Employee', 'NVR', 'Camera', 'Start', 'End', 'Duration', 'Snapshot'];
       const exportVisits = orderedVisits.flatMap(first => groupedVisits.get(first.employeeKey));
       const links = exportVisits.map(visit => {
         for (const url of snapshotUrls(visit.images, true)) {
@@ -592,9 +614,35 @@ export default function MovementHistory() {
     snapshotTab.current?.focus();
   };
   const selectJourneyView = view => {
-    if (view !== journeyView) setSnapshotEmployee(null);
+    if (view !== journeyView) {
+      setSnapshotEmployee(null);
+      setPhotoMatch(null);
+    }
     setJourneyView(view);
   };
+  const selectTrackingMode = value => {
+    clearLinkedPerson();
+    if (value !== mode && (value === PERSON_INTELLIGENCE || intelligence)) {
+      setPhotoMatch(null);
+      setSearchQuery('');
+    }
+    setMode(value);
+  };
+  const deletePerson = async (userId, name) => {
+    if (!window.confirm(`Delete ${name} and their Person Intelligence visits?`)) return;
+    setDeletingPerson(userId);
+    try {
+      await api.post('/person-intelligence/delete', { userId }, { timeout: MOVEMENT_REQUEST_TIMEOUT_MS });
+      toast.success('Person deleted');
+      setPhotoMatch(current => current && current === activeMatch ? null : current);
+      setRefreshVersion(version => version + 1);
+    } catch {
+      toast.error('Could not delete this person. Try again.');
+    } finally {
+      setDeletingPerson(null);
+    }
+  };
+
   return (
     <div className={`flex w-full min-w-0 flex-auto flex-col p-3 text-sm leading-[1.45] sm:p-5 ${snapshotJourney
       ? 'bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100'
@@ -609,7 +657,7 @@ export default function MovementHistory() {
                 className="min-h-8 cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold text-violet-800 hover:bg-violet-50 focus-visible:outline-2 focus-visible:outline-violet-500 aria-selected:bg-violet-700 aria-selected:text-white dark:text-violet-200 dark:hover:bg-violet-900 dark:aria-selected:bg-violet-700"
               onClick={() => selectJourneyView(id)}
                 onKeyDown={event => {
-                  const keys = { ArrowLeft: 1 - index, ArrowRight: 1 - index, Home: 0, End: CAMERA_JOURNEY_VIEWS.length - 1 };
+                  const keys = { ArrowLeft: (index + CAMERA_JOURNEY_VIEWS.length - 1) % CAMERA_JOURNEY_VIEWS.length, ArrowRight: (index + 1) % CAMERA_JOURNEY_VIEWS.length, Home: 0, End: CAMERA_JOURNEY_VIEWS.length - 1 };
                   const target = CAMERA_JOURNEY_VIEWS[keys[event.key]];
                   if (!target) return;
                   event.preventDefault();
@@ -669,10 +717,10 @@ export default function MovementHistory() {
           </>
         ) : <>
         {anonymous && !hasLinkedPerson && <div ref={setAnonymousSummaryTarget} />}
-        {!anonymous && (
+        {!anonymous && !activeMatch && (
           <section className="mb-[18px] grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Movement summary" aria-busy={status === 'loading'}>
             {[
-              { label: 'Employees tracked', value: employeeTotals.size, caption: 'Employees detected', Icon: Users, tone: 'from-white to-[#eff6ff] border-blue-100 border-t-blue-400 dark:from-[#111c35] dark:to-[#172b4d] dark:border-[#263653] dark:border-t-sky-500', ink: 'text-blue-800 dark:text-sky-200', tint: 'bg-blue-100 text-blue-700 dark:bg-sky-400/15 dark:text-sky-300' },
+              { label: intelligence ? 'People tracked' : 'Employees tracked', value: employeeTotals.size, caption: intelligence ? 'People detected' : 'Employees detected', Icon: Users, tone: 'from-white to-[#eff6ff] border-blue-100 border-t-blue-400 dark:from-[#111c35] dark:to-[#172b4d] dark:border-[#263653] dark:border-t-sky-500', ink: 'text-blue-800 dark:text-sky-200', tint: 'bg-blue-100 text-blue-700 dark:bg-sky-400/15 dark:text-sky-300' },
               { label: 'Cameras visited', value: cameras.length, caption: 'Cameras with recorded activity', Icon: Video, tone: 'from-white to-[#fff7ed] border-orange-100 border-t-orange-400 dark:from-[#111c35] dark:to-[#35271f] dark:border-[#263653] dark:border-t-amber-500', ink: 'text-orange-800 dark:text-amber-200', tint: 'bg-orange-100 text-orange-700 dark:bg-amber-400/15 dark:text-amber-300' },
               { label: 'Busiest camera', value: busiestCamera ? formatDuration(busiestCamera.totalSec, { showSeconds: true }) : '—', caption: busiestCamera ? `${busiestCamera.cameraName} · ${cameraShare}% of tracked time` : 'No camera activity', Icon: Video, tone: 'from-white to-[#ecfdf5] border-emerald-100 border-t-emerald-400 dark:from-[#111c35] dark:to-[#142e30] dark:border-[#263653] dark:border-t-emerald-500', ink: 'text-emerald-800 dark:text-emerald-200', tint: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300' },
               { label: 'Most time on camera', value: topEmployee ? formatDuration(topEmployee.duration, { showSeconds: true }) : '—', caption: topEmployee ? `${topEmployee.name} · ${topEmployee.sightings} ${topEmployee.sightings === 1 ? 'sighting' : 'sightings'}` : 'No employee sightings', Icon: Clock3, tone: 'from-white to-[#f5f0ff] border-violet-100 border-t-violet-500 dark:from-[#111c35] dark:to-[#281e47] dark:border-[#263653] dark:border-t-violet-500', ink: 'text-violet-800 dark:text-violet-200', tint: 'bg-violet-100 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300' },
@@ -715,7 +763,7 @@ export default function MovementHistory() {
         <div className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-2.5 dark:border-[#263653] dark:bg-[#111c35]/75 ${anonymous ? 'border-blue-200/80 bg-blue-50/55' : 'border-violet-200/70 bg-white/55'}`}>
           <div className="flex min-w-0 flex-wrap items-center gap-3">
             {anonymous && !hasLinkedPerson && <div ref={setAnonymousSearchTarget} />}
-            {!anonymous && (
+            {!anonymous && !activeMatch && (
               <div className="flex h-10 w-56 max-w-full items-center gap-2 rounded-full border border-[#e4dcfa] bg-white/80 px-4 focus-within:border-violet-500 dark:border-[#263653] dark:bg-[#111c35]">
                 <Search size={15} className="shrink-0 text-[var(--tx3)]" aria-hidden="true" />
                 <input
@@ -723,7 +771,7 @@ export default function MovementHistory() {
                   value={searchQuery}
                   onChange={event => { setSearchQuery(event.target.value); setPage(0); }}
                   aria-label="Search movement logs"
-                  placeholder="Search employee..."
+                  placeholder={intelligence ? 'Search people...' : 'Search employee...'}
                   className="w-full min-w-0 bg-transparent text-xs text-[var(--tx)] outline-none placeholder:text-[var(--tx3)]"
                 />
               </div>
@@ -731,32 +779,38 @@ export default function MovementHistory() {
             <fieldset>
                     <legend className="sr-only">Tracking mode</legend>
               <div className={`inline-flex flex-wrap gap-1 rounded-xl border p-1 dark:border-[#263653] dark:bg-[#111c35] ${anonymous ? 'border-blue-200 bg-blue-50/80' : 'border-violet-200 bg-white/80'}`}>
-                {TRACKING_MODES.map(({ value }) => (
-                  <button key={value} type="button" aria-pressed={mode === value} onClick={() => { clearLinkedPerson(); setMode(value); }} className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors aria-pressed:text-white aria-pressed:shadow-sm dark:text-violet-200 ${anonymous ? 'text-blue-900 hover:bg-blue-100 aria-pressed:bg-gradient-to-r aria-pressed:from-blue-600 aria-pressed:to-sky-500 dark:text-blue-100 dark:hover:bg-blue-500/20' : 'text-violet-900 hover:bg-violet-100 aria-pressed:bg-gradient-to-r aria-pressed:from-[#7c3aed] aria-pressed:to-[#a855f7] dark:hover:bg-violet-500/20'}`}>
-                    {value === FACE_TRACKING ? <ShieldCheck size={17} aria-hidden="true" /> : <EyeOff size={17} aria-hidden="true" />}
-                    {value === FACE_TRACKING ? 'With face auth' : 'Without face auth'}
+                {HISTORY_TRACKING_MODES.map(({ value, label }) => (
+                  <button key={value} type="button" aria-pressed={mode === value} onClick={() => selectTrackingMode(value)} className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors aria-pressed:text-white aria-pressed:shadow-sm dark:text-violet-200 ${anonymous ? 'text-blue-900 hover:bg-blue-100 aria-pressed:bg-gradient-to-r aria-pressed:from-blue-600 aria-pressed:to-sky-500 dark:text-blue-100 dark:hover:bg-blue-500/20' : 'text-violet-900 hover:bg-violet-100 aria-pressed:bg-gradient-to-r aria-pressed:from-[#7c3aed] aria-pressed:to-[#a855f7] dark:hover:bg-violet-500/20'}`}>
+                    {value === FACE_TRACKING && <ShieldCheck size={17} aria-hidden="true" />}
+                    {value === ANONYMOUS_TRACKING && <EyeOff size={17} aria-hidden="true" />}
+                    {value === PERSON_INTELLIGENCE && <ScanFace size={17} aria-hidden="true" />}
+                    {value === FACE_TRACKING ? 'With face auth' : value === ANONYMOUS_TRACKING ? 'Without face auth' : label}
                   </button>
                 ))}
               </div>
             </fieldset>
-            {!anonymous && <div className="w-52"><EmployeePicker value={employee} onChange={setEmployee} /></div>}
+            {!anonymous && !intelligence && <div className="w-52"><EmployeePicker value={employee} onChange={setEmployee} /></div>}
           <div role="group" aria-labelledby="movement-date-filter-label" className={anonymous ? '[&_button:first-child]:rounded-full [&_button:first-child]:border-blue-200 [&_button:first-child]:bg-blue-50 [&_button:first-child]:text-blue-900 [&_button:first-child_svg]:text-blue-600 dark:[&_button:first-child]:border-blue-400/35 dark:[&_button:first-child]:bg-[#122548] dark:[&_button:first-child]:text-blue-100 dark:[&_button:first-child_svg]:text-blue-300' : '[&_button:first-child]:rounded-full [&_button:first-child]:border-violet-200 [&_button:first-child]:bg-violet-50 [&_button:first-child]:text-violet-900 [&_button:first-child_svg]:text-violet-500 dark:[&_button:first-child]:border-violet-400/35 dark:[&_button:first-child]:bg-[#22183e] dark:[&_button:first-child]:text-violet-100 dark:[&_button:first-child_svg]:text-violet-300'}>
             <span id="movement-date-filter-label" className="sr-only">Date</span>
             <PresetDateRangePicker
               startDate={startDate}
               endDate={endDate}
               maxDate={today}
-              minDate={moment.tz(displayTimezone).subtract(RETENTION_DAYS, 'days').format('YYYY-MM-DD')}
+              minDate={intelligence ? undefined : moment.tz(displayTimezone).subtract(RETENTION_DAYS, 'days').format('YYYY-MM-DD')}
               onRangeChange={({ start, end }) => {
                 clearLinkedPerson();
-                setMode(mode);
+                if (intelligence) setPhotoMatch(null);
+                else setMode(mode);
                 setDateRange(start && end ? { start: moment(start).format('YYYY-MM-DD'), end: moment(end).format('YYYY-MM-DD') } : null);
               }}
             />
           </div>
-            {hasActiveFilters && <button type="button" className={`inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 ${anonymous ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 focus-visible:outline-blue-500 dark:border-blue-400/35 dark:bg-blue-950/40 dark:text-blue-200 dark:hover:bg-blue-900/50' : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 focus-visible:outline-rose-500 dark:border-rose-400/35 dark:bg-rose-950/40 dark:text-rose-200 dark:hover:bg-rose-900/50'}`} onClick={() => {
+            {intelligence && <PersonIntelligenceSearch key={`${startDate}:${endDate}`}
+              from={startDate} to={endDate} feedbackTarget={photoFeedbackTarget} match={activeMatch}
+              onMatch={match => { setPhotoMatch(match); setPage(0); }} />}
+            {hasActiveFilters && !activeMatch && <button type="button" className={`inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 ${anonymous ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 focus-visible:outline-blue-500 dark:border-blue-400/35 dark:bg-blue-950/40 dark:text-blue-200 dark:hover:bg-blue-900/50' : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 focus-visible:outline-rose-500 dark:border-rose-400/35 dark:bg-rose-950/40 dark:text-rose-200 dark:hover:bg-rose-900/50'}`} onClick={() => {
               clearLinkedPerson();
-              setMode(mode);
+              if (!intelligence) setMode(mode);
               setSearchQuery('');
               setEmployee(null);
               setDateRange(null);
@@ -778,7 +832,7 @@ export default function MovementHistory() {
                 <Download size={15} aria-hidden="true" />{format}
               </button>
             ))}
-            {!anonymous && <Popover>
+            {!anonymous && !activeMatch && <Popover>
               <PopoverTrigger asChild>
                 <button type="button" className={`${pill} border-[#b45cf6] bg-white/80 text-[#7a2fdc] hover:bg-violet-100 dark:border-[#6d5df5] dark:bg-[#111c35] dark:text-[#c4b5fd] dark:hover:bg-[#1c2a4d]`}>
                   <Filter size={15} aria-hidden="true" /> Filters
@@ -820,6 +874,7 @@ export default function MovementHistory() {
             </Popover>}
           </div>
         </div>
+        {intelligence && <div ref={setPhotoFeedbackTarget} />}
         <div className={anonymous ? 'flex min-w-0 flex-auto flex-col' : `${surface} flex flex-auto flex-col rounded-[22px] p-3 sm:p-[18px]`}>
         {!anonymous && (
           <header className="mb-3 flex flex-wrap items-center gap-2.5">
@@ -839,7 +894,7 @@ export default function MovementHistory() {
             </div>
             <h2 id="movement-empty-title" className="text-lg font-semibold text-[var(--tx)]">No movement found</h2>
             <p className="mt-1.5 max-w-sm text-sm text-[var(--tx3)]">
-              {query ? 'No sightings match your search. Try a different search term.' : <>No movement was recorded{employee ? ` for ${data.personName || employeeName(employee)}` : ''} for {rangeLabel}. {activeFilterCount ? 'Try changing the NVR or camera filters.' : 'Try selecting another date range.'}</>}
+              {activeMatch ? 'No visits are available for this match yet.' : query ? 'No sightings match your search. Try a different search term.' : <>No movement was recorded{employee && !intelligence ? ` for ${data.personName || employeeName(employee)}` : ''} for {rangeLabel}. {activeFilterCount ? 'Try changing the NVR or camera filters.' : 'Try selecting another date range.'}</>}
             </p>
           </section>
         )}
@@ -878,7 +933,7 @@ export default function MovementHistory() {
 
         {!anonymous && status === 'ready' && visits.length > 0 && (
           <section className="mt-4 min-w-0" key={resultKey} aria-labelledby="movement-employee-title">
-            {employee && isToday && (
+            {!intelligence && employee && isToday && (
               <div className={`mb-3 inline-flex items-center gap-2 rounded-full bg-[var(--bg2)] px-3 py-1.5 text-xs text-[var(--tx)]`}>
                 {currentLocation ? (
                   <>
@@ -892,13 +947,16 @@ export default function MovementHistory() {
             <ul className="mt-3 grid gap-2.5">
               {pageEmployees.map(first => {
                 const sightings = groupedVisits.get(first.employeeKey);
-                const name = first.employeeName || data.personName || employeeName(employee);
-                const profilePhoto = first.employeeProfilePhoto || employee?.profilePics?.find(Boolean);
-                const avatarUrls = [...new Set([
+                const name = first.employeeName || data.personName || (intelligence ? first.employeeId : employeeName(employee));
+                const profilePhoto = first.employeeProfilePhoto || (!intelligence && employee?.profilePics?.find(Boolean));
+                const unknown = first.personType === 'unknown';
+                const unknownPhoto = sightings.find(visit => visit.images?.face)?.images.face
+                  || sightings.find(visit => visit.images?.person)?.images.person;
+                const avatarUrls = unknown ? [unknownPhoto].filter(Boolean) : [...new Set([
                   ...(profilePhoto ? [mediaUrl(profilePhoto)] : []),
                   ...[...sightings].reverse().flatMap(visit => snapshotUrls(visit.images)),
                 ].filter(Boolean))];
-                const expanded = expandedEmployees.has(first.employeeKey);
+                const expanded = expandedEmployees.has(first.employeeKey) || Boolean(activeMatch);
                 const duration = sightings.reduce((sum, visit) => sum + visit.durationSec, 0);
                 const cameraTotals = new Map();
                 const cameraJourney = [];
@@ -910,7 +968,7 @@ export default function MovementHistory() {
                   cameraTotals.set(cameraId, current);
                   const day = visit.start.slice(0, 10);
                   const previous = cameraJourney.at(-1);
-                  if (previous?.cameraId !== cameraId || previous.day !== day) {
+                  if (previous?.cameraId !== cameraId || (!intelligence && previous.day !== day)) {
                     cameraJourney.push({ cameraId, cameraName, day, start: visit.start });
                   }
                 });
@@ -933,12 +991,13 @@ export default function MovementHistory() {
                 const longestCameraSeconds = timePerCamera[0]?.totalSec || 1;
                 const cameraActivityCollapsed = collapsedCameraEmployees.has(first.employeeKey);
                 return (
-                  <li key={first.employeeKey} className={`rounded-2xl border bg-[var(--bg1solid)] ${expanded ? 'border-violet-300 shadow-lg shadow-violet-500/10 dark:border-violet-500/55' : 'border-[var(--bd)]'}`}>
+                  <li key={first.employeeKey} className={`rounded-2xl border bg-[var(--bg1solid)] ${activeMatch ? 'ring-2 ring-violet-500' : ''} ${expanded ? 'border-violet-300 shadow-lg shadow-violet-500/10 dark:border-violet-500/55' : 'border-[var(--bd)]'}`}>
                     <div className={`flex min-w-0 items-center gap-3 rounded-2xl px-3 sm:px-4 ${expanded ? 'bg-violet-100/65 dark:bg-violet-500/15' : 'hover:bg-[var(--bg2)]'}`}>
                       <EmployeeAvatar key={JSON.stringify(avatarUrls)} name={name} urls={avatarUrls} onPreview={(url, name) => setPreview({ url, profileName: name })} />
-                    <button type="button" aria-expanded={expanded} onClick={() => toggleEmployee(first.employeeKey)} className="grid min-h-16 min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-xl py-3 text-left focus-visible:outline-2 focus-visible:outline-violet-500 sm:min-h-[76px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto_20px]">
+                    <button type="button" aria-expanded={expanded} aria-disabled={Boolean(activeMatch)} onClick={() => { if (!activeMatch) toggleEmployee(first.employeeKey); }} className="grid min-h-16 min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-xl py-3 text-left focus-visible:outline-2 focus-visible:outline-violet-500 sm:min-h-[76px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto_20px]">
                       <span className="min-w-0">
                         <strong className="block break-words text-sm text-[var(--tx)]">{name}</strong>
+                        {unknown && <span className="text-xs font-semibold text-violet-700 dark:text-violet-300">Unregistered</span>}
                         <span className="block text-xs text-[var(--tx2)]">{sightings.length} {sightings.length === 1 ? 'sighting' : 'sightings'}, first at {moment.parseZone(first.start).format(timePattern)}</span>
                       </span>
                       <span className="hidden min-w-0 gap-2 lg:grid" aria-hidden="true">
@@ -948,7 +1007,7 @@ export default function MovementHistory() {
                           ))}
                         </span>
                         <span className="flex justify-between gap-2 text-[11px] tabular-nums text-[var(--tx2)]">
-                          {[0, 1 / 3, 2 / 3, 1].map(fraction => <span key={fraction}>{moment.tz(rangeStart + (rangeEnd - rangeStart) * fraction, displayTimezone).format(startDate === endDate ? 'h:mm A' : 'DD MMM, h:mm A')}</span>)}
+                          {[0, 1 / 3, 2 / 3, 1].map(fraction => <span key={fraction}>{moment.tz(rangeStart + (rangeEnd - rangeStart) * fraction, displayTimezone).format(startDate === endDate && !activeMatch ? 'h:mm A' : 'DD MMM, h:mm A')}</span>)}
                         </span>
                       </span>
                       <span className="text-right text-sm font-extrabold tabular-nums text-[var(--tx)]">{formatDuration(duration, { showSeconds: true })}<span className="block text-xs font-medium text-[var(--tx2)]">on camera</span></span>
@@ -970,11 +1029,17 @@ export default function MovementHistory() {
                                 <ChevronDown size={16} className={`text-violet-500 transition-transform ${cameraActivityCollapsed ? '' : 'rotate-180'}`} aria-hidden="true" />
                               </span>
                             </button>
-                            <button type="button" aria-label={`Open Camera journey for ${name}`} title="Open Camera journey"
+                            {!intelligence && <button type="button" aria-label={`Open Camera journey for ${name}`} title="Open Camera journey"
                               onClick={() => openEmployeeSnapshotJourney(first)}
                               className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border border-violet-200 bg-white text-violet-700 hover:bg-violet-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500 dark:border-violet-500/40 dark:bg-violet-500/10 dark:text-violet-200 dark:hover:bg-violet-500/25">
                               <ArrowUpRight size={15} aria-hidden="true" />
-                            </button>
+                            </button>}
+                            {intelligence && data.canDelete && (
+                              <button type="button" disabled={Boolean(deletingPerson)} onClick={() => deletePerson(first.employeeId, name)}
+                                className="rounded-lg border border-rose-300 px-2 py-1 text-xs font-semibold text-rose-700 disabled:opacity-50 dark:text-rose-300">
+                                {deletingPerson === first.employeeId ? 'Deleting…' : 'Delete person'}
+                              </button>
+                            )}
                           </div>
 
                           {!cameraActivityCollapsed && (
@@ -1040,7 +1105,7 @@ export default function MovementHistory() {
                           const highlighted = !preview && lastViewed?.resultKey === resultKey && lastViewed.visitId === visit.visitId;
                           const live = isToday && visit.status === 'open' && moment.parseZone(visit.end).format('YYYY-MM-DD') === today;
                           return (
-                            <li key={visit.visitId} ref={highlighted ? lastViewedRow : undefined} className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-2.5 text-xs text-[var(--tx)] transition-colors hover:bg-violet-100/60 dark:hover:bg-violet-400/10 ${sightingColumns} ${highlighted ? 'log-row-flash' : ''}`}>
+                            <li key={visit.visitId} ref={highlighted ? lastViewedRow : undefined} className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-2.5 text-xs text-[var(--tx)] transition-colors hover:bg-violet-100/60 dark:hover:bg-violet-400/10 ${sightingColumns} ${highlighted ? 'log-row-flash' : ''} ${matchedVisitIds.has(visit.visitId) ? 'bg-violet-100 dark:bg-violet-500/25' : ''}`}>
                               <VisitSnapshot images={visit.images} name={name} onPreview={url => setPreview({ visitId: visit.visitId, url })} />
                               <span className="font-semibold tabular-nums"><time dateTime={visit.start}>{moment.parseZone(visit.start).format(timePattern)}</time>{' – '}{live ? 'now' : <time dateTime={visit.end}>{moment.parseZone(visit.end).format(timePattern)}</time>}
                                 {(visit.clippedStart || visit.clippedEnd) && <span className="block font-normal text-[var(--tx2)]">{visit.clippedStart ? 'Continued from previous day' : 'Continues next day'}</span>}

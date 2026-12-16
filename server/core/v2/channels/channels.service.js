@@ -2267,7 +2267,8 @@ class ChannelService {
       const { channelId, detectionType, enable } = req.body;
       const isPersonMovement = detectionType === "personMovementSettings";
       const isAnonymousTracking = detectionType === "personTrackingNoFaceAuthSettings";
-      const isMovementTracking = isPersonMovement || isAnonymousTracking;
+      const isIntelligence = detectionType === "personTrackingIntelligenceSettings";
+      const isMovementTracking = isPersonMovement || isAnonymousTracking || isIntelligence;
       const adminId = await resolveAdminObjectId({
         adminId: req?.verified?.userData?.adminId,
         userId: req?.verified?.userData?.user_id,
@@ -2335,7 +2336,7 @@ class ChannelService {
 
         // There is one full-frame setting per camera. Reuse its ID when
         // retrying a failed start without creating another unlinked setting.
-        const settingId = isAnonymousTracking
+        const settingId = isAnonymousTracking || isIntelligence
           ? crypto.createHash("sha256").update(`${detectionType}:${channel._id}`).digest("hex").slice(0, 24)
           : channel._id;
         const setting = await DetectionSetting.discriminators[detectionType].findOneAndUpdate(

@@ -132,11 +132,11 @@ export function summarizeDay({ visits, names = {}, date, tz, now = new Date(), a
   };
 }
 
-export async function getMovementHistoryAccess(req) {
+export async function getMovementHistoryAccess(req, settingType) {
   const user = req.verified?.userData;
   if (!mongoose.isValidObjectId(user?.adminId)) return { error: "A user login is required" };
   const admin = await Admin.findById(user.adminId).select("user_id").lean();
-  if (!admin || !await hasMovementTrackingAllocation(user.adminId)) {
+  if (!admin || !await hasMovementTrackingAllocation(user.adminId, settingType)) {
     return { error: "Person Movement Detection is disabled for this account" };
   }
   const logs = req.verified.permissionConfig?.[0]?.permissionConfig?.logs;

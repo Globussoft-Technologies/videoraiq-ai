@@ -1875,6 +1875,16 @@ const PersonMovementSetting = DetectionSetting.discriminator(
   }) }),
 );
 
+const PersonIntelligenceSetting = DetectionSetting.discriminator(
+  "personTrackingIntelligenceSettings",
+  new mongoose.Schema({ settings: new mongoose.Schema({
+    ...zoneConfigsField,
+    referencePoints: Object,
+    videoResolution: [Number],
+    person_threshold: confidenceThresholdFields.person_threshold,
+  }) }),
+);
+
 const PersonTrackingNoFaceAuthSetting = DetectionSetting.discriminator(
   "personTrackingNoFaceAuthSettings",
   new mongoose.Schema({ settings: new mongoose.Schema({
@@ -1911,6 +1921,7 @@ const CansStackDetectionSetting = DetectionSetting.discriminator(
 export {
   PersonMovementSetting,
   PersonTrackingNoFaceAuthSetting,
+  PersonIntelligenceSetting,
   PersonSittingOnCanDetectionSetting,
   SuspendedLoadSetting,
   PersonPostureDetectionSetting,

@@ -12,6 +12,7 @@ import {
   getDetectionAllocationCameras,
   getLicenseState,
   isLicensingEnforced,
+  visibleDetectionTypes,
 } from "./core/v2/clientConfig/detectionLicense.service.js";
 import { DETECTION_TYPES, isMovementTrackingSetting } from "./constants/detectionTypes.js";
 import { validateStationToken } from "./core/v2/measurements/stationToken.middleware.js";
@@ -66,7 +67,7 @@ export const getDetectionLicenseSnapshot = async ({ adminId, userId }) => {
     purchasedCameras: state.purchasedCameras,
     camerasInUse: state.licenseCameras.length,
     remaining: Math.max(state.purchasedCameras - state.licenseCameras.length, 0),
-    allowedDetections: [...state.allocations.keys()],
+    allowedDetections: visibleDetectionTypes(state.allocations),
     detections: [...state.allocations.entries()].map(([settingType, cameraAllocation]) => {
       const cameras = getDetectionAllocationCameras(state, settingType);
       const assigned = state.cameraAssignments.get(settingType);

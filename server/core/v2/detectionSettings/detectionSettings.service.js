@@ -74,6 +74,7 @@ import {
   CansStackDetectionSetting,
   PersonMovementSetting,
   PersonTrackingNoFaceAuthSetting,
+  PersonIntelligenceSetting,
   CountPersonsDetectionSetting,
   GenericObjectDetectionSetting,
   MotionDetectionSetting,
@@ -156,6 +157,7 @@ const modelMap = {
   cansStackDetectionSettings: CansStackDetectionSetting,
   personMovementSettings: PersonMovementSetting,
   personTrackingNoFaceAuthSettings: PersonTrackingNoFaceAuthSetting,
+  personTrackingIntelligenceSettings: PersonIntelligenceSetting,
   countPersonsSettings: CountPersonsDetectionSetting,
   motionDetectionSettings: MotionDetectionSetting,
   genericObjectDetectionSettings: GenericObjectDetectionSetting,
@@ -1012,6 +1014,7 @@ class DetectionSettingService {
 
       const settingType = detectionSetting.settingType;
       const anonymousTracking = settingType === "personTrackingNoFaceAuthSettings";
+      const trackingSettings = anonymousTracking || settingType === "personTrackingIntelligenceSettings";
 
       // Detection-visibility restriction — a setting whose type has been taken
       // away from this client is read-only from here on.
@@ -1028,7 +1031,7 @@ class DetectionSettingService {
       }
 
       if (value.settings && typeof value.settings === "object") {
-        if (settingType === "cashMovementSettings" || anonymousTracking || (settingType === "loadingUnloadingStockCountingSettings" && (
+        if (settingType === "cashMovementSettings" || trackingSettings || (settingType === "loadingUnloadingStockCountingSettings" && (
           normalizeStockSettingMode(value.settings.settingMode) === STEEL_STACK_STOCK_SETTING_MODE ||
           normalizeStockSettingMode(detectionSetting.settings?.settingMode) === STEEL_STACK_STOCK_SETTING_MODE
         ))) {
@@ -1205,7 +1208,7 @@ class DetectionSettingService {
         }
       }
 
-      if (!anonymousTracking && !isDoorAccess) await detectionSetting.save();
+      if (!trackingSettings && !isDoorAccess) await detectionSetting.save();
 
       // Notify Python for all linked and enabled channels
       const adminId = await resolveAdminObjectId({
@@ -1263,21 +1266,21 @@ class DetectionSettingService {
             mobile_phone_confidence,
             vehicle_check_in_out_settings,
           );
-          if (anonymousTracking) trackingResponse = backendResponse;
+          if (trackingSettings) trackingResponse = backendResponse;
           else await updateModelThresholds(detectionSetting, backendResponse);
         } catch (error) {
           logger.error(
             `Failed to notify python for channel ${channel?._id}:`,
             error,
           );
-          if (anonymousTracking || isDoorAccess || settingType === 'suspendedLoadSettings') {
+          if (trackingSettings || isDoorAccess || settingType === 'suspendedLoadSettings') {
             const status = [422, 503].includes(error.response?.status) ? error.response.status : 502;
             const message = settingType === 'suspendedLoadSettings' ? error.message : isDoorAccess ? "Could not apply Door Access settings on the camera" : "Could not apply tracking settings on the camera";
             return res.status(status).json(Response.errorResp(message, error.message));
           }
         }
       }
-      if (anonymousTracking || isDoorAccess || settingType === 'suspendedLoadSettings') {
+      if (trackingSettings || isDoorAccess || settingType === 'suspendedLoadSettings') {
         await detectionSetting.save();
         if (trackingResponse) await updateModelThresholds(detectionSetting, trackingResponse);
       }

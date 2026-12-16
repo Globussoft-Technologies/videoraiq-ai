@@ -6,8 +6,9 @@ export const normalizeStockSettingMode = (mode) => mode === "steelStackSettings"
 export const PPE_REQUIRED_ITEMS = ["head_cap", "mask", "dangri", "helmet", "vest", "fr_jacket"];
 // Objects a person can be sitting on for Person Posture Detection.
 export const POSTURE_SEAT_TARGETS = ["machine", "coil"];
+export const PERSON_INTELLIGENCE = "personTrackingIntelligenceSettings";
 export const isMovementTrackingSetting = type =>
-  type === "personMovementSettings" || type === "personTrackingNoFaceAuthSettings";
+  type === "personMovementSettings" || type === "personTrackingNoFaceAuthSettings" || type === PERSON_INTELLIGENCE;
 /* Update constants when new settings is added - DETECTION_TYPES, TYPE_MAP, Example payloads
  detection settings model
  detection settings service - createDetectionSettings, getDetectionExamples
@@ -21,6 +22,7 @@ import { PIT_BARRICADE_DEFAULTS, PIT_BARRICADE_SETTING } from "./pitBarricadeDet
 export const DETECTION_TYPES = {
   personMovementSettings: "Person Movement Detection",
   personTrackingNoFaceAuthSettings: "Person Movement Without Face Auth",
+  [PERSON_INTELLIGENCE]: "Person Intelligence",
   cashMovementSettings: "Cash Movement Detection",
   personSittingOnCanDetectionSettings: "Person Sitting On Can",
   suspendedLoadSettings: "Person Under Suspended Load",
@@ -302,6 +304,7 @@ export const INCIDENT_TYPE_ALIASES = Object.freeze({
 export const DETECTION_MODES_MAP = {
   personMovementSettings: ["personMovementSettings"],
   personTrackingNoFaceAuthSettings: ["personTrackingNoFaceAuthSettings"],
+  [PERSON_INTELLIGENCE]: [PERSON_INTELLIGENCE],
   cashMovementSettings: ["cashMovementSettings"],
   personSittingOnCanDetectionSettings: ["personSittingOnCanDetectionSettings"],
   suspendedLoadSettings: ["suspendedLoadSettings"],
@@ -381,6 +384,7 @@ export const DETECTION_MODES_MAP = {
 export const DS_DETECTOR_BY_MODE = {
   personMovementSettings: "personMovementSettings",
   personTrackingNoFaceAuthSettings: "personTrackingNoFaceAuthSettings",
+  [PERSON_INTELLIGENCE]: PERSON_INTELLIGENCE,
   cashMovementSettings: "cashMovementSettings",
   personSittingOnCanDetectionSettings: "personSittingOnCanDetectionSettings",
   suspendedLoadSettings: "suspendedLoadSettings",
@@ -484,6 +488,7 @@ export const DETECTION_OBJECTS_TYPES_MAP = {
 export const DS_LOGIC_BY_MODE = {
   personMovementSettings: "person_movement",
   personTrackingNoFaceAuthSettings: "personTrackingNoFaceAuthSettings",
+  [PERSON_INTELLIGENCE]: PERSON_INTELLIGENCE,
   cashMovementSettings: "cashMovementSettings",
   personSittingOnCanDetectionSettings: "personSittingOnCanDetectionSettings",
   suspendedLoadSettings: "suspendedLoadSettings",
@@ -547,6 +552,7 @@ export const dsLogicNamesFor = (settingType) => {
 export const toPopulateDetections = [
   { path: "detections.personMovementSettings.id" },
   { path: "detections.personTrackingNoFaceAuthSettings.id" },
+  { path: `detections.${PERSON_INTELLIGENCE}.id` },
   { path: "detections.cashMovementSettings.id" },
   { path: "detections.personSittingOnCanDetectionSettings.id" },
   { path: "detections.suspendedLoadSettings.id" },

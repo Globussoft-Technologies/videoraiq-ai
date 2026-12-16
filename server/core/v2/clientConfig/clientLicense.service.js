@@ -1,7 +1,7 @@
 import Response from "../../../utils/response.js";
 import logger from "../../../utils/logger.js";
 import { DETECTION_TYPES } from "../../../constants/detectionTypes.js";
-import { getDetectionAllocationCameras, getLicenseState } from "./detectionLicense.service.js";
+import { getDetectionAllocationCameras, getLicenseState, visibleDetectionTypes } from "./detectionLicense.service.js";
 import { onpremEnabled } from '../onpremSuperadmin/auth.js';
 
 /**
@@ -54,7 +54,7 @@ class ClientLicenseService {
           camerasInUse: state.licenseCameras.length,
           remaining: Math.max(state.purchasedCameras - state.licenseCameras.length, 0),
           licensedCameras: state.licenseCameras,
-          allowedDetections: [...state.allocations.keys()],
+          allowedDetections: visibleDetectionTypes(state.allocations),
           detections,
         }),
       );

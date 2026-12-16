@@ -2,6 +2,7 @@
 export const DETECTION_DESCRIPTIONS = {
   pitBarricadeDetectionSettings: "Detects unbarricaded pits in marked camera zones",
   personMovementSettings: "Track enrolled employees across cameras and show visits in Movement History",
+  personTrackingIntelligenceSettings: "Track registered and unregistered people across cameras and days",
   personTrackingNoFaceAuthSettings: "Track anonymous daily person IDs across cameras and show visits in Movement History",
   personSittingOnCanDetectionSettings: "Detect people sitting on cans inside configured zones",
   suspendedLoadSettings: "Detect people beneath suspended loads inside named crane areas",

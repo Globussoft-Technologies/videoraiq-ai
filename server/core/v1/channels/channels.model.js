@@ -138,6 +138,7 @@ const detectionFields = {
   cashMovementSettings: detectionSettingSchema,
   personMovementSettings: detectionSettingSchema,
   personTrackingNoFaceAuthSettings: detectionSettingSchema,
+  personTrackingIntelligenceSettings: detectionSettingSchema,
   hygieneSanitationFoodSafetyDetectionSettings: detectionSettingSchema,
   lightingVisibilitySiteConditionsDetectionSettings: detectionSettingSchema,
   pitBarricadeDetectionSettings: detectionSettingSchema,

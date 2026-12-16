@@ -9,6 +9,7 @@
 export const DETECTION_TYPES = {
   personMovementSettings: "Person Movement Detection",
   personTrackingNoFaceAuthSettings: "Person Movement Without Face Auth",
+  personTrackingIntelligenceSettings: "Person Intelligence",
   cashMovementSettings: "Cash Movement Detection",
   personSittingOnCanDetectionSettings: "Person Sitting On Can",
   suspendedLoadSettings: "Person Under Suspended Load",
@@ -64,6 +65,7 @@ export const DETECTION_TYPES = {
 export const DETECTION_TYPES2 = {
   personMovementSettings: "Person Movement Detection",
   personTrackingNoFaceAuthSettings: "Person Movement Without Face Auth",
+  personTrackingIntelligenceSettings: "Person Intelligence",
   cashMovementSettings: "Cash Movement Detection",
   personSittingOnCanDetectionSettings: "Person Sitting On Can",
   suspendedLoadSettings: "Person Under Suspended Load",
@@ -120,6 +122,7 @@ export const DETECTION_TYPES2 = {
 export const DETECTION_DESCRIPTIONS = {
   personMovementSettings: "Track enrolled employees on interior cameras and show visits in Movement History",
   personTrackingNoFaceAuthSettings: "Track anonymous daily person IDs across cameras and show visits in Movement History",
+  personTrackingIntelligenceSettings: "Track registered and unregistered people across cameras and days",
   cashMovementSettings: "Detect cash handling at counters, cash drawers, and cashier or customer zones",
   personSittingOnCanDetectionSettings: "Detect people sitting on cans inside configured zones",
   suspendedLoadSettings: "Detect people beneath suspended loads inside named crane areas",
@@ -268,6 +271,7 @@ export const DETECTION_OBJECTS_TYPES_MAP = {
 export const toPopulateDetections = [
   { path: "detections.personMovementSettings.id" },
   { path: "detections.personTrackingNoFaceAuthSettings.id" },
+  { path: "detections.personTrackingIntelligenceSettings.id" },
   { path: "detections.cashMovementSettings.id" },
   { path: "detections.personSittingOnCanDetectionSettings.id" },
   { path: "detections.suspendedLoadSettings.id" },

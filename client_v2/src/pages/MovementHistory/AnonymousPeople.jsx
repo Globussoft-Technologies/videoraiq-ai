@@ -294,30 +294,8 @@ export default function AnonymousPeople({ date, startDate = date, isToday, summa
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   const { data, loading, error, refetch } = useApi(async () => {
     const params = { date, startDate: rangeStart, cameraIds, nvrIds, live, search: personSearch.trim() || undefined, skip: page * pageSize, limit: pageSize };
-    const result = unwrap(await api.get('/movement/people', { params }));
-    const rows = result?.people || [];
-    const people = await Promise.all(rows.map(async person => {
-      const needsCameras = !person.firstSeenCameraName || !person.lastSeenCameraName;
-      const needsLive = isToday && !Object.hasOwn(person, 'liveCameraId');
-      if (!needsCameras && !needsLive) return person;
-      try {
-        const detail = unwrap(await api.get(`/movement/people/${encodeURIComponent(person.personId)}`, {
-          params: { date: person.trackingDate || person.personId.slice(0, 10), cameraIds, nvrIds, live: needsCameras ? live : true },
-        }));
-        const { first, last } = needsCameras ? visitCameraBounds(detail?.visits) : {};
-        const visit = detail?.visits?.findLast(entry => entry.status === 'open' && entry.cameraId);
-        return {
-          ...person,
-          firstSeenCameraName: person.firstSeenCameraName || first,
-          lastSeenCameraName: person.lastSeenCameraName || last,
-          ...(needsLive && visit ? { isLive: true, liveCameraId: visit.cameraId, liveCameraName: visit.cameraName, liveStartedAt: visit.start } : {}),
-        };
-      } catch {
-        return person;
-      }
-    }));
-    return { ...result, people };
-  }, [date, rangeStart, cameraIds, nvrIds, live, page, pageSize, personSearch, isToday], { pollMs: autoRefresh ? refreshInterval * 1000 : 0, pollSilent: true });
+    return unwrap(await api.get('/movement/people', { params }));
+  }, [date, rangeStart, cameraIds, nvrIds, live, page, pageSize, personSearch], { pollMs: autoRefresh ? refreshInterval * 1000 : 0, pollSilent: true });
   const people = data?.people || [];
   const [profilePreview, setProfilePreview] = useState(null);
   const [profileSnapshots, setProfileSnapshots] = useState({});

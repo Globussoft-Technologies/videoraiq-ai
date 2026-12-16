@@ -65,6 +65,9 @@ class PythonService {
     obstruction_threshold_sec,
     severity,
   ) {
+    if (type === "personTrackingIntelligenceSettings") {
+      throw new Error("Manage Person Intelligence on the client backend through Person Movement Detection");
+    }
     if (enable) {
       // ! old
       const nvr = await NVR.findById(channel?.nvrId?._id);

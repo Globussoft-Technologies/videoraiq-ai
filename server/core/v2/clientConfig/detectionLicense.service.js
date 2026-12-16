@@ -2,7 +2,7 @@ import adminModel from "../admin/admin.model.js";
 import Channel from "../channels/channels.model.js";
 import allocationModel from "./clientDetectionAllocation.model.js";
 import cameraDetectionModel from "./clientCameraDetection.model.js";
-import { DETECTION_TYPES, SUPPLEMENTAL_INCIDENT_SETTINGS, TYPE_MAP, isMovementTrackingSetting } from "../../../constants/detectionTypes.js";
+import { DETECTION_TYPES, SUPPLEMENTAL_INCIDENT_SETTINGS, TYPE_MAP, PERSON_INTELLIGENCE } from "../../../constants/detectionTypes.js";
 import logger from "../../../utils/logger.js";
 import pythonService from "../../../services/python.service.js";
 import { redis } from "../../../utils/database.js";
@@ -91,6 +91,7 @@ const detectionName = (settingType) => DETECTION_TYPES[settingType] || settingTy
 const SUPERADMIN_ONLY_DETECTION_TYPES = new Set([
   "personMovementSettings",
   "personTrackingNoFaceAuthSettings",
+  PERSON_INTELLIGENCE,
   "personPostureDetectionSettings",
   "cansStackDetectionSettings",
   "personSittingOnCanDetectionSettings",
@@ -462,7 +463,7 @@ export const resolveTenant = async ({ adminId, userId, channelUserId } = {}) => 
  */
 const FACE_MOVEMENT = "personMovementSettings";
 const ANONYMOUS_MOVEMENT = "personTrackingNoFaceAuthSettings";
-const MOVEMENT_SETTINGS = [FACE_MOVEMENT, ANONYMOUS_MOVEMENT];
+const MOVEMENT_SETTINGS = [FACE_MOVEMENT, ANONYMOUS_MOVEMENT, PERSON_INTELLIGENCE];
 
 const getAllocationGrants = async adminId => {
   const rows = adminId
@@ -472,20 +473,25 @@ const getAllocationGrants = async adminId => {
   const sharedMovementAllocation = !rows.some(row => row.settingType === ANONYMOUS_MOVEMENT);
   const allocations = new Map(
     rows
-      .filter((row) => row.enabled && DETECTION_TYPES[row.settingType])
+      .filter((row) => row.enabled && row.settingType !== PERSON_INTELLIGENCE && DETECTION_TYPES[row.settingType])
       .map((row) => [row.settingType, Number(row.cameraAllocation) || 0]),
   );
-  if (sharedMovementAllocation && allocations.has(FACE_MOVEMENT)) {
-    allocations.set(ANONYMOUS_MOVEMENT, allocations.get(FACE_MOVEMENT));
+  if (allocations.has(FACE_MOVEMENT)) {
+    const movementAllocation = allocations.get(FACE_MOVEMENT);
+    allocations.set(PERSON_INTELLIGENCE, movementAllocation);
+    if (sharedMovementAllocation) allocations.set(ANONYMOUS_MOVEMENT, movementAllocation);
   }
   return { allocations, sharedMovementAllocation };
 };
 
 export const getAllowedAllocations = async adminId => (await getAllocationGrants(adminId)).allocations;
 
-export async function hasMovementTrackingAllocation(adminId) {
+export const visibleDetectionTypes = allocations =>
+  detectionGrantsEnforced() ? [...allocations.keys()] : Object.keys(DETECTION_TYPES);
+
+export async function hasMovementTrackingAllocation(adminId, settingType) {
   const allocations = await getAllowedAllocations(adminId);
-  return MOVEMENT_SETTINGS.some(type => allocations.get(type) > 0);
+  return (settingType ? [settingType] : MOVEMENT_SETTINGS).some(type => allocations.get(type) > 0);
 }
 
 /**
@@ -520,7 +526,7 @@ export const getCameraAssignments = async (adminId) => {
  */
 export const getAllowedDetectionTypes = async ({ adminId, userId, channelUserId } = {}) => {
   // Explicit unrestricted mode makes downstream visibility filters a no-op.
-  if (!detectionGrantsEnforced()) return new Set(Object.keys(DETECTION_TYPES));
+  if (!detectionGrantsEnforced()) return new Set(visibleDetectionTypes());
 
   try {
     const admin = await resolveTenant({ adminId, userId, channelUserId });
@@ -600,8 +606,11 @@ export const getLicenseState = async ({ adminId, userId, channelUserId } = {}) =
     getCameraAssignments(admin._id),
     getUsage(admin.user_id),
   ]);
-  if (sharedMovementAllocation && cameraAssignments.has(FACE_MOVEMENT)) {
-    cameraAssignments.set(ANONYMOUS_MOVEMENT, cameraAssignments.get(FACE_MOVEMENT));
+  cameraAssignments.delete(PERSON_INTELLIGENCE);
+  if (cameraAssignments.has(FACE_MOVEMENT)) {
+    const movementAssignments = cameraAssignments.get(FACE_MOVEMENT);
+    cameraAssignments.set(PERSON_INTELLIGENCE, movementAssignments);
+    if (sharedMovementAllocation) cameraAssignments.set(ANONYMOUS_MOVEMENT, movementAssignments);
   }
 
   return {
@@ -617,8 +626,11 @@ export const getLicenseState = async ({ adminId, userId, channelUserId } = {}) =
   };
 };
 
-const getPoolTypes = (state, settingType) =>
-  state.sharedMovementAllocation && isMovementTrackingSetting(settingType) ? MOVEMENT_SETTINGS : [settingType];
+const getPoolTypes = (state, settingType) => {
+  if (!MOVEMENT_SETTINGS.includes(settingType)) return [settingType];
+  if (state.sharedMovementAllocation) return MOVEMENT_SETTINGS;
+  return settingType === ANONYMOUS_MOVEMENT ? [settingType] : [FACE_MOVEMENT, PERSON_INTELLIGENCE];
+};
 
 export function getDetectionAllocationCameras(state, settingType) {
   const poolTypes = getPoolTypes(state, settingType);
@@ -964,7 +976,7 @@ export const revokeDetectionEverywhere = async ({ adminId, userId, settingType }
     return { stopped: 0, failed: 0, cameras: 0, closedCameras: [] };
   }
 
-  const inherited = await inheritedMovementRevoke(adminId, settingType);
+  const inherited = await inheritedMovementRevokes(adminId, settingType);
   const channels = await Channel.find({
     userId,
     [`detections.${settingType}.enabled`]: true,
@@ -1026,29 +1038,35 @@ export const revokeDetectionEverywhere = async ({ adminId, userId, settingType }
     );
   }
 
-  if (!inherited) return { stopped, failed, cameras: channels.length, closedCameras };
-  const anonymous = await revokeDetectionEverywhere({ adminId, userId, settingType: ANONYMOUS_MOVEMENT });
-  return {
-    stopped: stopped + anonymous.stopped,
-    failed: failed + anonymous.failed,
-    cameras: new Set([...channels.map(camera => String(camera._id)), ...anonymous.closedCameras.map(camera => camera.cameraId)]).size,
-    closedCameras: [...closedCameras, ...anonymous.closedCameras],
-  };
+  const affectedCameras = new Set(channels.map(camera => String(camera._id)));
+  for (const type of inherited) {
+    const result = await revokeDetectionEverywhere({ adminId, userId, settingType: type });
+    stopped += result.stopped;
+    failed += result.failed;
+    closedCameras.push(...result.closedCameras);
+    for (const camera of result.closedCameras) affectedCameras.add(camera.cameraId);
+  }
+  return { stopped, failed, cameras: affectedCameras.size, closedCameras };
 };
 
-const inheritedMovementRevoke = async (adminId, settingType) => Boolean(
-  adminId && settingType === FACE_MOVEMENT && !await allocationModel.exists({ adminId, settingType: ANONYMOUS_MOVEMENT }),
-);
+async function inheritedMovementRevokes(adminId, settingType) {
+  if (settingType !== FACE_MOVEMENT) return [];
+  const types = [PERSON_INTELLIGENCE];
+  if (adminId && !await allocationModel.exists({ adminId, settingType: ANONYMOUS_MOVEMENT })) {
+    types.push(ANONYMOUS_MOVEMENT);
+  }
+  return types;
+}
 
 export async function revokeAllocatedDetectionOnCamera(args) {
   const result = await revokeDetectionOnCamera(args);
-  if (!await inheritedMovementRevoke(args.adminId, args.settingType)) return result;
-  const anonymous = await revokeDetectionOnCamera({ ...args, settingType: ANONYMOUS_MOVEMENT });
-  return {
-    stopped: result.stopped + anonymous.stopped,
-    failed: result.failed + anonymous.failed,
-    closedCameras: [...result.closedCameras, ...anonymous.closedCameras],
-  };
+  for (const settingType of await inheritedMovementRevokes(args.adminId, args.settingType)) {
+    const inherited = await revokeDetectionOnCamera({ ...args, settingType });
+    result.stopped += inherited.stopped;
+    result.failed += inherited.failed;
+    result.closedCameras.push(...inherited.closedCameras);
+  }
+  return result;
 }
 
 /** DETECTION_TYPES narrowed to what this client may see. */

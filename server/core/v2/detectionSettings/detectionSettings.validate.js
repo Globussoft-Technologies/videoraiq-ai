@@ -91,6 +91,7 @@ export const scheduleSchema = Joi.object({
 
 const thresholdFieldsBySettingType = {
   personTrackingNoFaceAuthSettings: ["person_threshold"],
+  personTrackingIntelligenceSettings: ["person_threshold"],
   uniformDetectionSettings: ["person_threshold", "uniform_confidence"],
   personalProtectiveEquipmentSettings: [
     "person_threshold",
@@ -151,7 +152,7 @@ class DetectionSettingsValidation {
         }).unknown(true)),
       }).unknown(true).validate(settings, { convert: false });
     }
-    if (settingType === "personTrackingNoFaceAuthSettings") {
+    if (settingType === "personTrackingNoFaceAuthSettings" || settingType === "personTrackingIntelligenceSettings") {
       const point = Joi.array().items(Joi.number().min(0)).length(2);
       const polygon = Joi.array().items(point).min(3);
       const theftOptions = {

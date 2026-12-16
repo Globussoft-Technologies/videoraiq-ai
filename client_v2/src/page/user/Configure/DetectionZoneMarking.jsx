@@ -40,7 +40,7 @@ import SaveDetectionAreaModal from './DetectionZoneMarking/dialogs/SaveDetection
 import ConfirmDialog from './DetectionZoneMarking/dialogs/ConfirmDialog';
 import { whatsappRequest } from '@/helpers/whatsapp';
 import { IS_FLO_MATTRESS } from '@/lib/featureFlags';
-import { ANONYMOUS_TRACKING } from '@/lib/personMovement';
+import { ANONYMOUS_TRACKING, PERSON_INTELLIGENCE } from '@/lib/personMovement';
 import { getTelegramLinkCode } from '../../../helpers/telegram';
 import { PIT_BARRICADE_SETTING, pitBarricadeZoneErrors, pitBarricadeZoneOptions } from '../../../helpers/pitBarricadeDetection';
 import { LIGHTING_SETTING_TYPE, lightingZoneSettings, lightingZoneErrors, lightingZonePayload } from '../../../helpers/lightingDetection';
@@ -128,6 +128,7 @@ export default function DetectionZoneMarking({
 
   const allTypes = useMemo(() => allTypesFor(camera, typeLabels, selectedSettingType === ANONYMOUS_TRACKING
     ? { settingType: ANONYMOUS_TRACKING, label: 'Person Movement Without Face Auth' }
+    : selectedSettingType === PERSON_INTELLIGENCE ? { settingType: PERSON_INTELLIGENCE, label: 'Person Intelligence' }
     : undefined), [camera, typeLabels, selectedSettingType]);
   // No auto-select â€” the dropdown starts on its "Select Detection Type"
   // placeholder so the user explicitly picks one, instead of silently
@@ -818,7 +819,7 @@ export default function DetectionZoneMarking({
       await updateZoneDetectionSetting(activeType.settingId, {
         name: savedDetectionName ?? setting.name,
         settingType: savedSettingType,
-        ...(savedSettingType !== ANONYMOUS_TRACKING && {
+        ...(savedSettingType !== ANONYMOUS_TRACKING && savedSettingType !== PERSON_INTELLIGENCE && {
           NVRId: cameraNvrId,
           enabled: setting.enabled,
           channelId: [camera._id],
@@ -882,7 +883,7 @@ export default function DetectionZoneMarking({
         },
         alerts: [],
       });
-      if (savedSettingType === ANONYMOUS_TRACKING || isDoorAccess) {
+      if (savedSettingType === ANONYMOUS_TRACKING || savedSettingType === PERSON_INTELLIGENCE || isDoorAccess) {
         const linked = result?.savedDetectionSettings?.saved?.find(entry => String(entry.channelId) === String(camera._id));
         if (!linked?.detection?._id) throw new Error('Could not link the detection area to this camera.');
         return linked.detection;
