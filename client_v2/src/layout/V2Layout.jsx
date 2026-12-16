@@ -14,6 +14,8 @@ import { detectionLogLabel, useDetectionDisplayNames } from '@/context/Detection
 import { getLocations, getChannels } from '../helpers/monitoring';
 import { getNvrs } from '../helpers/configure';
 import { getCriticalityStats } from '../helpers/dashboard';
+import { recentIncidentDateRange } from '../helpers/incidents';
+import { useTimezone } from '../context/TimezoneContext';
 import { cameraStatusId } from '../helpers/cameraStatus';
 import { useApi } from '../hooks/useApi';
 import { useCameraStatusStream } from '../hooks/useCameraStatusStream';
@@ -212,7 +214,12 @@ function Shell() {
   const hidePlayback = shouldHidePlayback(nvrInventory?.nvrs);
 
   // Notifications + alerts badge from the recent alert feed.
-  const { data: crit } = useApi(() => getCriticalityStats({}, { skip: 0, limit: 8 }), [], { pollMs: 60000, enabled: !embedded && canViewAlerts });
+  const { timezone } = useTimezone();
+  const { data: crit } = useApi(
+    () => getCriticalityStats({ recentAlertDateRange: recentIncidentDateRange(timezone) }, { skip: 0, limit: 8 }),
+    [timezone],
+    { pollMs: 60000, enabled: !embedded && canViewAlerts }
+  );
   const recentAlerts = canViewAlerts
     ? (crit?.recentAlerts || EMPTY_ALERTS).filter((alert) =>
         LOG_PAGE_BY_INCIDENT_TYPE[alert.incidentType] || (alert.Image && alert.Image !== 'https://'))

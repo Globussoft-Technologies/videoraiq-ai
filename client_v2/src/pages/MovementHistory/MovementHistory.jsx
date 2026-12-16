@@ -25,6 +25,7 @@ import { toast } from 'sonner';
  * tracking. Times come back formatted in the site time zone, so they are shown
  * as-is (parseZone), never re-converted.
  */
+const MOVEMENT_REQUEST_TIMEOUT_MS = 20000;
 const RETENTION_DAYS = 90; // server keeps visits this long (movement.model.js)
 const DEFAULT_PAGE_SIZE = 12;
 
@@ -312,7 +313,7 @@ export default function MovementHistory() {
   useEffect(() => {
     if (lastViewed) lastViewedRow.current?.scrollIntoView({ block: 'nearest' });
   }, [lastViewed]);
-  const requestId = useRef(0);
+  const movementRequest = useRef(null);
   const cachedDays = useRef(null);
   const [autoRefreshPreference, setAutoRefresh] = useState(null);
   const [refreshInterval, setRefreshInterval] = useState(60);
@@ -321,9 +322,7 @@ export default function MovementHistory() {
   const displayTimezone = anonymous ? 'Asia/Kolkata' : timezone;
   const today = moment.tz(displayTimezone).format('YYYY-MM-DD');
   const endDate = hasLinkedPerson ? linkedDate : dateRange?.end || today;
-  const allTime = !hasLinkedPerson && !dateRange;
-  // Anonymous tracking retains at most 90 days.
-  const startDate = hasLinkedPerson ? linkedDate : dateRange?.start || moment.tz(displayTimezone).subtract(90, 'days').format('YYYY-MM-DD');
+  const startDate = hasLinkedPerson ? linkedDate : dateRange?.start || today;
   const day = endDate;
   const isToday = endDate === today;
   const autoRefresh = autoRefreshPreference ?? isToday;
@@ -332,20 +331,12 @@ export default function MovementHistory() {
   useEffect(() => { setPage(0); setCameraFilter([]); setNvrFilter([]); setExpandedEmployees(new Set()); setCollapsedCameraEmployees(new Set()); }, [resultKey]);
 
   const load = useCallback(async ({ quiet = false, latestOnly = false } = {}) => {
-    const id = ++requestId.current;
-    if (anonymous) return;
+    if (anonymous || (quiet && movementRequest.current)) return;
+    movementRequest.current?.abort();
+    const request = new AbortController();
+    movementRequest.current = request;
     if (!quiet) setResult({ status: 'loading', key: resultKey });
     try {
-      if (allTime) {
-        const response = await api.get('/movement', {
-          params: { allTime: true, userId: selectedId || undefined, tz: displayTimezone },
-        });
-        const namedDays = await resolveCameraNames([unwrap(response)]);
-        if (id !== requestId.current) return;
-        cachedDays.current = { key: resultKey, days: namedDays };
-        setResult({ status: 'ready', key: resultKey, data: mergeMovementDays(namedDays) });
-        return;
-      }
       const reuseHistory = latestOnly && cachedDays.current?.key === resultKey;
       const days = reuseHistory ? cachedDays.current.days.slice(0, -1) : [];
       for (let cursor = moment(reuseHistory ? endDate : startDate); cursor.format('YYYY-MM-DD') <= endDate;) {
@@ -356,22 +347,30 @@ export default function MovementHistory() {
         }
         days.push(...await Promise.all(batch.map(async date => unwrap(await api.get('/movement', {
           params: { userId: selectedId || undefined, date, tz: displayTimezone },
+          signal: request.signal,
+          timeout: MOVEMENT_REQUEST_TIMEOUT_MS,
         })))));
-        if (id !== requestId.current) return;
+        if (request.signal.aborted) return;
       }
       const namedDays = await resolveCameraNames(days);
-      if (id !== requestId.current) return;
+      if (request.signal.aborted) return;
       cachedDays.current = { key: resultKey, days: namedDays };
       setResult({ status: 'ready', key: resultKey, data: mergeMovementDays(namedDays) });
     } catch (error) {
-      if (id !== requestId.current) return;
+      if (request.signal.aborted) return;
       const denied = error?.response?.status === 403;
       if (quiet && !denied) return; // a failed background refresh keeps the last data on screen
       setResult({ status: denied ? 'denied' : 'error', key: resultKey });
+    } finally {
+      if (movementRequest.current === request) movementRequest.current = null;
+      request.abort();
     }
-  }, [anonymous, allTime, selectedId, startDate, endDate, displayTimezone, resultKey]);
+  }, [anonymous, selectedId, startDate, endDate, displayTimezone, resultKey]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    return () => movementRequest.current?.abort();
+  }, [load]);
   useEffect(() => {
     if (anonymous || !autoRefresh || refreshInterval <= 0) return undefined;
     let stopped = false;
@@ -411,8 +410,8 @@ export default function MovementHistory() {
   const cameraOptions = new Map(nvrVisits.filter(visit => visit.cameraId != null).map(visit => [String(visit.cameraId), visit.cameraName]));
   const activeFilterCount = nvrFilter.length + cameraFilter.length;
   const query = searchQuery.trim().toLocaleLowerCase();
-  const hasActiveFilters = !allTime ||
-    (anonymous ? anonymousFiltersActive || day !== endDate : Boolean(query || employee || activeFilterCount));
+  const hasActiveFilters = hasLinkedPerson || startDate !== today || endDate !== today ||
+    (anonymous ? anonymousFiltersActive : Boolean(query || employee || activeFilterCount));
   const visits = nvrVisits.filter(visit => {
     if (cameraFilter.length && !cameraFilter.includes(String(visit.cameraId))) return false;
     if (!query) return true;
@@ -434,7 +433,7 @@ export default function MovementHistory() {
   const pageCount = Math.max(1, Math.ceil(firstVisits.length / rowsPerPage));
   const visiblePage = Math.min(page, pageCount - 1);
   const orderedVisits = firstVisits;
-  const rangeLabel = allTime ? 'the lifetime of retained records' : startDate === endDate ? moment(startDate).format('DD MMM YYYY') : `${moment(startDate).format('DD MMM YYYY')} – ${moment(endDate).format('DD MMM YYYY')}`;
+  const rangeLabel = startDate === endDate ? moment(startDate).format('DD MMM YYYY') : `${moment(startDate).format('DD MMM YYYY')} – ${moment(endDate).format('DD MMM YYYY')}`;
   const timePattern = startDate === endDate ? 'h:mm:ss A' : 'DD MMM YYYY, h:mm:ss A';
   const exportLogs = async format => {
     setExporting(true);
@@ -651,8 +650,8 @@ export default function MovementHistory() {
           <div role="group" aria-labelledby="movement-date-filter-label" className={anonymous ? '[&_button:first-child]:rounded-full [&_button:first-child]:border-blue-200 [&_button:first-child]:bg-blue-50 [&_button:first-child]:text-blue-900 [&_button:first-child_svg]:text-blue-600 dark:[&_button:first-child]:border-blue-400/35 dark:[&_button:first-child]:bg-[#122548] dark:[&_button:first-child]:text-blue-100 dark:[&_button:first-child_svg]:text-blue-300' : '[&_button:first-child]:rounded-full [&_button:first-child]:border-violet-200 [&_button:first-child]:bg-violet-50 [&_button:first-child]:text-violet-900 [&_button:first-child_svg]:text-violet-500 dark:[&_button:first-child]:border-violet-400/35 dark:[&_button:first-child]:bg-[#22183e] dark:[&_button:first-child]:text-violet-100 dark:[&_button:first-child_svg]:text-violet-300'}>
             <span id="movement-date-filter-label" className="sr-only">Date</span>
             <PresetDateRangePicker
-              startDate={allTime ? null : startDate}
-              endDate={allTime ? null : endDate}
+              startDate={startDate}
+              endDate={endDate}
               maxDate={today}
               minDate={moment.tz(displayTimezone).subtract(RETENTION_DAYS, 'days').format('YYYY-MM-DD')}
               onRangeChange={({ start, end }) => {

@@ -10,9 +10,9 @@ const jsonHeaders = () => ({
 });
 
 /** Paginated per-channel presence/absence incidents for the given date. */
-export const getDeskChannelGraph = (searchQuery, skip, limit, data) =>
+export const getDeskChannelGraph = (searchQuery, skip, limit, data, { signal, timeout } = {}) =>
   axios.post(
     `${HOST}/incidents/deskAbsenceData?search=${searchQuery}&skip=${skip}&limit=${limit}`,
     data,
-    { headers: jsonHeaders() }
+    { headers: jsonHeaders(), signal, timeout }
   );

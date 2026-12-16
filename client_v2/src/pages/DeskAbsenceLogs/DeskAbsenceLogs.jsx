@@ -19,6 +19,7 @@ import {
   UserX,
 } from 'lucide-react';
 import { usePermissions } from '@/context/PermissionContext';
+import { useTimezone } from '@/context/TimezoneContext';
 import AccessDenied from '@/components/AccessDenied';
 import { Button } from '@/components/ui/button';
 
@@ -43,6 +44,7 @@ import {
 } from './Api';
 
 const LIMIT = 2;
+const REQUEST_TIMEOUT_MS = 20000;
 const TABS = [['logs', 'Logs'], ['graph', 'Graph']];
 const STATUS_FILTERS = [
   ['all', 'All', Users],
@@ -54,7 +56,8 @@ const INTERVAL_KEY = 'desk_absence_auto_refresh_interval';
 
 const DeskAbsenceLogs = () => {
   const navigate = useNavigate();
-  const maxDateDefault = moment().endOf('day').toDate();
+  const { timezone } = useTimezone();
+  const today = moment.tz(timezone).format('YYYY-MM-DD');
 
   const [records, setRecords] = useState([]);
   const [tab, setTab] = useState('logs');
@@ -66,18 +69,20 @@ const DeskAbsenceLogs = () => {
   const [listSort, setListSort] = useState({ sortField: 'incidentTime', sortOrder: 'desc' });
   const [imageLimit, setImageLimit] = useState(DEFAULT_LOG_PAGE_SIZE);
   const requestId = useRef(0);
+  const deskRequest = useRef(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [totalCount, setTotalCount] = useState(0);
   const [imageSummary, setImageSummary] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  const [dateRange, setDateRange] = useState(null);
+  const startDate = dateRange?.start || today;
+  const endDate = dateRange?.end || today;
   const [drilldownStack, setDrilldownStack] = useState([]);
 
   const baseView = useMemo(() => {
     const rangeDays = Math.max(1, moment(endDate).diff(moment(startDate), 'days') + 1);
-    const granularity = !startDate || !endDate || rangeDays > 90 ? 'month' : rangeDays === 1 ? 'time' : 'day';
+    const granularity = rangeDays > 90 ? 'month' : rangeDays === 1 ? 'time' : 'day';
     return {
       granularity,
       startDate,
@@ -145,6 +150,9 @@ const DeskAbsenceLogs = () => {
   const fetchLogs = useCallback(async ({ background = false } = {}) => {
     if (!canView) return;
     const id = ++requestId.current;
+    deskRequest.current?.abort();
+    const request = new AbortController();
+    deskRequest.current = request;
     if (!background) setLoading(true);
     setError(null);
     try {
@@ -162,7 +170,7 @@ const DeskAbsenceLogs = () => {
         nvrIds,
         channelIds,
         zoneNames,
-      });
+      }, { signal: request.signal, timeout: REQUEST_TIMEOUT_MS });
       const body = res?.data?.body?.data;
       if (id !== requestId.current) return;
       if (!Array.isArray(body?.data) || (tab === 'logs' && body.mode !== 'images')) {
@@ -196,7 +204,10 @@ const DeskAbsenceLogs = () => {
 
   useEffect(() => {
     fetchLogs();
-    return () => { requestId.current += 1; };
+    return () => {
+      requestId.current += 1;
+      deskRequest.current?.abort();
+    };
   }, [fetchLogs, manualTrigger]);
 
   // Load NVR list once.
@@ -331,12 +342,9 @@ const DeskAbsenceLogs = () => {
     rangeEnd: activeView.endDate,
   })) : [];
 
-  const viewRangeLabel = !activeView.startDate ? 'Lifetime' : activeView.startDate === activeView.endDate
+  const viewRangeLabel = activeView.startDate === activeView.endDate
     ? moment(activeView.startDate).format('DD MMMM YYYY')
     : `${moment(activeView.startDate).format('DD MMM YYYY')} - ${moment(activeView.endDate).format('DD MMM YYYY')}`;
-
-  const propStart = useMemo(() => startDate ? moment(startDate).startOf('day').toDate() : null, [startDate]);
-  const propEnd = useMemo(() => endDate ? moment(endDate).startOf('day').toDate() : null, [endDate]);
 
   // Smart pagination pages array
   const getPaginationPages = () => {
@@ -374,19 +382,16 @@ const DeskAbsenceLogs = () => {
 
   const datePicker = (
     <DateRangePicker
-      startDate={propStart}
-      endDate={propEnd}
-      maxDate={maxDateDefault}
-      onRangeChange={(range) => {
-        if (!range) return;
-        const toIso = (d) =>
-          d instanceof Date ? moment(d).format('YYYY-MM-DD') : d;
-        let s = range.start ? toIso(range.start) : null;
-        let e = range.end ? toIso(range.end) : null;
-        if (s && !e) e = s;
-        if (!s && e) s = e;
-        setStartDate(s);
-        setEndDate(e);
+      startDate={startDate}
+      endDate={endDate}
+      maxDate={today}
+      onRangeChange={({ start, end }) => {
+        const toDay = (date) => moment(date).format('YYYY-MM-DD');
+        setDateRange(start || end
+          ? { start: toDay(start || end), end: toDay(end || start) }
+          : null);
+        setCurrentPage(1);
+        setDrilldownStack([]);
       }}
     />
   );
@@ -678,8 +683,13 @@ const DeskAbsenceLogs = () => {
                     Failed to load
                   </p>
                   <p className="text-sm text-[var(--tx3)] mt-1.5 max-w-[320px] text-center">
-                    Something went wrong while loading desk absence logs. Please refresh and try again.
+                    {error.code === 'ECONNABORTED' || error.response?.status === 524
+                      ? 'Loading desk absence logs timed out.'
+                      : 'Desk absence logs could not be loaded.'}
                   </p>
+                  <Button className="mt-3" onClick={() => setManualTrigger((value) => value + 1)}>
+                    Retry
+                  </Button>
                 </div>
               ) : charts.length === 0 ? (
                 <div className="flex flex-1 flex-col items-center justify-center py-16">

@@ -1,10 +1,19 @@
 import axios from 'axios';
+import moment from 'moment-timezone';
 import getAccessToken from '@/utils/getAccessToken';
 import { getSessionId } from '@/utils/sessionIdentity';
 import { createPendingRead } from '../utils/pendingRead';
 
 const Api_url = import.meta.env.VITE_BACKEND;
 const pendingDashboardRead = createPendingRead();
+
+export function recentIncidentDateRange(timezone) {
+  const today = moment.tz(timezone);
+  return {
+    startDate: today.clone().subtract(29, 'days').format('YYYY-MM-DD'),
+    endDate: today.format('YYYY-MM-DD'),
+  };
+}
 
 const unwrap = (res) => {
   const body = res?.data?.body;

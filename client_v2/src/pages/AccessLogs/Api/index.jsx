@@ -13,13 +13,13 @@ const jsonHeaders = () => ({
  * Paginated access logs. Mirrors the V1 contract exactly: `sortField` and
  * `sortOrder` go in the query string, everything else in the POST body.
  */
-export const getAllAccessLogsDetails = async (data) => {
+export const getAllAccessLogsDetails = async (data, { signal, timeout } = {}) => {
   const { sortField, sortOrder, ...bodyData } = data;
   const url = `${HOST}/accessLogs/get?sortField=${sortField}&sortOrder=${sortOrder}`;
   return axios.post(url, {
     ...bodyData,
     ...(!bodyData.startDate && !bodyData.endDate && { allTime: true }),
-  }, { headers: jsonHeaders() });
+  }, { headers: jsonHeaders(), signal, timeout });
 };
 
 /** Departments list for the filter dropdown. */

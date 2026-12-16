@@ -2,7 +2,8 @@ import { formatLogTime } from '@/pages/AttendanceLogs/components/timeUtils';
 import useMetadataEffect from '@/hooks/useMetadataEffect';
 import useLogPolling from '@/hooks/useLogPolling';
 import { getAccessTimes } from './accessTimes';
-import React, { useEffect, useCallback, useMemo, useReducer, useState } from 'react';
+import React, { useEffect, useCallback, useMemo, useReducer, useRef, useState } from 'react';
+import moment from 'moment-timezone';
 import { useNavigate } from 'react-router-dom';
 import { usePermissions } from '@/context/PermissionContext';
 import AccessDenied from '@/components/AccessDenied';
@@ -31,6 +32,7 @@ import ExportButton, { PdfViewExportButton } from '@/pages/AttendanceLogs/compon
 const ACCESS_REFRESH_KEY = 'access_auto_refresh_enabled';
 const ACCESS_INTERVAL_KEY = 'access_auto_refresh_interval';
 const ACCESS_VIEW_MODE_KEY = 'access_view_mode';
+const ACCESS_REQUEST_TIMEOUT_MS = 20000;
 
 const AccessLogs = () => {
   const nasUrl = import.meta.env.VITE_BACKEND || '';
@@ -53,6 +55,7 @@ const AccessLogs = () => {
     localStorage.getItem(ACCESS_VIEW_MODE_KEY) === 'table' ? 'table' : 'grid'
   );
   const [authorizedTotal, setAuthorizedTotal] = useState(0);
+  const accessRequestRef = useRef(null);
 
   useEffect(() => localStorage.setItem(ACCESS_REFRESH_KEY, autoRefresh), [autoRefresh]);
   useEffect(() => localStorage.setItem(ACCESS_INTERVAL_KEY, refreshInterval), [refreshInterval]);
@@ -72,8 +75,8 @@ const AccessLogs = () => {
     departments,
     selectedDepartments,
     searchInput,
-    startDate,
-    endDate,
+    startDate: selectedStartDate,
+    endDate: selectedEndDate,
     nvrIds,
     nvrList,
     cameraList,
@@ -86,6 +89,9 @@ const AccessLogs = () => {
     maxDateDefault,
   } = state;
 
+  const today = moment().tz(region).format('YYYY-MM-DD');
+  const startDate = selectedStartDate || today;
+  const endDate = selectedEndDate || today;
   const skip = (currentPage - 1) * limit;
 
   const { permissions, loading: permissionsLoading } = usePermissions();
@@ -192,8 +198,14 @@ const AccessLogs = () => {
 
   /* ─────────────── Data fetch ─────────────── */
   const fetchLogs = useCallback(async ({ background = false } = {}) => {
-    if (!background) dispatch({ type: 'SET_LOADING', value: true });
-    dispatch({ type: 'SET_ERROR', value: null });
+    accessRequestRef.current?.abort();
+    const request = new AbortController();
+    accessRequestRef.current = request;
+
+    if (!background) {
+      dispatch({ type: 'SET_LOADING', value: true });
+      dispatch({ type: 'SET_ERROR', value: null });
+    }
 
     try {
       const apiFromTime = formatLogTime(startDate, fromTime, region);
@@ -211,26 +223,19 @@ const AccessLogs = () => {
         nvrIds,
         employeeLocations,
         removeUnknown,
+        includeAuthorizedTotal: true,
         isExport: false,
         ...(fromTime && toTime && { fromTime: apiFromTime, toTime: apiToTime }),
       };
 
-      const authorizedPayload = {
-        ...payload,
-        skip: 0,
-        limit: 1,
-        removeUnknown: true,
-      };
+      const response = await getAllAccessLogsDetails(payload, {
+        signal: request.signal,
+        timeout: ACCESS_REQUEST_TIMEOUT_MS,
+      });
+      if (request.signal.aborted) return;
 
-      const [res, authorizedRes] = await Promise.all([
-        getAllAccessLogsDetails(payload),
-        getAllAccessLogsDetails(authorizedPayload).catch((error) => {
-          console.log('Error fetching authorized user count:', error);
-          return null;
-        }),
-      ]);
-      const data = res?.data?.body?.data;
-      const authorizedData = authorizedRes?.data?.body?.data;
+      const data = response?.data?.body?.data;
+      if (!Array.isArray(data?.usersLogs)) throw new Error('Invalid access logs response');
 
       // Only discard local tag changes once fresh server data is available.
       resetOverrides();
@@ -291,12 +296,23 @@ const AccessLogs = () => {
 
       dispatch({ type: 'SET_ROWS', value: mapped });
       dispatch({ type: 'SET_TOTAL_COUNT', value: total });
-      setAuthorizedTotal(authorizedData?.total || 0);
+      setAuthorizedTotal(data.authorizedTotal ?? (removeUnknown ? total : null));
+      dispatch({ type: 'SET_ERROR', value: null });
     } catch (err) {
-      console.log('Error fetching logs:', err);
-      dispatch({ type: 'SET_ERROR', value: err });
+      if (request.signal.aborted) return;
+      console.error('Error fetching access logs:', err);
+      if (!background) {
+        dispatch({ type: 'SET_ROWS', value: [] });
+        dispatch({ type: 'SET_TOTAL_COUNT', value: 0 });
+        setAuthorizedTotal(null);
+      }
+      const timedOut = err.code === 'ECONNABORTED' || err.response?.status === 524;
+      dispatch({ type: 'SET_ERROR', value: timedOut ? 'Loading access logs timed out.' : 'Access logs could not be loaded.' });
     } finally {
-      if (!background) dispatch({ type: 'SET_LOADING', value: false });
+      if (accessRequestRef.current === request) {
+        accessRequestRef.current = null;
+        if (!background) dispatch({ type: 'SET_LOADING', value: false });
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -321,6 +337,7 @@ const AccessLogs = () => {
   // Effect 1: Manual/Filter trigger
   useEffect(() => {
     fetchLogs();
+    return () => accessRequestRef.current?.abort();
   }, [fetchLogs, manualTrigger]);
 
   // Effect 2: Auto Refresh timer
@@ -367,7 +384,7 @@ const AccessLogs = () => {
   return [
     { label: 'Access Events', value: totalCount ?? 0, color: 'var(--blue)' },
     { label: 'Tagged', value: tagged, color: 'var(--cyan)' },
-    { label: 'Authorized Users', value: authorizedTotal, color: 'var(--ok)' },
+    { label: 'Authorized Users', value: authorizedTotal ?? '—', color: 'var(--ok)' },
   ];
 }, [rows, totalCount, authorizedTotal, tagOverrides, isTagged]);
 
@@ -427,12 +444,13 @@ const AccessLogs = () => {
 
       {/* TABLE / GRID */}
       <ReusableTablePage
-        stats={stats}
+        stats={error && !rows.length ? undefined : stats}
         title="Access Logs"
         data={rows}
         columns={columns}
         loading={loading}
-        error={error}
+        loadError={error}
+        onRetry={() => setManualTrigger((prev) => prev + 1)}
         currentPage={currentPage}
         setCurrentPage={(v) => dispatch({ type: 'SET_CURRENT_PAGE', value: v })}
         onPageChange={(v) => dispatch({ type: 'SET_CURRENT_PAGE', value: v })}
@@ -453,9 +471,10 @@ const AccessLogs = () => {
         maxDate={maxDateDefault}
         datePickerVariant="preset"
         onDateRangeChange={({ start, end }) => {
-          const toIso = (d) => (d instanceof Date ? d.toISOString().split('T')[0] : d);
-          dispatch({ type: 'SET_START_DATE', value: start ? toIso(start) : '' });
-          dispatch({ type: 'SET_END_DATE', value: end ? toIso(end) : '' });
+          const toDay = (date) => (date ? moment(date).tz(region).format('YYYY-MM-DD') : '');
+          dispatch({ type: 'SET_START_DATE', value: toDay(start || end) });
+          dispatch({ type: 'SET_END_DATE', value: toDay(end || start) });
+          dispatch({ type: 'SET_CURRENT_PAGE', value: 1 });
         }}
       >
         {canEdit && (

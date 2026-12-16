@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import moment from 'moment-timezone';
+import { useTimezone } from '@/context/TimezoneContext';
 import { Search, X, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowUpDown, ArrowUp, ArrowDown, SlidersHorizontal, Maximize2, Minimize2, Flag, Trash2, Check, Clock, Car, Building2, CalendarClock, Hash, Server, Video, Minus, Plus, RotateCcw, LayoutGrid, List, FileText, FileSpreadsheet, Loader2, ImageOff, PlayCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { AsyncBoundary } from '../../../components/States';
@@ -35,7 +36,7 @@ import RefreshControl from '../../../components/RefreshControl';
 import DeleteConfirmation from '../../../components/DeleteConfirmation';
 import { useApi } from '../../../hooks/useApi';
 import { num, detectionLabel, shortDateTime, mediaUrl } from '../../../lib/format';
-import { fetchIncidents, fetchIncidentById, fetchIncidentStats, fetchDetectionTypes, deleteIncidents, bulkResolveIncidents } from '../../../helpers/incidents';
+import { fetchIncidents, fetchIncidentById, fetchIncidentStats, fetchDetectionTypes, recentIncidentDateRange, deleteIncidents, bulkResolveIncidents } from '../../../helpers/incidents';
 import { getLocations, getChannels } from '../../../helpers/monitoring';
 import { getNvrs } from '../../../helpers/configure';
 import axios from 'axios';
@@ -1702,7 +1703,6 @@ export default function IncidentCenter() {
   // filter via navigate(..., { state }).
   const initialStatusFilter = location.state?.statusFilter;
   const initialDate = location.state?.date;
-  const initialAllTime = location.state?.allTime === true;
   const initialSeverityFilter = location.state?.severityFilter;
   // Same convention as client's Incidents page — visiting with this query
   // param on the URL turns on bulk-selection/delete mode.
@@ -1784,8 +1784,11 @@ export default function IncidentCenter() {
   const showsCashZoneRole = detTypes.has(CASH_MOVEMENT_INCIDENT);
   const [sevSet,     setSevSet]     = useState(() => new Set(initialSeverityFilter ? [initialSeverityFilter] : []));
   const [statusSet,  setStatusSet]  = useState(() => new Set(initialStatusFilter ? [initialStatusFilter] : []));
-  const [dateFrom,   setDateFrom]   = useState(() => initialAllTime ? '' : initialDate || '');
-  const [dateTo,     setDateTo]     = useState(() => initialAllTime ? '' : initialDate || '');
+  const { timezone } = useTimezone();
+  const defaultRange = recentIncidentDateRange(timezone);
+  const [dateRange, setDateRange] = useState(() => initialDate ? { startDate: initialDate, endDate: initialDate } : null);
+  const { startDate: dateFrom, endDate: dateTo } = dateRange ?? defaultRange;
+  const customDateRange = dateFrom !== defaultRange.startDate || dateTo !== defaultRange.endDate;
   const [nvrIds,     setNvrIds]     = useState(() => location.state?.nvrId ? [location.state.nvrId] : []);
   const [channelIds, setChannelIds] = useState([]);
   const [deptIds,    setDeptIds]    = useState([]);
@@ -1880,7 +1883,8 @@ export default function IncidentCenter() {
     }
     if (showsStockMode && stockMode) f.incidentMode = stockMode;
     if (showsCashZoneRole && zoneRole) f.zoneRole = zoneRole;
-    if (dateFrom && dateTo) { f.startDate = dateFrom; f.endDate = dateTo; }
+    f.startDate = dateFrom;
+    f.endDate = dateTo;
     if (nvrIds.length)     f.nvrId              = nvrIds;
     if (channelIds.length) f.channelId          = channelIds;
     if (deptIds.length)    f.department         = deptIds;
@@ -1918,11 +1922,15 @@ export default function IncidentCenter() {
   const isReportedView = statusSet.size === 1 && statusSet.has('reported');
   const hasBothStatusFilters = statusSet.has('resolved') && statusSet.has('reported');
 
-  const stats = useApi(() => fetchIncidentStats(serverFilter), [JSON.stringify(serverFilter)], { pollMs: 60000, pollSilent: true });
+  const stats = useApi(
+    () => fetchIncidentStats({ ...serverFilter, useAccountTimezone: true }),
+    [timezone, JSON.stringify(serverFilter)],
+    { pollMs: 60000, pollSilent: true }
+  );
   const types = useApi(() => fetchDetectionTypes({ includeDoorAccess: true }), []);
   const grid  = useApi(
     () => fetchIncidents({ skip: page * pageSize, limit: pageSize }, serverFilter),
-    [page, pageSize, JSON.stringify(serverFilter)]
+    [page, pageSize, timezone, JSON.stringify(serverFilter)]
   );
   // The grid intentionally excludes reported and resolved incidents in the default view,
   // so its status counts cannot be used for the Resolved KPI: `resolved: 0`
@@ -1933,7 +1941,7 @@ export default function IncidentCenter() {
       { skip: 0, limit: 1 },
       { ...serverFilter, statusFilter: ALL_INCIDENT_STATUSES },
     ),
-    [JSON.stringify(serverFilter)],
+    [timezone, JSON.stringify(serverFilter)],
     { pollMs: 60000, pollSilent: true },
   );
 
@@ -2543,7 +2551,7 @@ export default function IncidentCenter() {
   const toggleSet = (setter) => (key) =>
     setter((prev) => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
 
-  const hasFilters = !!(detTypes.size || sevSet.size || statusSet.size || dateFrom || dateTo || nvrIds.length || channelIds.length || deptIds.length || locIds.length || vehicleSearch || tagStatus || timeFrom || timeTo);
+  const hasFilters = !!(detTypes.size || sevSet.size || statusSet.size || customDateRange || nvrIds.length || channelIds.length || deptIds.length || locIds.length || vehicleSearch || tagStatus || timeFrom || timeTo);
 
   const clearAll = useCallback(() => {
     setDetTypes(new Set());
@@ -2551,7 +2559,7 @@ export default function IncidentCenter() {
     setStockMode('');
     setZoneRole('');
     setSevSet(new Set()); setStatusSet(new Set());
-    setDateFrom(''); setDateTo('');
+    setDateRange(null);
     setNvrIds([]); setChannelIds([]); setDeptIds([]); setLocIds([]);
     setVehicleSearch(''); setDebouncedVehicleSearch(''); setTagStatus('');
     setTimeFrom(''); setTimeTo('');
@@ -2750,13 +2758,14 @@ export default function IncidentCenter() {
         <div className="vq-inc-date-control">
           <PresetDateRangePicker
           portalContainer={isPageFS ? pageRef.current : undefined}
-          startDate={dateFrom || null}
-          endDate={dateTo || null}
-          maxDate={new Date()}
+          startDate={dateFrom}
+          endDate={dateTo}
+          maxDate={defaultRange.endDate}
           onRangeChange={({ start, end }) => {
-            const toIso = (d) => (d instanceof Date ? moment(d).format('YYYY-MM-DD') : '');
-            setDateFrom(toIso(start));
-            setDateTo(toIso(end));
+            const toDay = (date) => moment(date).format('YYYY-MM-DD');
+            setDateRange(start || end
+              ? { startDate: toDay(start || end), endDate: toDay(end || start) }
+              : null);
             setPage(0);
           }}
           />
@@ -3177,10 +3186,10 @@ export default function IncidentCenter() {
               </div>
               <div style={{ fontSize: 12.5, color: 'var(--tx3)', textAlign: 'center', maxWidth: dateFrom && dateTo ? 360 : 420, lineHeight: 1.6 }}>
                 {(dateFrom && dateTo) || hasFilters
-                  ? 'There are no recorded incidents for the selected date range. Try a different date or clear the filters to see all incidents.'
+                  ? 'There are no recorded incidents for the selected date range. Try a different date range or clear your filters.'
                     : 'Incidents will appear here once detections are recorded.'}
               </div>
-              {(dateFrom || hasFilters) && (
+              {hasFilters && (
                 <button
                   onClick={clearAll}
                   className="vq-inc-recovery"

@@ -28,7 +28,7 @@ export const getDeskAbsenceLogs = async ({
   sortOrder,
   personPresent,
   search,
-}) => {
+}, { signal, timeout } = {}) => {
   const body = {
     skip,
     limit,
@@ -47,6 +47,8 @@ export const getDeskAbsenceLogs = async ({
   };
   return axios.post(`${HOST}/incidents/logs/desk-absence`, body, {
     headers: jsonHeaders(),
+    signal,
+    timeout,
   });
 };
 

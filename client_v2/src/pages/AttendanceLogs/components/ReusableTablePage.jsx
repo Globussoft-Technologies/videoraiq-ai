@@ -43,6 +43,8 @@ const ReusableTablePage = ({
   setCurrentPage,
   onPageChange,
   loading,
+  loadError,
+  onRetry,
   from,
   gridCard,
   recentlyViewedId,
@@ -285,6 +287,19 @@ const ReusableTablePage = ({
 
         {secondaryToolbar ? <div>{secondaryToolbar}</div> : null}
 
+        {loadError && !loading && (
+          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--bd)] bg-[var(--bg2)] p-4 text-sm text-[var(--tx)]">
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={onRetry}
+              className="rounded-lg border border-[var(--bd)] px-3 py-1.5 font-semibold hover:border-[var(--brand)]"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {/* Content */}
         {loading ? (
           <div className="flex flex-1 items-center justify-center">
@@ -317,7 +332,7 @@ const ReusableTablePage = ({
                 />
               </div>
             )}
-            {isEmpty && (
+            {isEmpty && !loadError && (
               <div className="flex flex-1 flex-col items-center justify-center py-16">
                 <div className="w-16 h-16 rounded-full bg-[var(--bg2)] border border-[var(--bd)] flex items-center justify-center mb-4">
                   <SearchX className="w-7 h-7 text-[var(--tx3)]" />

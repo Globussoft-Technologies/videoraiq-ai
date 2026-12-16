@@ -16,6 +16,7 @@ import { downloadLogsExcel } from './guardExport';
 import { getGuardChannelGraph } from './Api';
 
 const LIMIT = 10;
+const REQUEST_TIMEOUT_MS = 20000;
 
 const GuardLog = () => {
   const displayTitle = useDetectionLabels().logPermission('guardLogs');
@@ -33,7 +34,9 @@ const GuardLog = () => {
   const canView = resolveLogPerm('view');
 
   const [channels, setChannels] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [retry, setRetry] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
@@ -42,8 +45,10 @@ const GuardLog = () => {
   const [startX, setStartX] = useState(0);
   const [scrollLeftState, setScrollLeftState] = useState(0);
 
-  const [selectedDate, setSelectedDate] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
   const { timezone } = useTimezone();
+  const today = moment.tz(timezone).format('YYYY-MM-DD');
+  const selectedDate = dateFilter || today;
 
   const handleZoom = (zoomFactor, mouseX, container) => {
     setZoom((prev) => {
@@ -65,18 +70,24 @@ const GuardLog = () => {
 
   useEffect(() => {
     if (!canView) return;
-    let active = true;
+    const controller = new AbortController();
     const fetchChannels = async () => {
       setLoading(true);
+      setLoadError('');
       try {
-        const response = await getGuardChannelGraph(searchQuery, (currentPage - 1) * LIMIT, LIMIT, {
-          date: selectedDate,
-          allTime: !selectedDate,
-        });
+        const response = await getGuardChannelGraph(
+          searchQuery,
+          (currentPage - 1) * LIMIT,
+          LIMIT,
+          { date: selectedDate },
+          { signal: controller.signal, timeout: REQUEST_TIMEOUT_MS }
+        );
 
-        if (!active) return;
-        const result = response?.data?.body?.data?.result || [];
-        const total = response?.data?.body?.data?.totalCount || 0;
+        if (controller.signal.aborted) return;
+        const data = response?.data?.body?.data;
+        if (!Array.isArray(data?.result)) throw new Error('Invalid timeline response');
+        const result = data.result;
+        const total = data.totalCount || 0;
 
         const mappedData = result.map((channel) => ({
           id: channel._id?.date ? [channel._id.camera, channel._id.date].join(":") : channel._id,
@@ -92,15 +103,20 @@ const GuardLog = () => {
         setChannels(mappedData);
         setTotalCount(total);
       } catch (error) {
-        if (active) console.error('Error fetching channels:', error);
+        if (controller.signal.aborted) return;
+        console.error('Error fetching channels:', error);
+        setChannels([]);
+        setTotalCount(0);
+        const timedOut = error.code === 'ECONNABORTED' || error.response?.status === 524;
+        setLoadError(timedOut ? 'Loading the timeline timed out.' : 'The timeline could not be loaded.');
       } finally {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 
     fetchChannels();
-    return () => { active = false; };
-  }, [currentPage, selectedDate, searchQuery, canView, timezone]);
+    return () => controller.abort();
+  }, [currentPage, selectedDate, searchQuery, canView, timezone, retry]);
 
   const handleExport = async () => {
     const exported = await downloadLogsExcel(channels, selectedDate, displayTitle);
@@ -185,6 +201,8 @@ const GuardLog = () => {
         columns={columns}
         searchKeys={['channelId', 'department']}
         loading={loading}
+        loadError={loadError}
+        onRetry={() => setRetry((value) => value + 1)}
         attendanceLogsCount={totalCount}
         currentPage={currentPage}
         setCurrentPage={setCurrentPage}
@@ -205,10 +223,11 @@ const GuardLog = () => {
 
           <SingleDatePicker
             value={selectedDate}
-            maxDate={moment.tz(timezone).format('YYYY-MM-DD')}
+            maxDate={today}
+            clearable={selectedDate !== today}
             onChange={(date) => {
               setCurrentPage(1);
-              setSelectedDate(date);
+              setDateFilter(date);
             }}
           />
 

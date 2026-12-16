@@ -30,13 +30,16 @@ export const getAttendanceLogs = async (
   isExport,
   employeeLocations,
   status,
-  shiftIds = []
+  shiftIds = [],
+  { signal, timeout } = {}
 ) => {
   const skip = (page - 1) * limit;
   const body = {
     employeeLocations: Array.isArray(employeeLocations) ? employeeLocations : [],
   };
   return axios.post(`${HOST}/attendance/get`, body, {
+    signal,
+    timeout,
     params: {
       name: searchInput || '',
       channelId: cameraId,

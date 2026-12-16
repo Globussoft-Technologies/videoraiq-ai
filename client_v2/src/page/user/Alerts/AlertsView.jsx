@@ -4,15 +4,16 @@ import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useSocket } from '../../../context/SocketContext';
 import { useAuth } from '../../../context/AuthContext';
+import { useTimezone } from '@/context/TimezoneContext';
 import { X, Maximize2, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 import DraggableZoomControls from '../../../components/DraggableZoomControls';
 import { Panel, Badge } from '../../../components/primitives';
 import { AsyncBoundary, Loading } from '../../../components/States';
-import moment from 'moment';
+import moment from 'moment-timezone';
 import PresetDateRangePicker from '../../../components/PresetDateRangePicker';
 import MultiSelect from '../../../components/MultiSelect';
 import { severity, detectionLabel, incidentTimestamp, shortDateTime, timeOfDay, mediaUrl } from '../../../lib/format';
-import { fetchIncidents, fetchIncidentById, fetchDetectionTypes, updateReportStatus, updateIncidentResolved } from '../../../helpers/incidents';
+import { fetchIncidents, fetchIncidentById, fetchDetectionTypes, recentIncidentDateRange, updateReportStatus, updateIncidentResolved } from '../../../helpers/incidents';
 import { formatUtcInConfiguredTimezone } from '@/utils/timezone';
 import { emotionAlertLabel } from '@/helpers/emotionDetection';
 import { useNotifyFetchedDetection } from '@/context/DetectionNotificationContext';
@@ -508,8 +509,11 @@ export default function AlertsView() {
   const [busy, setBusy] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [imageOpen, setImageOpen] = useState(false);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const { timezone } = useTimezone();
+  const defaultRange = recentIncidentDateRange(timezone);
+  const [dateRange, setDateRange] = useState(null);
+  const { startDate: dateFrom, endDate: dateTo } = dateRange ?? defaultRange;
+  const customDateRange = dateFrom !== defaultRange.startDate || dateTo !== defaultRange.endDate;
 
   useEffect(() => {
     let cancelled = false;
@@ -522,10 +526,11 @@ export default function AlertsView() {
   }, []);
 
   const filter = useMemo(() => {
-    const f = {};
-    if (location) f.location = location;
-    if (dateFrom && dateTo) { f.startDate = dateFrom; f.endDate = dateTo; }
-    return f;
+    return {
+      startDate: dateFrom,
+      endDate: dateTo,
+      ...(location && { location }),
+    };
   }, [location, dateFrom, dateTo]);
 
   const severityFilterValue = useCallback((value) => {
@@ -550,14 +555,14 @@ export default function AlertsView() {
     ? { ...filter, incidentTypeFilter: selectedDetectionTypes }
     : filter, [filter, selectedDetectionTypes]);
 
-  const hasFilters = sev !== 'all' || statusFilter !== 'all' || selectedDetectionTypes.length > 0 || !!(dateFrom && dateTo);
+  const hasFilters = sev !== 'all' || statusFilter !== 'all' || selectedDetectionTypes.length > 0 || customDateRange;
   const useLiveFeed = !hasFilters && !location;
+  const liveWindowStart = moment.tz(dateFrom, timezone).startOf('day').valueOf();
   const clearAllFilters = useCallback(() => {
     setSev('all');
     setStatusFilter('all');
     setSelectedDetectionTypes([]);
-    setDateFrom('');
-    setDateTo('');
+    setDateRange(null);
   }, []);
 
   const handleSelectAlert = useCallback((incident) => {
@@ -622,7 +627,7 @@ export default function AlertsView() {
       });
       const fetchedIds = new Set(fetched.map(incidentIdOf));
       const liveItems = useLiveFeed
-        ? [...liveItemsRef.current.values()].filter((item) => !fetchedIds.has(incidentIdOf(item)))
+        ? [...liveItemsRef.current.values()].filter((item) => incidentTimeValue(item) >= liveWindowStart && !fetchedIds.has(incidentIdOf(item)))
         : [];
       setItems((prev) => append
         ? [...prev.filter((item) => !fetchedIds.has(incidentIdOf(item))), ...fetched]
@@ -637,13 +642,13 @@ export default function AlertsView() {
         append ? setLoadingMore(false) : setLoading(false);
       }
     }
-  }, [listFilter, useLiveFeed, notifyFetchedDetection]);
+  }, [listFilter, useLiveFeed, liveWindowStart, notifyFetchedDetection]);
 
   useEffect(() => {
     if (!socket || !user?.adminId || !useLiveFeed) return undefined;
     const onDetection = (incident) => {
       const id = incidentIdOf(incident);
-      if (!id) return;
+      if (!id || incidentTimeValue(incident) < liveWindowStart) return;
       const live = liveItemsRef.current.get(id);
       if (live && incidentTimeValue(live) > incidentTimeValue(incident)) return;
       liveItemsRef.current.set(id, incident);
@@ -655,7 +660,7 @@ export default function AlertsView() {
     };
     socket.on(`cameradetection_${user.adminId}`, onDetection);
     return () => socket.off(`cameradetection_${user.adminId}`, onDetection);
-  }, [socket, user?.adminId, useLiveFeed]);
+  }, [socket, user?.adminId, useLiveFeed, liveWindowStart]);
 
   const loadCounts = useCallback(async () => {
     const requestId = ++countsRequestIdRef.current;
@@ -663,31 +668,26 @@ export default function AlertsView() {
       const result = await fetchIncidents({ skip: 0, limit: 1 }, { ...countFilter, statusFilter: ALL_STATUS_FILTER });
       if (requestId !== countsRequestIdRef.current) return;
 
-      // Backward-compatible fallback for a running backend that has not been
-      // restarted with aggregate `counts` yet: ask the existing paginated API
-      // for one row per chip filter and use only each response's totalCount.
+      const severityCounts = result.counts?.severity;
+      const statusCounts = result.counts?.status;
+      // Older servers can omit aggregate counts. Query only the missing chips.
+      const countFor = async (count, filters) => {
+        if (count != null) return Number(count) || 0;
+        const response = await fetchIncidents({ skip: 0, limit: 1 }, { ...countFilter, ...filters });
+        return Number(response.totalCount) || 0;
+      };
       const [high, moderate, low, active, resolved, reported] = await Promise.all([
-        fetchIncidents({ skip: 0, limit: 1 }, { ...countFilter, severity: severityFilterValue('high'), statusFilter: ALL_STATUS_FILTER }),
-        fetchIncidents({ skip: 0, limit: 1 }, { ...countFilter, severity: severityFilterValue('moderate'), statusFilter: ALL_STATUS_FILTER }),
-        fetchIncidents({ skip: 0, limit: 1 }, { ...countFilter, severity: severityFilterValue('low'), statusFilter: ALL_STATUS_FILTER }),
-        fetchIncidents({ skip: 0, limit: 1 }, { ...countFilter, statusFilter: 'new' }),
-        fetchIncidents({ skip: 0, limit: 1 }, { ...countFilter, statusFilter: 'resolved' }),
-        fetchIncidents({ skip: 0, limit: 1 }, { ...countFilter, statusFilter: 'reported' }),
+        countFor(severityCounts?.high, { severity: severityFilterValue('high'), statusFilter: ALL_STATUS_FILTER }),
+        countFor(severityCounts?.moderate ?? severityCounts?.medium, { severity: severityFilterValue('moderate'), statusFilter: ALL_STATUS_FILTER }),
+        countFor(severityCounts?.low, { severity: severityFilterValue('low'), statusFilter: ALL_STATUS_FILTER }),
+        countFor(statusCounts?.new, { statusFilter: 'new' }),
+        countFor(statusCounts?.resolved, { statusFilter: 'resolved' }),
+        countFor(statusCounts?.reported, { statusFilter: 'reported' }),
       ]);
       if (requestId !== countsRequestIdRef.current) return;
       setCountSummary({
-        severity: {
-          all: Number(result.counts?.severity?.all ?? result.totalCount) || 0,
-          high: Number(result.counts?.severity?.high ?? high.totalCount) || 0,
-          moderate: Number(result.counts?.severity?.moderate ?? result.counts?.severity?.medium ?? moderate.totalCount) || 0,
-          low: Number(result.counts?.severity?.low ?? low.totalCount) || 0,
-        },
-        status: {
-          all: Number(result.counts?.status?.all ?? result.totalCount) || 0,
-          new: Number(result.counts?.status?.new ?? active.totalCount) || 0,
-          resolved: Number(result.counts?.status?.resolved ?? resolved.totalCount) || 0,
-          reported: Number(result.counts?.status?.reported ?? reported.totalCount) || 0,
-        },
+        severity: { all: Number(severityCounts?.all ?? result.totalCount) || 0, high, moderate, low },
+        status: { all: Number(statusCounts?.all ?? result.totalCount) || 0, new: active, resolved, reported },
       });
     } catch {
       // Keep the current chip counts if the count requests fail.
@@ -880,13 +880,14 @@ export default function AlertsView() {
         {STATUS_TABS.map((t) => <div key={t.key} onClick={() => setStatusFilter(t.key)} style={tab(statusFilter === t.key)}>{t.label} ({statusCounts[t.key]})</div>)}
         <div style={{ width: 1, height: 20, background: 'var(--bd2)' }} />
         <PresetDateRangePicker
-          startDate={dateFrom || null}
-          endDate={dateTo || null}
-          maxDate={new Date()}
+          startDate={dateFrom}
+          endDate={dateTo}
+          maxDate={defaultRange.endDate}
           onRangeChange={({ start, end }) => {
-            const toIso = (d) => (d instanceof Date ? moment(d).format('YYYY-MM-DD') : '');
-            setDateFrom(toIso(start));
-            setDateTo(toIso(end));
+            const toDay = (date) => moment(date).format('YYYY-MM-DD');
+            setDateRange(start || end
+              ? { startDate: toDay(start || end), endDate: toDay(end || start) }
+              : null);
           }}
         />
         <div style={{ minWidth: 190 }}><MultiSelect options={detectionTypes.map((option) => ({ ...option, label: labels.label(option.id, option.label) }))} value={selectedDetectionTypes} onChange={setSelectedDetectionTypes} placeholder="Select Detection" /></div>

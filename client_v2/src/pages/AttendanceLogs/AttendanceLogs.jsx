@@ -34,6 +34,7 @@ import {
 const ATTENDANCE_REFRESH_KEY = 'attendance_auto_refresh_enabled';
 const ATTENDANCE_INTERVAL_KEY = 'attendance_auto_refresh_interval';
 const ATTENDANCE_VIEW_MODE_KEY = 'attendance_view_mode';
+const ATTENDANCE_REQUEST_TIMEOUT_MS = 20000;
 // Module-level constant so the reducer gets the same reference on every reset
 // and the `stats` memo doesn't recompute on unrelated renders.
 const EMPTY_STATUS_COUNTS = {
@@ -88,8 +89,8 @@ const AttendanceLogs = () => {
   const navState = location.state || {};
   const [state, dispatch] = useReducer(reducer, {
     ...initialState,
-    startDate: navState.startDate || '',
-    endDate: navState.endDate || '',
+    startDate: navState.startDate || navState.endDate || null,
+    endDate: navState.endDate || navState.startDate || null,
     statusFilter: navState.statusFilter || '',
     employeeLocations: Array.isArray(navState.employeeLocations) ? navState.employeeLocations : [],
   });
@@ -105,7 +106,8 @@ const AttendanceLogs = () => {
   const [manualTrigger, setManualTrigger] = useState(0);
   const [shiftOptions, setShiftOptions] = useState([]);
   const [selectedShifts, setSelectedShifts] = useState([]);
-  const attendanceRequestRef = useRef(0);
+  const attendanceRequestRef = useRef(null);
+  const [loadError, setLoadError] = useState('');
   const [absentTab, setAbsentTab] = useState(() =>
     Object.values(ABSENT_TABS).includes(navState.statusFilter)
       ? navState.statusFilter
@@ -130,8 +132,8 @@ const AttendanceLogs = () => {
     showBreakLogs,
     sortOrder,
     sortField,
-    startDate,
-    endDate,
+    startDate: selectedStartDate,
+    endDate: selectedEndDate,
     maxDateDefault,
     searchInput,
     statusFilter,
@@ -155,6 +157,10 @@ const AttendanceLogs = () => {
     BASE_URL,
     USER_AVTAR_INITIALS,
   } = state;
+
+  const today = moment().tz(region).format('YYYY-MM-DD');
+  const startDate = selectedStartDate || today;
+  const endDate = selectedEndDate || today;
 
   const { permissions, loading: permissionsLoading } = usePermissions();
   const navigate = useNavigate();
@@ -278,101 +284,81 @@ const AttendanceLogs = () => {
 
   /* ─────────────── Data fetch ─────────────── */
   const fetchAttendanceLogs = useCallback(async ({ background = false } = {}) => {
-    const requestId = ++attendanceRequestRef.current;
-    if (!background) dispatch({ type: 'SET_LOADING', value: true });
+    attendanceRequestRef.current?.abort();
+    const request = new AbortController();
+    attendanceRequestRef.current = request;
+
+    if (!background) {
+      dispatch({ type: 'SET_LOADING', value: true });
+      setLoadError('');
+    }
     const departmentIds = selectedDepartments.join(',');
     const apiFromTime = formatLogTime(startDate, fromTime, region);
     const apiToTime = formatLogTime(startDate, toTime, region);
     const nvrIdStr = Array.isArray(nvrIds) ? nvrIds.join(',') : '';
     const cameraIdStr = Array.isArray(cameraId) ? cameraId.join(',') : '';
 
-    try {
-      const [response, summaryResponse] = await Promise.all([
-        getAttendanceLogs(
-          searchInput,
-          nvrIdStr,
-          cameraIdStr,
-          startDate,
-          endDate,
-          currentPage,
-          limit,
-          sortField,
-          sortOrder,
-          departmentIds,
-          apiFromTime,
-          apiToTime,
-          timeType,
-          false,
-          employeeLocations,
-          effectiveStatusFilter,
-          selectedShifts
-        ),
-        // Keep the tiles pinned to the whole currently-selected range.
-        // Clicking a tile should only narrow the table/grid rows, not
-        // replace the summary totals with "counts inside the active tile".
-        getAttendanceLogs(
-          searchInput,
-          nvrIdStr,
-          cameraIdStr,
-          startDate,
-          endDate,
-          1,
-          limit,
-          sortField,
-          sortOrder,
-          departmentIds,
-          apiFromTime,
-          apiToTime,
-          timeType,
-          false,
-          employeeLocations,
-          '',
-          selectedShifts
-        ),
-      ]);
-      if (requestId !== attendanceRequestRef.current) return;
+    const fetchPage = (page, status) => getAttendanceLogs(
+      searchInput,
+      nvrIdStr,
+      cameraIdStr,
+      startDate,
+      endDate,
+      page,
+      limit,
+      sortField,
+      sortOrder,
+      departmentIds,
+      apiFromTime,
+      apiToTime,
+      timeType,
+      false,
+      employeeLocations,
+      status,
+      selectedShifts,
+      { signal: request.signal, timeout: ATTENDANCE_REQUEST_TIMEOUT_MS }
+    );
 
-      const summaryData = summaryResponse?.data?.body?.data;
-      if (
-        response?.data?.statusCode === 500 &&
-        response?.data?.body?.status === 'failed' &&
-        response?.data?.body?.message === 'No attendance found'
-      ) {
+    try {
+      const pageRequest = fetchPage(currentPage, effectiveStatusFilter);
+      // The endpoint already returns full-range tile counts when no status is selected.
+      const summaryRequest = effectiveStatusFilter
+        ? fetchPage(1, '').catch(() => null)
+        : pageRequest;
+      const [response, summaryResponse] = await Promise.all([pageRequest, summaryRequest]);
+      if (request.signal.aborted) return;
+
+      const result = response?.data;
+      const page = result?.body?.data;
+      const summary = summaryResponse?.data?.body?.data;
+      const legacyEmpty = result?.statusCode === 500 &&
+        result?.body?.status === 'failed' &&
+        result?.body?.message === 'No attendance found';
+      if (!page && !legacyEmpty) throw new Error('Invalid attendance response');
+
+      dispatch({ type: 'SET_ATTENDANCE_LOGS', value: page?.attendanceLogs || [] });
+      dispatch({ type: 'SET_ATTENDANCE_COUNT', value: page?.total || 0 });
+      if (summary || !background) {
+        dispatch({ type: 'SET_STATUS_COUNTS', value: summary?.statusCounts || EMPTY_STATUS_COUNTS });
+        dispatch({ type: 'SET_TOTAL_EMPLOYEES', value: summary?.totalEmployees || 0 });
+      }
+      setLoadError(summary || !effectiveStatusFilter ? '' : 'Attendance totals could not be loaded.');
+    } catch (error) {
+      if (request.signal.aborted) return;
+      console.error('Error fetching attendance logs:', error);
+      if (!background) {
         dispatch({ type: 'SET_ATTENDANCE_LOGS', value: [] });
         dispatch({ type: 'SET_ATTENDANCE_COUNT', value: 0 });
-        dispatch({
-          type: 'SET_STATUS_COUNTS',
-          value: summaryData?.statusCounts || EMPTY_STATUS_COUNTS,
-        });
-        dispatch({
-          type: 'SET_TOTAL_EMPLOYEES',
-          value: summaryData?.totalEmployees || 0,
-        });
-      } else {
-        dispatch({
-          type: 'SET_ATTENDANCE_LOGS',
-          value: response?.data?.body?.data?.attendanceLogs || [],
-        });
-        dispatch({ type: 'SET_ATTENDANCE_COUNT', value: response?.data?.body?.data?.total || 0 });
-        dispatch({
-          type: 'SET_STATUS_COUNTS',
-          value: summaryData?.statusCounts || EMPTY_STATUS_COUNTS,
-        });
-        dispatch({
-          type: 'SET_TOTAL_EMPLOYEES',
-          value: summaryData?.totalEmployees || 0,
-        });
-        const minDateValue =
-          response?.data?.body?.data?.attendanceLogsStartDate ||
-          summaryData?.attendanceLogsStartDate;
-        dispatch({ type: 'SET_MIN_DATE', value: minDateValue ? new Date(minDateValue) : null });
+        dispatch({ type: 'SET_STATUS_COUNTS', value: EMPTY_STATUS_COUNTS });
+        dispatch({ type: 'SET_TOTAL_EMPLOYEES', value: 0 });
       }
-    } catch (error) {
-      if (requestId !== attendanceRequestRef.current) return;
-      console.error('Error fetching attendance logs:', error);
+      const timedOut = error.code === 'ECONNABORTED' || error.response?.status === 524;
+      setLoadError(timedOut ? 'Loading attendance logs timed out.' : 'Attendance logs could not be loaded.');
     } finally {
-      if (requestId === attendanceRequestRef.current && !background) {
-        dispatch({ type: 'SET_LOADING', value: false });
+      if (attendanceRequestRef.current === request) {
+        request.abort();
+        attendanceRequestRef.current = null;
+        if (!background) dispatch({ type: 'SET_LOADING', value: false });
       }
     }
   }, [
@@ -397,6 +383,7 @@ const AttendanceLogs = () => {
 
   useEffect(() => {
     fetchAttendanceLogs();
+    return () => attendanceRequestRef.current?.abort();
   }, [fetchAttendanceLogs, manualTrigger]);
 
   useLogPolling(fetchAttendanceLogs, autoRefresh, refreshInterval, loading);
@@ -703,7 +690,7 @@ const AttendanceLogs = () => {
 
       {/* TABLE / GRID */}
       <ReusableTablePage
-        stats={stats}
+        stats={loadError && !attendanceLogs.length ? undefined : stats}
         secondaryToolbar={absentTabs}
         dateFilterActions={
           <div className="flex flex-wrap items-center gap-2">
@@ -722,7 +709,9 @@ const AttendanceLogs = () => {
             ))}
           </div>
         }
-        loading={state.loading}
+        loading={loading}
+        loadError={loadError}
+        onRetry={() => setManualTrigger((prev) => prev + 1)}
         attendanceLogsCount={attendanceLogsCount}
         currentPage={currentPage}
         setCurrentPage={(p) => dispatch({ type: 'SET_CURRENT_PAGE', value: p })}
@@ -742,7 +731,7 @@ const AttendanceLogs = () => {
         maxDate={maxDateDefault}
         datePickerVariant="preset"
         onDateRangeChange={({ start, end }) => {
-          const toIso = (d) => (d instanceof Date ? d.toISOString().split('T')[0] : d);
+          const toIso = (d) => (d instanceof Date ? moment(d).tz(region).format('YYYY-MM-DD') : d);
           let s = start ? toIso(start) : null;
           let e = end ? toIso(end) : null;
           if (s && !e) e = s;
