@@ -76,6 +76,25 @@ beforeEach(async () => {
   await clearCollections();
 });
 
+it("returns the same Line Crossing page when the caller skips the history summary", async () => {
+  const current = await seed("2026-04-02T10:00:00Z", { incidentType: "lineCrossing" });
+  await seed("2026-04-01T10:00:00Z", { incidentType: "lineCrossing" });
+
+  const getLineCrossing = async (query) => {
+    const { req, res, next } = serviceCtx({ user_id: USER_ID, query: { limit: "1", ...query } });
+    await IncidentsServiceV2.getLineCrossingLogs(req, res, next);
+    expect(res.statusCode).toBe(200);
+    return payload(res).data;
+  };
+
+  const summary = await getLineCrossing({});
+  const rowsOnly = await getLineCrossing({ includeSummary: "false" });
+  expect(summary.totalCount).toBe(2);
+  expect(rowsOnly.totalCount).toBeUndefined();
+  expect(rowsOnly.data).toEqual(summary.data);
+  expect(rowsOnly.data.map(({ _id }) => String(_id))).toEqual([String(current._id)]);
+});
+
 it("resolves Late Arrival assignments for the incident list and a linked incident", async () => {
   const otherAdminId = new mongoose.Types.ObjectId();
   const [operations, dispatch, foreignDepartment, recordedShift, currentShift, foreignShift] = await Promise.all([

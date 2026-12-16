@@ -155,28 +155,29 @@ export const getCamerasStatus = async (targets) => {
  * until it's unsubscribed, instead of the caller re-polling on a timer. Uses
  * `fetch` directly (not axios) since it needs the raw response body reader.
  *
- * Returns an unsubscribe function. `onClose` fires when the stream ends
- * without an error (the backend or network closed it) — a plain drop, not a
- * failure, so callers may want to reconnect on it too (see
- * hooks/useCameraStatusStream.js, which does).
+ * Reconnects each site independently and reports the latest reachable sites.
  */
-export function subscribeCamerasStatus(targets, { onData, onError, onClose } = {}) {
-  const controllers = [];
+export function subscribeCamerasStatus(targets, onUpdate) {
+  const stops = [];
   const groups = targetGroups(targets);
   const latestByBase = new Map();
-  let activeStreams = groups.length;
+  const errorsByBase = new Map();
   let closed = false;
 
-  if (!groups.length) {
-    queueMicrotask(() => onClose?.());
-    return () => {};
-  }
+  const publish = () => {
+    if (closed) return;
+    const data = latestByBase.size ? mergeSummaries([...latestByBase.values()]) : null;
+    onUpdate(data, errorsByBase.values().next().value ?? null);
+  };
+  if (!groups.length) queueMicrotask(publish);
 
   groups.forEach(({ baseUrl, ids }) => {
-    const controller = new AbortController();
-    controllers.push(controller);
+    let controller;
+    let retryTimer;
+    let retryDelay = 3000;
 
-    (async () => {
+    const connect = async () => {
+      controller = new AbortController();
       try {
         const res = await fetch(statusUrl(baseUrl, '/api/cameras/status'), {
           method: 'POST',
@@ -202,27 +203,38 @@ export function subscribeCamerasStatus(targets, { onData, onError, onClose } = {
             buf = buf.slice(frameEnd + 2);
             if (!frame.startsWith('data: ')) continue;
             try {
-              latestByBase.set(baseUrl, JSON.parse(frame.slice(6)));
-              const latestSummary = latestByBase.get(baseUrl);
-              if (latestSummary && !latestSummary.baseUrl) latestSummary.baseUrl = baseUrl;
-              onData?.(mergeSummaries([...latestByBase.values()]));
+              const summary = JSON.parse(frame.slice(6));
+              if (!summary || typeof summary !== 'object') continue;
+              latestByBase.set(baseUrl, { ...summary, baseUrl: summary.baseUrl || baseUrl });
+              errorsByBase.delete(baseUrl);
+              retryDelay = 3000;
+              publish();
             } catch {
               // malformed frame — skip it, the connection is still good
             }
           }
         }
 
-        activeStreams -= 1;
-        if (!closed && activeStreams === 0) onClose?.();
+        if (!closed) throw new Error('Camera status stream closed');
       } catch (err) {
-        if (err?.name !== 'AbortError') onError?.(err);
+        if (closed) return;
+        latestByBase.delete(baseUrl);
+        errorsByBase.set(baseUrl, err);
+        publish();
+        retryTimer = setTimeout(connect, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 60000);
       }
-    })();
+    };
+    void connect();
+    stops.push(() => {
+      clearTimeout(retryTimer);
+      controller?.abort();
+    });
   });
 
   return () => {
     closed = true;
-    controllers.forEach((controller) => controller.abort());
+    stops.forEach((stop) => stop());
   };
 }
 

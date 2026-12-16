@@ -19,6 +19,8 @@ import MultiSelect from '@/components/MultiSelect';
 import './lineCrossingLogs.css';
 
 const ENDPOINT = '/incidents/logs/line-crossing';
+const LIVE_REFRESH_DELAY_MS = 2000;
+const LOG_REQUEST_TIMEOUT_MS = 30000;
 const LOG_PANEL_WIDTH = 315;
 const CHART_COLORS = ['#0b3b8f', '#ff7a1a', '#2563eb', '#ec4899', '#00b8d4', '#7c3aed', '#14b8a6'];
 const TOP_CAMERA_COLORS = ['#1e3a8a', '#f97316', '#2563eb', '#fb923c', '#0b3b8f'];
@@ -536,6 +538,8 @@ export default function LineCrossingLogs() {
   const [allCameras, setAllCameras] = useState([]);
   const [enabledCameras, setEnabledCameras] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [resetRevision, setResetRevision] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [lastRefresh, setLastRefresh] = useState(null);
   const [fullscreenCamera, setFullscreenCamera] = useState(null);
@@ -565,7 +569,7 @@ export default function LineCrossingLogs() {
   const audioContextRef = useRef(null);
   const dragRef = useRef(null);
   const filtersRef = useRef({ startDate: '', endDate: '', nvrIds: [], channelIds: [] });
-  const filtersHydratedRef = useRef(false);
+  const activeLogRequest = useRef(null);
 
   const canView = canViewLineCrossing(permissions);
 
@@ -659,100 +663,81 @@ export default function LineCrossingLogs() {
     return enabled;
   }, [canView]);
 
-  const loadLogs = useCallback(async ({
-    startDate,
-    endDate,
-    nvrIds,
-    channelIds,
-  } = {}) => {
+  const loadAnalytics = useCallback(async (filters = filtersRef.current, { background = false } = {}) => {
     if (!canView) return;
-    const effectiveFilters = {
-      ...filtersRef.current,
-      ...(startDate !== undefined && { startDate }),
-      ...(endDate !== undefined && { endDate }),
-      ...(nvrIds !== undefined && { nvrIds }),
-      ...(channelIds !== undefined && { channelIds }),
-    };
-    setLoading(true);
-    try {
-      const logsRes = await fetchIncidentLogs({
-        endpoint: ENDPOINT,
-        skip: 0,
-        limit: 500,
-        startDate: effectiveFilters.startDate,
-        endDate: effectiveFilters.endDate,
-        nvrIds: effectiveFilters.nvrIds,
-        channelIds: effectiveFilters.channelIds,
-      });
-      const payload = logsRes?.data?.body?.data;
-      setRecords(payload?.data || []);
-      setTotalCount(Number(payload?.totalCount || 0));
-      setLastRefresh(new Date());
-    } finally {
-      setLoading(false);
-    }
-  }, [canView]);
-
-  const loadDateRangeLogs = useCallback(async ({ startDate, endDate } = {}) => {
-    if (!canView) return;
-    const effectiveStartDate = startDate ?? filtersRef.current.startDate;
-    const effectiveEndDate = endDate ?? filtersRef.current.endDate;
-    const logsRes = await fetchIncidentLogs({
+    activeLogRequest.current?.abort();
+    const controller = new AbortController();
+    activeLogRequest.current = controller;
+    if (!background) setLoading(true);
+    const { startDate, endDate, nvrIds, channelIds } = filters;
+    const hasCameraFilters = nvrIds.length > 0 || channelIds.length > 0;
+    const request = {
       endpoint: ENDPOINT,
       skip: 0,
       limit: 500,
-      startDate: effectiveStartDate,
-      endDate: effectiveEndDate,
-    });
-    const payload = logsRes?.data?.body?.data;
-    setDateRangeRecords(payload?.data || []);
+      startDate,
+      endDate,
+      signal: controller.signal,
+      timeout: LOG_REQUEST_TIMEOUT_MS,
+    };
+    try {
+      const [allLogs, filteredLogs] = await Promise.all([
+        fetchIncidentLogs(request),
+        hasCameraFilters ? fetchIncidentLogs({ ...request, nvrIds, channelIds, includeSummary: false }) : null,
+      ]);
+      if (controller.signal.aborted) return;
+      const allPayload = allLogs?.data?.body?.data;
+      const filteredPayload = filteredLogs?.data?.body?.data ?? allPayload;
+      if (!Array.isArray(allPayload?.data) || !Array.isArray(filteredPayload?.data)) {
+        throw new Error('Invalid line crossing logs response');
+      }
+      setRecords(filteredPayload.data);
+      setDateRangeRecords(allPayload.data);
+      setTotalCount(Number(allPayload.totalCount || 0));
+      setLastRefresh(new Date());
+      setLoadError(false);
+    } catch {
+      if (!controller.signal.aborted) setLoadError(true);
+    } finally {
+      controller.abort();
+      if (activeLogRequest.current === controller) {
+        activeLogRequest.current = null;
+        setLoading(false);
+      }
+    }
   }, [canView]);
 
   const refreshAll = useCallback(async () => {
     if (!canView) return;
     setRefreshing(true);
-    setLoading(true);
     try {
-      await loadChannels();
-      await Promise.all([
-        loadLogs(filtersRef.current),
-        loadDateRangeLogs(filtersRef.current),
-      ]);
+      await Promise.allSettled([loadChannels(), loadAnalytics()]);
     } finally {
-      setLoading(false);
       setRefreshing(false);
     }
-  }, [canView, loadChannels, loadDateRangeLogs, loadLogs]);
+  }, [canView, loadChannels, loadAnalytics]);
 
   useEffect(() => {
-    refreshAll();
-  }, [refreshAll]);
+    loadChannels().catch(() => {});
+  }, [loadChannels]);
 
   useEffect(() => {
-    if (!filtersHydratedRef.current) {
-      filtersHydratedRef.current = true;
-      return;
-    }
-    loadLogs(filtersRef.current);
-  }, [analyticsCameraIds, analyticsNvrIds, dateFilter.endDate, dateFilter.startDate, loadLogs]);
+    void loadAnalytics();
+    return () => {
+      const request = activeLogRequest.current;
+      activeLogRequest.current = null;
+      request?.abort();
+    };
+  }, [analyticsCameraIds, analyticsNvrIds, dateFilter.endDate, dateFilter.startDate, loadAnalytics, resetRevision]);
 
   useEffect(() => {
-    if (!filtersHydratedRef.current) return;
-    loadDateRangeLogs(filtersRef.current);
-  }, [dateFilter.endDate, dateFilter.startDate, loadDateRangeLogs]);
-
-  useEffect(() => {
-    const handleDetectionToggle = async (event) => {
+    const handleDetectionToggle = (event) => {
       if (event.detail?.detectionType !== 'lineCrossingSettings') return;
-      await loadChannels();
-      await Promise.all([
-        loadLogs(filtersRef.current),
-        loadDateRangeLogs(filtersRef.current),
-      ]);
+      void refreshAll();
     };
     window.addEventListener('vq-detection-toggle-change', handleDetectionToggle);
     return () => window.removeEventListener('vq-detection-toggle-change', handleDetectionToggle);
-  }, [loadChannels, loadDateRangeLogs, loadLogs]);
+  }, [refreshAll]);
 
   useEffect(() => {
     if (dateFilter.startDate && dateFilter.endDate && dateFilter.endDate < dateFilter.startDate) {
@@ -770,6 +755,15 @@ export default function LineCrossingLogs() {
   useEffect(() => {
     if (!socket || !user?.adminId || !canView) return undefined;
     const eventName = `cameradetection_${user.adminId}`;
+    let refreshTimer;
+    const scheduleRefresh = () => {
+      if (refreshTimer != null) return;
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = undefined;
+        if (activeLogRequest.current) scheduleRefresh();
+        else void loadAnalytics(filtersRef.current, { background: true });
+      }, LIVE_REFRESH_DELAY_MS);
+    };
     const handleDetection = (...args) => {
       const data = args.find((arg) => arg && typeof arg === 'object' && !Array.isArray(arg) && arg.incidentType)
         || args.find((arg) => Array.isArray(arg))?.find((item) => item && typeof item === 'object' && item.incidentType)
@@ -780,12 +774,14 @@ export default function LineCrossingLogs() {
         setSocketEventsByChannel((prev) => ({ ...prev, [String(channelId)]: data }));
       }
       playLineCrossingSound(lineCrossingDirection(data));
-      loadLogs(filtersRef.current);
-      loadDateRangeLogs(filtersRef.current);
+      scheduleRefresh();
     };
     socket.on(eventName, handleDetection);
-    return () => socket.off(eventName, handleDetection);
-  }, [socket, user?.adminId, canView, loadDateRangeLogs, loadLogs, playLineCrossingSound]);
+    return () => {
+      window.clearTimeout(refreshTimer);
+      socket.off(eventName, handleDetection);
+    };
+  }, [socket, user?.adminId, canView, loadAnalytics, playLineCrossingSound]);
 
   const nvrOptions = useMemo(() => {
     const map = new Map();
@@ -856,10 +852,7 @@ export default function LineCrossingLogs() {
       setAnalyticsNvrIds(nextFilters.nvrIds);
       setAnalyticsCameraIds(nextFilters.channelIds);
       setResetModalOpen(false);
-      await Promise.all([
-        loadLogs(nextFilters),
-        loadDateRangeLogs(nextFilters),
-      ]);
+      setResetRevision((revision) => revision + 1);
       const deletedCount = res?.data?.body?.data?.deletedCount ?? 0;
       toast.success(`${deletedCount} line crossing log${deletedCount === 1 ? '' : 's'} reset.`);
     } catch (err) {
@@ -1173,6 +1166,11 @@ export default function LineCrossingLogs() {
         </div>
       </div>
 
+      {loadError && (
+        <p role="status" className="mb-3 text-sm text-amber-600 dark:text-amber-400">
+          Line Crossing could not refresh. Use Refresh to try again.
+        </p>
+      )}
       <section style={{ background: 'var(--bg1)', border: '1px solid var(--bd)', borderRadius: 12, padding: 12 }}>
         <div style={{ fontSize: 13, fontWeight: 900, color: 'var(--tx)', marginBottom: 8 }}>People Movement</div>
         <div className="vq-lcl-movement-grid">

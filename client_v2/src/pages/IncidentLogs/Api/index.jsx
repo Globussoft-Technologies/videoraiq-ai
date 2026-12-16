@@ -84,15 +84,21 @@ export const fetchIncidentLogs = async ({
   emotions,
   gender,
   zone,
+  signal,
+  timeout,
+  includeSummary,
 }) => {
   return axios.request({
     method,
     url: `${HOST}${endpoint}`,
+    signal,
+    timeout,
     params: {
       skip,
       limit,
       ...(startDate && { startDate }),
       ...(endDate && { endDate }),
+      ...(includeSummary === false && { includeSummary: false }),
       ...(fromTime && { fromTime }),
       ...(toTime && { toTime }),
       ...(sortField && { sortField }),

@@ -3805,6 +3805,8 @@ const result = await Incident.aggregate(pipeline);
     includeBoxStatusCounts = false,
     doorAccessSummary,
     includeGenderAgeSummary = false,
+    includeSummary = true,
+    queryTimeoutMs,
     normalizeRows,
   }) {
     const data = req?.verified?.userData;
@@ -4296,32 +4298,33 @@ const result = await Incident.aggregate(pipeline);
     })();
     let countResult;
     let logs;
+    const queryOptions = queryTimeoutMs ? { maxTimeMS: queryTimeoutMs } : undefined;
     if (canPageBeforeLookups) {
       // The normal log-list path filters and sorts entirely on incident fields.
       // Count from the indexed match alone, and only join NVR/camera details for
       // the requested page instead of every matching incident.
       [countResult, logs] = await Promise.all([
-        Incident.aggregate([{ $match: matchStage }, summaryStage]),
+        includeSummary ? Incident.aggregate([{ $match: matchStage }, summaryStage], queryOptions) : [],
         Incident.aggregate([
           { $match: matchStage },
           { $sort: sortStage },
           { $skip: parsedSkip },
           { $limit: parsedLimit },
           ...lookupStages,
-        ]),
+        ], queryOptions),
       ]);
     } else {
       // Joined-field search/sort and vehicle-owner filtering must retain the
       // original stage order. The count still does not need the final sort.
       [countResult, logs] = await Promise.all([
-        Incident.aggregate([...basePipeline, summaryStage]),
+        includeSummary ? Incident.aggregate([...basePipeline, summaryStage], queryOptions) : [],
         Incident.aggregate([
           ...basePipeline,
           { $sort: sortStage },
           { $skip: parsedSkip },
           { $limit: parsedLimit },
           ...(sortPath === "_doorAccessSort" ? [{ $unset: sortPath }] : []),
-        ]),
+        ], queryOptions),
       ]);
     }
 
@@ -4385,12 +4388,14 @@ const result = await Incident.aggregate(pipeline);
 
     return res.status(200).json(
       Response.userSuccessResp(`${incidentType} logs fetched successfully`, {
-        totalCount: countResult[0]?.totalCount || 0,
-        severityCounts: {
-          high: countResult[0]?.high || 0,
-          moderate: countResult[0]?.moderate || 0,
-          low: countResult[0]?.low || 0,
-        },
+        ...(includeSummary && {
+          totalCount: countResult[0]?.totalCount || 0,
+          severityCounts: {
+            high: countResult[0]?.high || 0,
+            moderate: countResult[0]?.moderate || 0,
+            low: countResult[0]?.low || 0,
+          },
+        }),
         ...(incidentType === 'personPostureDetection' && { postureCounts: {
           sitting: countResult[0]?.sitting || 0,
           standing: countResult[0]?.standing || 0,
@@ -6879,6 +6884,8 @@ const result = await Incident.aggregate(pipeline);
         res,
         incidentType: "lineCrossing",
         extraMatch,
+        includeSummary: req.query.includeSummary !== "false",
+        queryTimeoutMs: 20000,
       });
     } catch (error) {
       logger.error(error);

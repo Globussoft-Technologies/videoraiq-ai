@@ -1,17 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { subscribeCamerasStatus } from '../helpers/cameraStatus';
 
-// The raw stream has no built-in retry — a network blip or the backend
-// recycling the connection just ends it. Reconnecting on a short fixed delay
-// keeps the tally live without hammering the endpoint.
-const RECONNECT_DELAY_MS = 3000;
-
 /**
  * Streaming counterpart to `useApi(() => getCamerasStatus(ids), ..., { pollMs })`.
- * Opens one persistent connection (POST .../cameras/status with stream:true)
- * that the backend pushes a fresh summary down every ~3s, instead of this
- * hook re-polling on a timer. Same `{ data, loading, error }` shape as useApi
- * so call sites swap in with no downstream changes.
+ * Subscribes to each site's camera status and exposes the reachable sites.
  */
 export function useCameraStatusStream(targets, { enabled = true } = {}) {
   const normalizedTargets = useMemo(
@@ -35,47 +27,18 @@ export function useCameraStatusStream(targets, { enabled = true } = {}) {
 
   useEffect(() => {
     setResult({ key: null, data: null });
+    setError(null);
     if (!enabled || !normalizedTargets.length) {
       setLoading(false);
       return undefined;
     }
 
     setLoading(true);
-    let stopped = false;
-    let reconnectTimer = null;
-    let unsubscribe = null;
-
-    const scheduleReconnect = () => {
-      if (stopped) return;
-      clearTimeout(reconnectTimer);
-      reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
-    };
-
-    function connect() {
-      if (stopped) return;
-      unsubscribe = subscribeCamerasStatus(normalizedTargets, {
-        onData: (summary) => {
-          setResult({ key: targetsKey, data: summary });
-          setLoading(false);
-          setError(null);
-        },
-        onError: (err) => {
-          setError(err);
-          setResult({ key: null, data: null });
-          unsubscribe?.();
-          unsubscribe = null;
-          scheduleReconnect();
-        },
-        onClose: scheduleReconnect,
-      });
-    }
-    connect();
-
-    return () => {
-      stopped = true;
-      clearTimeout(reconnectTimer);
-      unsubscribe?.();
-    };
+    return subscribeCamerasStatus(normalizedTargets, (data, error) => {
+      setResult({ key: targetsKey, data });
+      setLoading(false);
+      setError(error);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetsKey, enabled]);
 
