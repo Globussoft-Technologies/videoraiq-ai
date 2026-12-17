@@ -57,7 +57,7 @@ const getImageUrl = (item) => {
 };
 
 const fmtTime = (value) => formatUtcInConfiguredTimezone(value, 'DD/MM/YYYY hh:mm A');
-const fmtFirstCheckIn = (row) => (Number(row?.checkInCount || 0) > 0 ? fmtTime(row.timeOfIncident) : '--');
+const fmtFirstCheckIn = (row) => (row.checkin ? fmtTime(row.timeOfIncident) : '--');
 const dash = (value) => (value === null || value === undefined || value === '' ? '--' : value);
 
 /** "1d 2h 1m ago" — zero units dropped. */
@@ -160,7 +160,9 @@ const VehicleCheckInOutLogs = () => {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [custody, setCustody] = useState('');
   const [viewMode, setViewMode] = useState('custody');
-  const effectiveCustody = viewMode === 'custody' ? 'true' : custody;
+  const showingReturns = custody === 'false';
+  const effectiveViewMode = showingReturns ? 'returns' : viewMode;
+  const effectiveCustody = showingReturns ? '' : viewMode === 'custody' ? 'true' : custody;
   const [nvrIds, setNvrIds] = useState([]);
   const [channelIds, setChannelIds] = useState([]);
   const [vehicleNumber, setVehicleNumber] = useState('');
@@ -212,7 +214,7 @@ const VehicleCheckInOutLogs = () => {
 
   const canEdit = canView && (permissions?.logs?.vehicleCheckInOutLogs?.edit
     ?? permissions?.logs?.carLogs?.edit ?? permissions?.logs?.global?.edit ?? permissions?.logs?.edit ?? false);
-  const selectable = rows.filter(row => row.custody);
+  const selectable = rows.filter(row => row.canCheckout);
   const beginCheckout = vehicles => { setCheckoutReason(''); setCheckoutRows(vehicles); };
   const confirmCheckout = async () => {
     if (checkingOut) return;
@@ -220,10 +222,16 @@ const VehicleCheckInOutLogs = () => {
     try {
       const response = await manuallyCheckoutVehicles(checkoutRows.map(row => ({ vehicleKey: row.vehicleKey, lastCheckInAt: row.lastCheckInAt })), checkoutReason);
       const results = response?.data?.body?.data?.results || [];
-      const completed = results.filter(item => item.status === 'checked-out').length;
-      const skipped = results.length - completed;
-      if (completed) toast.success(`${completed} vehicle${completed === 1 ? '' : 's'} manually checked out`);
-      if (skipped) toast.info(`${skipped} vehicle${skipped === 1 ? '' : 's'} skipped because custody changed or access is unavailable. The list has been refreshed.`);
+      const completed = new Set(results.filter(item => item.status === 'checked-out').map(item => item.vehicleKey));
+      const skipped = results.length - completed.size;
+      if (completed.size) {
+        setRows(previous => previous.map(row => completed.has(row.vehicleKey)
+          ? { ...row, currentCustody: false, canCheckout: false }
+          : row));
+        setSelected(previous => previous.filter(key => !completed.has(key)));
+        toast.success(`${completed.size} vehicle${completed.size === 1 ? '' : 's'} manually checked out`);
+      }
+      if (skipped) toast.info(`${skipped} vehicle${skipped === 1 ? '' : 's'} skipped because custody changed or access is unavailable.`);
       setCheckoutRows([]);
       await load();
     } catch (error) {
@@ -258,7 +266,8 @@ const VehicleCheckInOutLogs = () => {
         // preview can walk every crossing image without an expand or a
         // second request.
         includeHistory: true,
-        viewMode,
+        includeCurrentCustody: true,
+        viewMode: effectiveViewMode,
       });
       const data = res?.data?.body?.data;
       const nextRows = data?.data || [];
@@ -266,7 +275,7 @@ const VehicleCheckInOutLogs = () => {
       setBackgroundRefreshFailed(false);
       setRows(nextRows);
       if (background) {
-        const available = new Set(nextRows.filter((row) => row.custody).map((row) => row.vehicleKey));
+        const available = new Set(nextRows.filter((row) => row.canCheckout).map((row) => row.vehicleKey));
         setSelected((previous) => previous.filter((key) => available.has(key)));
       } else {
         setSelected([]);
@@ -293,7 +302,7 @@ const VehicleCheckInOutLogs = () => {
     } finally {
       if (!background && requestId === loadRequestId.current) setLoading(false);
     }
-  }, [page, pageSize, startDate, endDate, effectiveCustody, nvrIds, channelIds, vehicleNumber, debouncedSearch, sort, viewMode]);
+  }, [page, pageSize, startDate, endDate, effectiveCustody, nvrIds, channelIds, vehicleNumber, debouncedSearch, sort, effectiveViewMode]);
 
   useEffect(() => {
     load();
@@ -328,7 +337,7 @@ const VehicleCheckInOutLogs = () => {
     let active = true;
     setVehicleNumbersLoading(true);
     const timer = setTimeout(() => {
-      // Use the same carry-forward/arrivals view as the table. The distinct
+      // Use the same view as the table. The distinct
       // numbers endpoint only checks events inside the date range, so it misses
       // vehicles that arrived earlier and are still in custody.
       fetchVehicleCheckInOutLogs({
@@ -340,7 +349,7 @@ const VehicleCheckInOutLogs = () => {
         nvrIds,
         channelIds,
         custody: effectiveCustody,
-        viewMode,
+        viewMode: effectiveViewMode,
       })
         .then((res) => {
           if (!active) return;
@@ -353,7 +362,7 @@ const VehicleCheckInOutLogs = () => {
         .finally(() => { if (active) setVehicleNumbersLoading(false); });
     }, 300);
     return () => { active = false; clearTimeout(timer); };
-  }, [filtersOpen, vehicleNumberSearch, startDate, endDate, nvrIds, channelIds, effectiveCustody, viewMode]);
+  }, [filtersOpen, vehicleNumberSearch, startDate, endDate, nvrIds, channelIds, effectiveCustody, effectiveViewMode]);
 
   useEffect(() => localStorage.setItem(REFRESH_KEY, autoRefresh), [autoRefresh]);
   useEffect(() => localStorage.setItem(INTERVAL_KEY, refreshInterval), [refreshInterval]);
@@ -387,14 +396,14 @@ const VehicleCheckInOutLogs = () => {
       startDate,
       endDate,
       custody: effectiveCustody,
-      viewMode,
+      viewMode: effectiveViewMode,
       nvrIds,
       channelIds,
       search: debouncedSearch || vehicleNumber,
       sortField: sort.field,
       sortOrder: sort.order,
     }),
-    [startDate, endDate, effectiveCustody, nvrIds, channelIds, vehicleNumber, debouncedSearch, sort, viewMode],
+    [startDate, endDate, effectiveCustody, nvrIds, channelIds, vehicleNumber, debouncedSearch, sort, effectiveViewMode],
   );
 
   const nvrOptions = useMemo(
@@ -637,13 +646,19 @@ const VehicleCheckInOutLogs = () => {
             </select>
           </label>
           <span className="text-[11px] text-[var(--tx3)]">
-            {viewMode === 'arrivals' ? 'Vehicles, IN/OUT counts and crossings from the selected dates. Custody is as of the range end.' : 'Vehicles still in custody as of the range end, including arrivals from earlier dates.'}
+            {showingReturns
+              ? startDate && endDate
+                ? 'Check-outs during the selected dates, including vehicles that checked in earlier.'
+                : 'Vehicles whose latest visit ended with a check-out.'
+              : viewMode === 'arrivals'
+                ? 'Vehicles, IN/OUT counts and crossings from the selected dates. Custody is as of the range end.'
+                : 'Vehicles still in custody as of the range end, including arrivals from earlier dates.'}
           </span>
         </div>
         {/* Custody filter */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex p-1 rounded-[10px] bg-[var(--bg2)] border border-[var(--bd)]">
-            {CUSTODY_TABS.filter(tab => viewMode !== 'custody' || tab.id !== 'false').map((tab) => (
+            {CUSTODY_TABS.map((tab) => (
               <button
                 key={tab.id || 'all'}
                 type="button"
@@ -663,12 +678,12 @@ const VehicleCheckInOutLogs = () => {
           </div>
 
           {canEdit && selected.length > 0 && <button type="button" disabled={loading || checkingOut}
-            onClick={() => beginCheckout(rows.filter(row => row.custody && selected.includes(row.vehicleKey)))}
+            onClick={() => beginCheckout(selectable.filter(row => selected.includes(row.vehicleKey)))}
             className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--violet)] text-white text-xs cursor-pointer disabled:opacity-50">
             <LogOut className="w-4 h-4" />Check out selected ({selected.length})
           </button>}
           <span className="text-[11px] text-[var(--tx3)] ml-auto">
-            {totalCount} vehicle{totalCount === 1 ? '' : 's'}{viewMode === 'arrivals' ? ' arrived in range' : ''}
+            {totalCount} vehicle{totalCount === 1 ? '' : 's'}{showingReturns ? ' checked out' : viewMode === 'arrivals' ? ' arrived in range' : ''}
             {custody === '' && <> · {inCustodyCount} in custody</>}
           </span>
         </div>
@@ -713,7 +728,7 @@ const VehicleCheckInOutLogs = () => {
                       className={`border-b border-[var(--bd)] hover:bg-[var(--bg2)] transition-colors cursor-pointer ${!previewImage && recentSlotKey === `${row.vehicleKey}:row` && recentPulse ? 'log-row-flash' : ''}`}
                     >
                       {canEdit && <td className={td} onClick={event => event.stopPropagation()}>
-                        <input type="checkbox" aria-label={`Select ${row.vehicleNumber || 'vehicle'}`} disabled={!row.custody || loading || checkingOut}
+                        <input type="checkbox" aria-label={`Select ${row.vehicleNumber || 'vehicle'}`} disabled={!row.canCheckout || loading || checkingOut}
                           checked={selected.includes(row.vehicleKey)} onChange={event => setSelected(previous => event.target.checked ? [...previous, row.vehicleKey] : previous.filter(key => key !== row.vehicleKey))} />
                       </td>}
                       <td className={`${td} text-[var(--tx3)]`}>
@@ -743,7 +758,12 @@ const VehicleCheckInOutLogs = () => {
                       </td>
                       <td className={`${td} font-medium`}>{dash(row.vehicleNumber)}</td>
                       <td className={td}>
-                        <CustodyChip inCustody={row.custody} />
+                        {typeof row.currentCustody === 'boolean' && row.currentCustody !== row.custody ? (
+                          <div className="flex flex-col items-start gap-1 whitespace-nowrap">
+                            <span className="text-[11px] text-[var(--tx3)]">Current <CustodyChip inCustody={row.currentCustody} /></span>
+                            <span className="text-[11px] text-[var(--tx3)]">{startDate && endDate ? 'At range end' : 'Filtered'} <CustodyChip inCustody={row.custody} /></span>
+                          </div>
+                        ) : <CustodyChip inCustody={row.custody} />}
                       </td>
                       <td className={`${td} text-[var(--tx2)] whitespace-nowrap`}>
                         {row.checkInCount} / {row.checkOutCount}
@@ -754,7 +774,7 @@ const VehicleCheckInOutLogs = () => {
                         {fmtFirstCheckIn(row)}
                       </td>
                       <td className={`${td} whitespace-nowrap`}><Elapsed value={row.lastEventAt} /></td>
-                      {canEdit && <td className={td}>{row.custody && <button type="button" disabled={loading || checkingOut}
+                      {canEdit && <td className={td}>{row.canCheckout && <button type="button" disabled={loading || checkingOut}
                         onClick={event => { event.stopPropagation(); beginCheckout([row]); }}
                         className="inline-flex items-center gap-1 text-xs text-[var(--violet)] whitespace-nowrap cursor-pointer disabled:opacity-50">
                         <LogOut className="w-3.5 h-3.5" />Check out

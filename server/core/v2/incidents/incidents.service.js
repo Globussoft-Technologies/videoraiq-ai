@@ -4640,6 +4640,25 @@ const result = await Incident.aggregate(pipeline);
     };
   }
 
+  async _getCurrentVehicleGroups(req, vehicleKeys) {
+    const match = this._vehicleCheckInOutMatch({ ...req, query: {} });
+    const groups = await VehicleCheckInOutIncident.aggregate([
+      { $match: { ...match, $expr: { $in: [IncidentsService.VEHICLE_GROUP_KEY, vehicleKeys] } } },
+      { $sort: { timeOfIncident: 1, _id: 1 } },
+      { $group: {
+        _id: IncidentsService.VEHICLE_GROUP_KEY,
+        latest: { $last: "$$ROOT" },
+        lastCheckInAt: { $max: { $cond: ["$checkin", "$timeOfIncident", null] } },
+        lastCheckOutAt: { $max: { $cond: ["$checkin", null, "$timeOfIncident"] } },
+      } },
+    ]);
+    return new Map(groups.map(group => [group._id, group]));
+  }
+
+  static isVehicleInCustody(group) {
+    return Boolean(group?.lastCheckInAt && (!group.lastCheckOutAt || group.lastCheckInAt > group.lastCheckOutAt));
+  }
+
   /**
    * One row per vehicle: its first check-in, plus whether it is still here.
    *
@@ -4659,6 +4678,7 @@ const result = await Incident.aggregate(pipeline);
       // Export path: return each vehicle's crossings alongside the row.
       const includeHistory = String(req.query?.includeHistory) === "true";
       const arrivalsOnly = req.query?.viewMode === "arrivals";
+      const returnsOnly = req.query?.viewMode === "returns";
       const match = this._vehicleCheckInOutMatch(req);
       let activeWindow = null;
 
@@ -4677,6 +4697,7 @@ const result = await Incident.aggregate(pipeline);
         match.timeOfIncident = { $lte: windowEnd };
         activeWindow = { windowStart, windowEnd };
       }
+      const limitCrossingsToRange = activeWindow && (arrivalsOnly || returnsOnly);
 
       const basePipeline = [
         { $match: match },
@@ -4706,7 +4727,7 @@ const result = await Incident.aggregate(pipeline);
             checkInCount: { $sum: { $cond: ["$checkin", 1, 0] } },
             checkOutCount: { $sum: { $cond: ["$checkin", 0, 1] } },
             totalEvents: { $sum: 1 },
-            ...(arrivalsOnly && activeWindow ? {
+             ...(limitCrossingsToRange ? {
               periodIn: { $sum: { $cond: [{ $and: ["$checkin", { $gte: ["$timeOfIncident", activeWindow.windowStart] }] }, 1, 0] } },
               periodOut: { $sum: { $cond: [{ $and: [{ $eq: ["$checkin", false] }, { $gte: ["$timeOfIncident", activeWindow.windowStart] }] }, 1, 0] } },
             } : {}),
@@ -4758,13 +4779,13 @@ const result = await Incident.aggregate(pipeline);
                 {
                   vehicleKey: "$_id",
                   custody: "$custody",
-                  checkInCount: arrivalsOnly && activeWindow ? "$periodIn" : "$checkInCount",
-                  checkOutCount: arrivalsOnly && activeWindow ? "$periodOut" : "$checkOutCount",
-                  totalEvents: arrivalsOnly && activeWindow ? { $add: ["$periodIn", "$periodOut"] } : "$totalEvents",
+                   checkInCount: limitCrossingsToRange ? "$periodIn" : "$checkInCount",
+                   checkOutCount: limitCrossingsToRange ? "$periodOut" : "$checkOutCount",
+                   totalEvents: limitCrossingsToRange ? { $add: ["$periodIn", "$periodOut"] } : "$totalEvents",
                   lastCheckInAt: "$lastCheckInAt",
                   lastCheckOutAt: "$lastCheckOutAt",
                   lastEventAt: "$lastEvent.timeOfIncident",
-                  ...(includeHistory ? { crossings: arrivalsOnly && activeWindow ? {
+                   ...(includeHistory ? { crossings: limitCrossingsToRange ? {
                     $filter: { input: "$crossings", as: "event", cond: { $gte: ["$$event.timeOfIncident", activeWindow.windowStart] } },
                   } : "$crossings" } : {}),
                 },
@@ -4778,23 +4799,24 @@ const result = await Incident.aggregate(pipeline);
       if (activeWindow) {
         // Show vehicles still on site plus vehicles with activity in range.
         // Completed visits from before the range do not belong in this view.
-        basePipeline.push({
-          $match: arrivalsOnly ? {
-            lastCheckInAt: { $gte: activeWindow.windowStart, $lte: activeWindow.windowEnd },
-          } : {
+        const crossingDate = { $gte: activeWindow.windowStart, $lte: activeWindow.windowEnd };
+        if (arrivalsOnly || returnsOnly) {
+          const crossingField = returnsOnly ? "lastCheckOutAt" : "lastCheckInAt";
+          basePipeline.push({ $match: { [crossingField]: crossingDate } });
+        } else {
+          basePipeline.push({ $match: {
             $or: [
               { custody: true },
-              { lastEventAt: {
-                $gte: activeWindow.windowStart,
-                $lte: activeWindow.windowEnd,
-              } },
+              { lastEventAt: crossingDate },
             ],
-          },
-        });
+          } });
+        }
       }
 
       // Custody is derived, so it can only be filtered after the $group.
-      if (custody === "true" || custody === "false") {
+      if (returnsOnly && !activeWindow) {
+        basePipeline.push({ $match: { custody: false, lastCheckOutAt: { $ne: null } } });
+      } else if (custody === "true" || custody === "false") {
         basePipeline.push({ $match: { custody: custody === "true" } });
       }
 
@@ -4870,6 +4892,23 @@ const result = await Incident.aggregate(pipeline);
         ]),
       ]);
 
+      // The checkout action validates against all authorized crossings, even
+      // when the report itself is limited to a date, NVR, or camera.
+      if (String(req.query?.includeCurrentCustody) === "true" && logs.length) {
+        const hasCrossingFilters = activeWindow || match.nvrId || req.query?.channelId || req.query?.channelIds || match.severity;
+        const currentGroups = hasCrossingFilters
+          ? await this._getCurrentVehicleGroups(req, logs.map(row => row.vehicleKey))
+          : null;
+        const now = new Date();
+        for (const row of logs) {
+          const current = currentGroups ? currentGroups.get(row.vehicleKey) : row;
+          row.currentCustody = IncidentsService.isVehicleInCustody(current);
+          row.canCheckout = row.currentCustody
+            && +current.lastCheckInAt === +row.lastCheckInAt
+            && (current.latest?.timeOfIncident ?? row.lastEventAt) <= now;
+        }
+      }
+
       return res.status(200).json(
         Response.userSuccessResp("vehicleCheckInOut logs fetched successfully", {
           totalCount: summaryResult[0]?.totalCount || 0,
@@ -4910,24 +4949,13 @@ const result = await Incident.aggregate(pipeline);
         return res.status(400).json(Response.validationFailResp("Provide 1–100 distinct vehicles with their latest check-in time and a reason of up to 500 characters", "Validation failed"));
       }
       // Ignore UI date/search filters: custody must be checked against all history.
-      const match = this._vehicleCheckInOutMatch({ ...req, query: {} });
       const now = new Date();
-      const groups = await VehicleCheckInOutIncident.aggregate([
-        { $match: { ...match, $expr: { $in: [IncidentsService.VEHICLE_GROUP_KEY, vehicles.map(item => item.vehicleKey)] } } },
-        { $sort: { timeOfIncident: 1, _id: 1 } },
-        { $group: {
-          _id: IncidentsService.VEHICLE_GROUP_KEY,
-          latest: { $last: "$$ROOT" },
-          lastCheckInAt: { $max: { $cond: ["$checkin", "$timeOfIncident", null] } },
-          lastCheckOutAt: { $max: { $cond: ["$checkin", null, "$timeOfIncident"] } },
-        } },
-      ]);
-      const byKey = new Map(groups.map(group => [group._id, group]));
+      const byKey = await this._getCurrentVehicleGroups(req, vehicles.map(item => item.vehicleKey));
       const results = [];
       for (const item of vehicles) {
         const group = byKey.get(item.vehicleKey);
         const arrival = group?.lastCheckInAt;
-        if (!arrival || (group.lastCheckOutAt && arrival <= group.lastCheckOutAt)) {
+        if (!IncidentsService.isVehicleInCustody(group)) {
           results.push({ vehicleKey: item.vehicleKey, status: "skipped", message: "No longer in custody or unavailable" });
           continue;
         }

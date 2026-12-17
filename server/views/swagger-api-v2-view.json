@@ -3539,6 +3539,50 @@
         ]
       }
     },
+    "/api/v2/nvr/{nvrId}/cameras/{localChannelId}": {
+      "delete": {
+        "tags": [
+          "NVR"
+        ],
+        "description": "Installer: permanently delete one camera of an installer-managed NVR by its localChannelId. Keeps the NVR, its other cameras and historical data. Idempotent: a retry answers outcome \"already_absent\".",
+        "parameters": [
+          {
+            "name": "nvrId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "localChannelId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "outcome is \"deleted\" or \"already_absent\"; data has nvrId, localChannelId, outcome, cameraCount"
+          },
+          "400": {
+            "description": "Invalid nvrId or localChannelId"
+          },
+          "403": {
+            "description": "No delete permission, or NVR not installer-managed (NOT_INSTALLER_MANAGED)"
+          },
+          "404": {
+            "description": "NVR not found for this account"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "EncryptedAuthToken": []
+          }
+        ]
+      }
+    },
     "/api/v2/nvr/with-channels": {
       "get": {
         "tags": [
@@ -15409,6 +15453,56 @@
           },
           "400": {
             "description": "Bad Request"
+          }
+        }
+      }
+    },
+    "/api/v2/person-intelligence/": {
+      "get": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v2/person-intelligence/visits": {
+      "post": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v2/person-intelligence/merges": {
+      "post": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v2/person-intelligence/search": {
+      "post": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v2/person-intelligence/delete": {
+      "post": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
           }
         }
       }

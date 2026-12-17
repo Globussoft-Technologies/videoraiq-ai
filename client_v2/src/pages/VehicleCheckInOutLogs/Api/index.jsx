@@ -30,6 +30,7 @@ export const fetchVehicleCheckInOutLogs = ({
   // Export path: returns each vehicle's crossings inline, so the export makes
   // one request instead of one per vehicle.
   includeHistory,
+  includeCurrentCustody,
   viewMode,
 } = {}) =>
   axios.post(
@@ -50,6 +51,7 @@ export const fetchVehicleCheckInOutLogs = ({
         ...(sortField && { sortField }),
         ...(sortOrder && { sortOrder }),
         ...(includeHistory ? { includeHistory: 'true' } : {}),
+        ...(includeCurrentCustody ? { includeCurrentCustody: 'true' } : {}),
         ...(viewMode && { viewMode }),
       },
       headers: headers(),

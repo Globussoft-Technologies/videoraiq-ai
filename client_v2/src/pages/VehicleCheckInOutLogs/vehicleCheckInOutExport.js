@@ -25,7 +25,7 @@ import { formatUtcInConfiguredTimezone } from '@/utils/timezone';
 const EXPORT_LIMIT = 10000;
 
 const fmt = (value) => formatUtcInConfiguredTimezone(value, 'DD/MM/YYYY hh:mm A');
-const firstCheckInTime = (row) => (Number(row?.checkInCount || 0) > 0 ? fmt(row.timeOfIncident) : '--');
+const firstCheckInTime = (row) => (row.checkin ? fmt(row.timeOfIncident) : '--');
 const dash = (value) => (value === null || value === undefined || value === '' ? '--' : value);
 const cameraOf = (row) => row?.channelData?.customName || row?.channelData?.name || '--';
 const custodyLabel = (row) => (row.custody ? 'In custody' : 'Returned');
@@ -67,8 +67,11 @@ const rangeNote = (filters) =>
     ? `${moment(filters.startDate).format('DD/MM/YYYY')} - ${moment(filters.endDate).format('DD/MM/YYYY')}`
     : 'All dates';
 
-const custodyNote = (filters) =>
-  `${filters?.viewMode === 'arrivals' ? 'Arrivals in date range' : 'Carry-forward custody'} | ${custodyFilterNote(filters)}`;
+const custodyNote = (filters) => {
+  if (filters?.viewMode === 'returns') return 'Vehicle check-outs';
+  const view = filters?.viewMode === 'arrivals' ? 'Arrivals in date range' : 'Carry-forward custody';
+  return `${view} | ${custodyFilterNote(filters)}`;
+};
 
 const custodyFilterNote = (filters) =>
   filters?.custody === 'true'

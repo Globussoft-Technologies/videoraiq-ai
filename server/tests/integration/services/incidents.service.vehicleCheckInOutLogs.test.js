@@ -67,9 +67,10 @@ const crossing = (vehicleNumber, checkin, at, over = {}) =>
     ...over,
   });
 
-const list = async (query = {}) => {
+const list = async (query = {}, options = {}) => {
   const { req, res, next } = serviceCtx({
     user_id: USER_ID,
+    ...options,
     query: { limit: 50, ...query },
   });
   await IncidentsService.getVehicleCheckInOutLogs(req, res, next);
@@ -486,6 +487,70 @@ describe("manual vehicle checkout", () => {
     expect(manual.manualCheckout).toMatchObject({ by: USER_ID, reason: 'Exit missed by camera' });
     expect(manual.Image).toBeNull();
     expect((await VehicleCheckInOutIncident.findById(arrival._id)).checkin).toBe(true);
+  });
+
+  it("shows a next-day manual checkout under Returned and disables checkout on the historical arrival", async () => {
+    const arrivalDate = '2026-09-04';
+    const departureDate = '2026-09-05';
+    const historical = {
+      startDate: arrivalDate, endDate: arrivalDate, viewMode: 'arrivals',
+      includeCurrentCustody: 'true', includeHistory: 'true',
+    };
+    const arrival = await crossing('OVERNIGHT', true, 9);
+    const [before] = (await list(historical)).data;
+    expect(before).toMatchObject({ custody: true, currentCustody: true, canCheckout: true });
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-09-05T10:00:00Z'));
+      const { result } = await checkout([selection(before)]);
+      expect(result.results[0].status).toBe('checked-out');
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const [priorDay] = (await list(historical)).data;
+    expect(priorDay).toMatchObject({
+      custody: true, currentCustody: false, canCheckout: false, checkInCount: 1, checkOutCount: 0,
+    });
+    expect((await list({ ...historical, viewMode: 'returns' })).data).toEqual([]);
+
+    const departure = { ...historical, startDate: departureDate, endDate: departureDate };
+    expect((await list(departure)).data).toEqual([]);
+    const returned = await list({ ...departure, viewMode: 'returns' });
+    expect(returned).toMatchObject({ totalCount: 1, inCustodyCount: 0 });
+    expect(returned.data[0]).toMatchObject({
+      vehicleKey: 'OVERNIGHT', checkin: true, timeOfIncident: arrival.timeOfIncident,
+      custody: false, currentCustody: false, canCheckout: false, checkInCount: 0, checkOutCount: 1,
+      crossings: [{ checkin: false, manualCheckout: { by: USER_ID, reason: 'Exit missed by camera' } }],
+    });
+    expect((await list({ viewMode: 'returns' })).data.map(row => row.vehicleKey)).toEqual(['OVERNIGHT']);
+  });
+
+  it("keeps a return in the selected day after re-entry and protects the newer visit from historical checkout", async () => {
+    await crossing('REVISIT', true, 9);
+    await crossing('REVISIT', false, 10, { timeOfIncident: new Date('2026-09-05T10:00:00Z') });
+    await crossing('REVISIT', true, 11, { timeOfIncident: new Date('2026-09-05T11:00:00Z') });
+
+    const day = { startDate: '2026-09-05', endDate: '2026-09-05' };
+    const [returned] = (await list({ ...day, viewMode: 'returns' })).data;
+    expect(returned).toMatchObject({ custody: true, checkInCount: 1, checkOutCount: 1 });
+    expect((await list({ viewMode: 'returns' })).data).toEqual([]);
+
+    const [previousVisit] = (await list({
+      startDate: '2026-09-04', endDate: '2026-09-04', includeCurrentCustody: 'true',
+    })).data;
+    expect(previousVisit).toMatchObject({ custody: true, currentCustody: true, canCheckout: false });
+  });
+
+  it("checks current custody beyond camera filters while respecting channel authorization", async () => {
+    const exitCamera = new mongoose.Types.ObjectId();
+    await crossing('DIFFERENT-GATES', true, 9);
+    await crossing('DIFFERENT-GATES', false, 10, { channelId: exitCamera });
+    const query = { channelIds: String(CHANNEL_ID), includeCurrentCustody: 'true' };
+    expect((await list(query)).data[0]).toMatchObject({ custody: true, currentCustody: false, canCheckout: false });
+    const scoped = await list(query, { authorizedChannel: { channels: [CHANNEL_ID] } });
+    expect(scoped.data[0]).toMatchObject({ custody: true, currentCustody: true, canCheckout: true });
   });
 
   it("rechecks all history, skipping returned and stale selections in a bulk request", async () => {
