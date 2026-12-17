@@ -21,6 +21,7 @@ router.post("/add-cameras", createAccessCheck, NVRController.addSelectedCameras)
 router.post("/add-nvr", createAccessCheck, NVRController.addNvr);
 router.get("/edit/:nvrId", editAccessCheck, NVRController.editNvrCameras);
 router.delete("/camera/:cameraId", deleteAccessCheck, NVRController.removeCamera);
+router.delete("/:nvrId/cameras/:localChannelId", deleteAccessCheck, NVRController.removeInstallerCamera);
 router.get(
   "/with-channels",
   viewAccessCheck,

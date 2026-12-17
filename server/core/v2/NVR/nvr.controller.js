@@ -328,6 +328,19 @@ class NVRController {
     */
     return NVRService.removeCamera(req, res, next);
   }
+
+  async removeInstallerCamera(req, res, next) {
+    /* #swagger.tags = ['NVR']
+       #swagger.description = 'Installer: permanently delete one camera of an installer-managed NVR by its localChannelId. Keeps the NVR, its other cameras and historical data. Idempotent: a retry answers outcome "already_absent".'
+       #swagger.responses[200] = { description: 'outcome is "deleted" or "already_absent"; data has nvrId, localChannelId, outcome, cameraCount' }
+       #swagger.responses[400] = { description: 'Invalid nvrId or localChannelId' }
+       #swagger.responses[403] = { description: 'No delete permission, or NVR not installer-managed (NOT_INSTALLER_MANAGED)' }
+       #swagger.responses[404] = { description: 'NVR not found for this account' }
+       #swagger.responses[500] = { description: 'Internal server error' }
+       #swagger.security = [{ "EncryptedAuthToken": [] }]
+    */
+    return NVRService.removeInstallerCamera(req, res, next);
+  }
 }
 
 export default new NVRController();

@@ -11,6 +11,7 @@ import DeleteService from "../../../services/delete.service.js";
 import { logDeviceDeletion, resolveDeletionAccount } from "../../../services/deviceDeletionLog.service.js";
 import Channel from "../channels/channels.model.js";
 import adminModel from "../admin/admin.model.js";
+import authorizedChannelsModel from "../cameraRestrictions/authorizedChannels.model.js";
 import net from "net";
 import config from "config";
 import { autoSyncLocations } from "../../../utils/helperFunctions.js";
@@ -2545,6 +2546,64 @@ class NVRService {
     } catch (error) {
       logger.error("Remove Camera Error:", error);
       return res.status(500).json(Response.errorResp("Failed to remove camera", error.message));
+    }
+  }
+
+  /**
+   * Installer (Qt) removal of one camera: DELETE /nvr/:nvrId/cameras/:localChannelId.
+   * Deletes the camera row only (incidents, logs and media stay) and answers
+   * with an explicit outcome so the installer drops its local RTSP link only
+   * once the cloud side is confirmed: "deleted", or "already_absent" when a
+   * retry finds the camera gone on the same owned installer NVR.
+   */
+  async removeInstallerCamera(req, res, _next) {
+    try {
+      const user_id = req?.verified?.userData?.user_id;
+      const { nvrId } = req.params;
+      const localChannelId = String(req.params.localChannelId || "").trim();
+
+      if (!mongoose.Types.ObjectId.isValid(nvrId) || !localChannelId) {
+        return res.status(400).json(Response.userFailResp("Validation Failed", "A valid nvrId and localChannelId are required"));
+      }
+
+      const nvr = await NVR.findOne({ _id: nvrId, userId: user_id });
+      if (!nvr) {
+        return res.status(404).json(Response.notFoundResp("NVR not found"));
+      }
+      if (!isInstallerManaged(nvr)) {
+        return res.status(403).json(Response.accessDeniedResp(
+          "This NVR is not managed through the installer. Remove its cameras from the application.",
+          { code: "NOT_INSTALLER_MANAGED" },
+        ));
+      }
+
+      const cameras = await Camera.find({ nvrId: nvr._id, localChannelId }).setOptions({ includeInactive: true });
+      let outcome = "already_absent";
+      for (const camera of cameras) {
+        try {
+          await DeleteService.deleteChannel(camera._id);
+          outcome = "deleted";
+        } catch (error) {
+          // A concurrent retry may have deleted it first; only a camera that is still there is a failure.
+          if (await Camera.exists({ _id: camera._id }).setOptions({ includeInactive: true })) throw error;
+        }
+      }
+      if (cameras.length) {
+        const ids = cameras.map((camera) => camera._id);
+        await authorizedChannelsModel.updateMany({ channels: { $in: ids } }, { $pull: { channels: { $in: ids } } });
+      }
+
+      const cameraCount = await Camera.countDocuments({ nvrId: nvr._id }).setOptions({ includeInactive: true });
+      await NVR.updateOne({ _id: nvr._id }, { cameraCount });
+      if (outcome === "deleted") emitCameraLimit({ userId: user_id });
+
+      return res.status(200).json(Response.userSuccessResp(
+        outcome === "deleted" ? "Camera deleted successfully" : "Camera already deleted",
+        { nvrId: String(nvr._id), localChannelId, outcome, cameraCount },
+      ));
+    } catch (error) {
+      logger.error("Remove Installer Camera Error:", error);
+      return res.status(500).json(Response.errorResp("Failed to delete camera", error.message));
     }
   }
 
