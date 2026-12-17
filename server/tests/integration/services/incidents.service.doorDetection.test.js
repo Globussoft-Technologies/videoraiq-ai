@@ -67,6 +67,34 @@ const resolved = {
 };
 
 describe("one incident per door post (v2)", () => {
+  it("filters before paging and includes legacy resolved records in the right tab", async () => {
+    await DoorStatusIncident.collection.insertMany([
+      { incidentName: "Older open", doorStatus: " open ", timeOfIncident: new Date("2026-10-22T06:10:00Z") },
+      { incidentName: "Newer open", doorStatus: "OPEN", isResolved: false, timeOfIncident: new Date("2026-10-22T06:11:00Z") },
+      { incidentName: "Door alert resolved ", doorStatus: "open", timeOfIncident: new Date("2026-10-22T06:12:00Z") },
+      { incidentName: "Resolved event", doorStatus: "closed", isResolved: true, timeOfIncident: new Date("2026-10-22T06:13:00Z") },
+      { incidentName: "Closed alert", doorStatus: "closed", isResolved: false, timeOfIncident: new Date("2026-10-22T06:14:00Z") },
+    ].map(row => ({
+      userId: "door-u", incidentType: "doorDetection", nvrId: nvr._id, channelId: channel._id, severity: "moderate", ...row,
+    })));
+    const read = async (doorStatus, skip = 0) => {
+      const { req, res, next } = serviceCtx({
+        adminId: admin._id, user_id: "door-u", query: { doorStatus, skip: String(skip), limit: "1" },
+      });
+      await V2.getDoorDetectionLogs(req, res, next);
+      expect(res.statusCode).toBe(200);
+      return payload(res).data;
+    };
+    const open = await read("open", 1);
+    expect(open.totalCount).toBe(2);
+    expect(open.severityCounts.moderate).toBe(2);
+    expect(open.data.map(row => row.incidentName)).toEqual(["Older open"]);
+    expect((await read("closed")).totalCount).toBe(1);
+    const legacy = await read("resolved", 1);
+    expect(legacy.totalCount).toBe(2);
+    expect(legacy.data.map(row => row.incidentName)).toEqual(["Door alert resolved "]);
+  });
+
   it("first alert creates the incident and notifies", async () => {
     await send(post());
     const [incident] = await DoorStatusIncident.find().lean();

@@ -6,6 +6,7 @@ import { getApiErrorMessage } from '@/helpers/client';
 import ConfirmationModal from '@/components/DeleteConfirmation';
 import { DOWNLOADS, FREQ_OPTS, REPORT_OPTS } from '../data';
 import { exportMeasurementRecords } from '../export';
+import { getMeasurementExportRows, toIsoWindow } from '../api';
 import ScheduleModal from './ScheduleModal';
 import {
   getReportSchedules,
@@ -27,13 +28,25 @@ const scopeLabelOf = (r) =>
     ? r.target.stations?.join(', ') || 'Selected stations'
     : 'All stations';
 
-const ReportsAutomation = ({ rows = [] }) => {
+const ReportsAutomation = ({ dateRange }) => {
   const { permissions } = usePermissions();
   const grant = permissions.logs?.measurementLogs;
   const canCreate = grant?.create === true;
   const canEdit = grant?.edit === true;
   const canDelete = grant?.delete === true;
-  const selectedCount = rows.length;
+  const [exporting, setExporting] = useState(false);
+
+  const download = async (format) => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      await exportMeasurementRecords(format, await getMeasurementExportRows(toIsoWindow(dateRange)));
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Failed to load report records'));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const [schedules, setSchedules] = useState([]);
   const [options, setOptions] = useState({ recipients: [], stations: [] });
@@ -183,15 +196,17 @@ const ReportsAutomation = ({ rows = [] }) => {
         <div className="p-[13px_16px] border-b border-[var(--bd)]">
           <div className="font-[var(--disp)] font-semibold text-[14px]">Download Report</div>
           <div className="text-[11px] text-[var(--tx3)] mt-[3px]">
-            Report includes the selected date range · {selectedCount} records selected
+            {exporting ? 'Preparing report…' : 'Report includes the selected date range'}
           </div>
         </div>
         <div className="p-[14px_16px] flex flex-col gap-[10px]">
           {DOWNLOADS.map((d) => (
-            <div
+            <button
               key={d.fmt}
-              onClick={() => exportMeasurementRecords(DL_KEY[d.fmt], rows)}
-              className="flex items-center gap-3 p-[12px_13px] rounded-[11px] bg-[var(--bg2)] border border-[var(--bd)] cursor-pointer transition-colors hover:border-[var(--blue)]"
+              type="button"
+              onClick={() => download(DL_KEY[d.fmt])}
+              disabled={exporting}
+              className="flex items-center gap-3 p-[12px_13px] rounded-[11px] bg-[var(--bg2)] border border-[var(--bd)] cursor-pointer text-left transition-colors hover:border-[var(--blue)] disabled:opacity-50"
               style={{ '--dl-c': d.c }}
               onMouseEnter={(e) => { e.currentTarget.style.borderColor = d.c; }}
               onMouseLeave={(e) => { e.currentTarget.style.borderColor = ''; }}
@@ -207,7 +222,7 @@ const ReportsAutomation = ({ rows = [] }) => {
                 <span className="block text-[11px] text-[var(--tx3)] mt-[2px]">{d.sub}</span>
               </span>
               <Download size={16} className="text-[var(--tx3)] shrink-0" />
-            </div>
+            </button>
           ))}
         </div>
       </div>

@@ -6817,14 +6817,20 @@ const result = await Incident.aggregate(pipeline);
   async getDoorDetectionLogs(req, res, next) {
     try {
       const doorStatus = String(req.query?.doorStatus || '').trim().toLowerCase();
-      if (doorStatus && !['open', 'closed'].includes(doorStatus)) {
-        return res.status(400).json({ error: 'doorStatus must be open or closed.' });
+      if (doorStatus && !['open', 'closed', 'resolved'].includes(doorStatus)) {
+        return res.status(400).json({ error: 'doorStatus must be open, closed, or resolved.' });
       }
+      const legacyResolved = { isResolved: null, incidentName: /resolved\s*$/i };
+      const resolved = { $or: [{ isResolved: true }, legacyResolved] };
+      const extraMatch = doorStatus === 'resolved' ? resolved : doorStatus ? {
+        doorStatus: { $regex: `^\\s*${doorStatus}\\s*$`, $options: 'i' },
+        $nor: resolved.$or,
+      } : {};
       return await this._fetchIncidentLogs({
         req,
         res,
         incidentType: "doorDetection",
-        extraMatch: doorStatus ? { doorStatus } : {},
+        extraMatch,
         searchFields: ["incidentName", "description", "zone", "zoneName", "doorStatus", "eventId"],
         postLookupSearch: true,
         searchNumberFields: ["thresholdSec", "durationSec", "alertCount"],

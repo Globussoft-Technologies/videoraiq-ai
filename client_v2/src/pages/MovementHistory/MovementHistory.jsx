@@ -32,6 +32,19 @@ const MOVEMENT_REQUEST_TIMEOUT_MS = 20000;
 const RETENTION_DAYS = 90; // server keeps visits this long (movement.model.js)
 const DEFAULT_PAGE_SIZE = 12;
 
+async function fetchEmployeePage({ skip, limit, userId, startDate, endDate, timezone, search, nvrIds, cameraIds, signal }) {
+  return unwrap(await api.get('/movement', {
+    // Repeat array keys so the v2 query parser passes arrays directly to Joi.
+    paramsSerializer: { indexes: null },
+    params: {
+      groupBy: 'employee', skip, limit, userId, startDate, date: endDate, tz: timezone,
+      search: search || undefined, searchBy: search ? 'identity' : undefined, nvrIds, cameraIds,
+    },
+    signal,
+    timeout: MOVEMENT_REQUEST_TIMEOUT_MS,
+  }));
+}
+
 const knownCameraName = value => {
   const name = String(value ?? '').trim();
   return /^(?:unknown|camera unavailable|(?:camera )?[a-f0-9]{24})$/i.test(name) ? '' : name;
@@ -313,6 +326,7 @@ export default function MovementHistory() {
   const [collapsedCameraEmployees, setCollapsedCameraEmployees] = useState(() => new Set());
   const [page, setPage] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
+  const [serverSearch, setServerSearch] = useState('');
   const [cameraFilter, setCameraFilter] = useState([]);
   const [nvrFilter, setNvrFilter] = useState([]);
   const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_PAGE_SIZE);
@@ -337,6 +351,7 @@ export default function MovementHistory() {
   const [refreshInterval, setRefreshInterval] = useState(60);
 
   const anonymous = mode === ANONYMOUS_TRACKING;
+  const serverPaged = !anonymous && !intelligence && !snapshotJourney;
   const displayTimezone = anonymous ? 'Asia/Kolkata' : timezone;
   const today = moment.tz(displayTimezone).format('YYYY-MM-DD');
   const activeDateRange = snapshotJourney ? snapshotDateRange : dateRange;
@@ -346,12 +361,36 @@ export default function MovementHistory() {
   const isToday = endDate === today;
   const autoRefresh = autoRefreshPreference ?? (intelligence || isToday);
   const selectedId = intelligence ? activeMatch?.person.userId : anonymous || snapshotJourney ? null : employee?._id;
-  const resultKey = `${mode}:${selectedId || ''}:${startDate}:${endDate}:${displayTimezone}:${activeMatch?.person.matchedBy || ''}`;
+  const pageKey = serverPaged ? JSON.stringify([page, rowsPerPage, serverSearch, nvrFilter, cameraFilter]) : '';
+  const resultKey = `${mode}:${selectedId || ''}:${startDate}:${endDate}:${displayTimezone}:${activeMatch?.person.matchedBy || ''}:${pageKey}`;
   const classicResultKey = `${intelligence}:${selectedMode}:${employee?._id || ''}:${dateRange?.start || ''}:${dateRange?.end || ''}:${timezone}:${personId}`;
-  useEffect(() => { setPage(0); setCameraFilter([]); setNvrFilter([]); setExpandedEmployees(new Set()); setCollapsedCameraEmployees(new Set()); }, [classicResultKey]);
+  const [filterScope, setFilterScope] = useState(classicResultKey);
+  useEffect(() => {
+    if (filterScope === classicResultKey) return;
+    setPage(0);
+    setCameraFilter([]);
+    setNvrFilter([]);
+    setExpandedEmployees(new Set());
+    setCollapsedCameraEmployees(new Set());
+    setFilterScope(classicResultKey);
+  }, [classicResultKey, filterScope]);
+
+  useEffect(() => {
+    if (!serverPaged || serverSearch === searchQuery.trim()) return undefined;
+    const timer = setTimeout(() => {
+      setServerSearch(searchQuery.trim());
+      setPage(0);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [serverPaged, serverSearch, searchQuery]);
+
+  const getEmployeePage = useCallback((skip, limit, signal) => fetchEmployeePage({
+    skip, limit, signal, userId: selectedId || undefined, startDate, endDate, timezone: displayTimezone,
+    search: serverSearch, nvrIds: nvrFilter, cameraIds: cameraFilter,
+  }), [selectedId, startDate, endDate, displayTimezone, serverSearch, nvrFilter, cameraFilter]);
 
   const load = useCallback(async ({ quiet = false, latestOnly = false } = {}) => {
-    if (anonymous || (quiet && movementRequest.current)) return;
+    if (filterScope !== classicResultKey || anonymous || (quiet && movementRequest.current)) return;
     movementRequest.current?.abort();
     const request = new AbortController();
     movementRequest.current = request;
@@ -367,6 +406,15 @@ export default function MovementHistory() {
           timeout: MOVEMENT_REQUEST_TIMEOUT_MS,
         }));
         if (!request.signal.aborted) setResult({ status: 'ready', key: resultKey, data });
+        return;
+      }
+      if (serverPaged) {
+        const data = await getEmployeePage(page * rowsPerPage, rowsPerPage, request.signal);
+        if (!request.signal.aborted) {
+          const lastPage = Math.max(0, Math.ceil(data.pagination.totalCount / rowsPerPage) - 1);
+          if (page > lastPage) setPage(lastPage);
+          else setResult({ status: 'ready', key: resultKey, data });
+        }
         return;
       }
       const reuseHistory = latestOnly && cachedDays.current?.key === resultKey;
@@ -397,7 +445,7 @@ export default function MovementHistory() {
       if (movementRequest.current === request) movementRequest.current = null;
       request.abort();
     }
-  }, [anonymous, intelligence, activeMatch, selectedId, startDate, endDate, displayTimezone, resultKey]);
+  }, [anonymous, intelligence, activeMatch, selectedId, startDate, endDate, displayTimezone, resultKey, serverPaged, getEmployeePage, page, rowsPerPage, filterScope, classicResultKey]);
 
   useEffect(() => {
     load();
@@ -408,12 +456,12 @@ export default function MovementHistory() {
     let stopped = false;
     let timer;
     const tick = async () => {
-      if (intelligence || cachedDays.current?.key === resultKey) await load({ quiet: true, latestOnly: isToday });
+      if (serverPaged || intelligence || cachedDays.current?.key === resultKey) await load({ quiet: true, latestOnly: isToday });
       if (!stopped) timer = setTimeout(tick, refreshInterval * 1000);
     };
     timer = setTimeout(tick, refreshInterval * 1000);
     return () => { stopped = true; clearTimeout(timer); };
-  }, [anonymous, intelligence, isToday, autoRefresh, refreshInterval, load, resultKey]);
+  }, [anonymous, intelligence, isToday, autoRefresh, refreshInterval, load, resultKey, serverPaged]);
 
   const status = result.key === resultKey ? result.status : 'loading';
   const data = status === 'ready' ? result.data : null;
@@ -435,27 +483,30 @@ export default function MovementHistory() {
     employeeTotals.set(key, total);
   }
   const busiestCamera = cameras.reduce((best, camera) => !best || camera.totalSec > best.totalSec ? camera : best, null);
-  const topEmployee = [...employeeTotals.values()].reduce((best, person) => !best || person.duration > best.duration ? person : best, null);
+  const topEmployee = serverPaged ? data?.topEmployee : [...employeeTotals.values()].reduce((best, person) => !best || person.duration > best.duration ? person : best, null);
   const cameraShare = busiestCamera && data.totalTrackedSec > 0 ? Math.round(busiestCamera.totalSec / data.totalTrackedSec * 100) : 0;
   const visibleCameras = cameras.filter(camera => (camera.cameraName || '').toLowerCase().includes(cameraSearch.trim().toLowerCase()));
   const nvrKey = visit => String(visit.nvrId ?? visit.nvrName ?? '');
-  const nvrOptions = new Map(allVisits.filter(visit => nvrKey(visit)).map(visit => [nvrKey(visit), visit.nvrName || nvrKey(visit)]));
-  const nvrVisits = nvrFilter.length ? allVisits.filter(visit => nvrFilter.includes(nvrKey(visit))) : allVisits;
-  const cameraOptions = new Map(nvrVisits.filter(visit => visit.cameraId != null).map(visit => [String(visit.cameraId), visit.cameraName]));
+  const filterOptions = serverPaged ? data?.cameraOptions || [] : allVisits;
+  const nvrOptions = new Map(filterOptions.filter(visit => nvrKey(visit)).map(visit => [nvrKey(visit), visit.nvrName || nvrKey(visit)]));
+  const byNvr = visit => !nvrFilter.length || nvrFilter.includes(nvrKey(visit));
+  const nvrVisits = allVisits.filter(byNvr);
+  const cameraOptions = new Map(filterOptions.filter(visit => byNvr(visit) && visit.cameraId != null)
+    .map(visit => [String(visit.cameraId), visit.cameraName]));
   const activeFilterCount = nvrFilter.length + cameraFilter.length;
   const query = searchQuery.trim().toLocaleLowerCase();
   const searchTerms = query.split(/\s+/).filter(Boolean);
   const personName = visit => visit.employeeName || data?.personName || (intelligence ? visit.employeeId : employeeName(employee));
   const hasActiveFilters = hasLinkedPerson || startDate !== today || endDate !== today ||
     (anonymous ? anonymousFiltersActive : Boolean(query || employee || activeFilterCount));
-  const visits = (activeMatch ? allVisits : nvrVisits).filter(visit => {
-    if (photoSearchEmpty) return false;
+  const localVisits = (activeMatch ? allVisits : nvrVisits).filter(visit => {
     if (activeMatch) return true;
     if (cameraFilter.length && !cameraFilter.includes(String(visit.cameraId))) return false;
     if (!searchTerms.length) return true;
     const identity = [personName(visit), visit.employeeId, selectedId].filter(Boolean).join(' ').toLocaleLowerCase();
     return searchTerms.every(term => identity.includes(term));
   });
+  const visits = photoSearchEmpty ? [] : serverPaged ? allVisits : localVisits;
   const logStatus = photoSearchEmpty ? 'ready' : status;
   const isEmpty = !anonymous && logStatus === 'ready' && visits.length === 0;
   const groupedVisits = new Map();
@@ -469,9 +520,14 @@ export default function MovementHistory() {
   const firstVisits = [...groupedVisits]
     .sort(([, a], [, b]) => latestStart(b) - latestStart(a))
     .map(([employeeKey, sightings]) => ({ ...sightings[0], employeeKey }));
-  const pageCount = Math.max(1, Math.ceil(firstVisits.length / rowsPerPage));
+  const orderedVisits = serverPaged ? (data?.employeeIds || []).map(key => {
+    const first = groupedVisits.get(key)?.[0];
+    return first && { ...first, employeeKey: key };
+  }).filter(Boolean) : firstVisits;
+  const pageCount = Math.max(1, Math.ceil((serverPaged ? data?.pagination.totalCount ?? 0 : firstVisits.length) / rowsPerPage));
   const visiblePage = Math.min(page, pageCount - 1);
-  const orderedVisits = firstVisits;
+  const totalVisits = serverPaged ? data?.pagination.totalVisits ?? 0 : visits.length;
+  const matchingPeople = serverPaged ? data?.pagination.totalCount ?? 0 : groupedVisits.size;
   const dateRangeLabel = startDate === endDate ? moment(startDate).format('DD MMM YYYY') : `${moment(startDate).format('DD MMM YYYY')} – ${moment(endDate).format('DD MMM YYYY')}`;
   const rangeLabel = activeMatch ? 'Photo search' : dateRangeLabel;
   const timePattern = startDate === endDate && !activeMatch ? 'h:mm:ss A' : 'DD MMM YYYY, h:mm:ss A';
@@ -479,7 +535,18 @@ export default function MovementHistory() {
     setExporting(true);
     try {
       const headers = [intelligence ? 'Person' : 'Employee', 'NVR', 'Camera', 'Start', 'End', 'Duration', 'Snapshot'];
-      const exportVisits = orderedVisits.flatMap(first => groupedVisits.get(first.employeeKey));
+      let exportGroups = orderedVisits.map(first => groupedVisits.get(first.employeeKey));
+      if (serverPaged) {
+        exportGroups = [];
+        for (let skip = 0; ; skip += 100) {
+          const reportPage = await getEmployeePage(skip, 100);
+          const groups = new Map(reportPage.employeeIds.map(id => [id, []]));
+          for (const visit of reportPage.visits) groups.get(visit.employeeId).push(visit);
+          exportGroups.push(...groups.values());
+          if (!reportPage.pagination.hasMore) break;
+        }
+      }
+      const exportVisits = exportGroups.flat();
       const links = exportVisits.map(visit => {
         for (const url of snapshotUrls(visit.images, true)) {
           try {
@@ -537,9 +604,8 @@ export default function MovementHistory() {
         ]);
         const doc = new jsPDF({ orientation: 'landscape' });
         await drawReportHeader(doc, { title: 'Movement History Report', subtitle });
-        const serials = orderedVisits.flatMap((first, index) =>
-          groupedVisits.get(first.employeeKey).map((_, visitIndex) => visitIndex === 0 ? index + 1 : '')
-        );
+        const serials = exportGroups.flatMap((group, index) =>
+          group.map((_, visitIndex) => visitIndex === 0 ? index + 1 : ''));
         const pdfHeaders = ['S No', ...headers];
         const snapshotColumn = pdfHeaders.length - 1;
         autoTable(doc, {
@@ -585,18 +651,20 @@ export default function MovementHistory() {
       if (groupIndex >= 0) {
         const key = orderedVisits[groupIndex].employeeKey;
         setExpandedEmployees(current => new Set([...current, key]));
-        setPage(Math.floor(groupIndex / rowsPerPage));
+        if (!serverPaged) setPage(Math.floor(groupIndex / rowsPerPage));
         setLastViewed({ visitId: preview.visitId, resultKey });
       }
     }
     setPreview(null);
   };
-  const pageEmployees = orderedVisits.slice(visiblePage * rowsPerPage, (visiblePage + 1) * rowsPerPage);
+  const pageEmployees = serverPaged ? orderedVisits : orderedVisits.slice(visiblePage * rowsPerPage, (visiblePage + 1) * rowsPerPage);
   const selectedJourney = CAMERA_JOURNEY_VIEWS.find(view => view.id === journeyView);
   const palette = theme === 'dark' ? selectedJourney.dark : selectedJourney.light;
   const cameraColors = new Map(cameras.map((camera, index) => [String(camera.cameraId), palette[index % palette.length]]));
   const cameraColor = visit => cameraColors.get(String(visit.cameraId)) || palette[0];
-  const bounds = visits.reduce(({ first, last }, visit) => ({
+  const bounds = serverPaged && data?.bounds ? {
+    first: Date.parse(data.bounds.first), last: Date.parse(data.bounds.last),
+  } : visits.reduce(({ first, last }, visit) => ({
     first: Math.min(first, Date.parse(visit.start)),
     last: Math.max(last, Date.parse(visit.end)),
   }), { first: Infinity, last: -Infinity });
@@ -719,7 +787,7 @@ export default function MovementHistory() {
         {!anonymous && !activeMatch && (
           <section className="mb-[18px] grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Movement summary" aria-busy={status === 'loading'}>
             {[
-              { label: intelligence ? 'People tracked' : 'Employees tracked', value: employeeTotals.size, caption: intelligence ? 'People detected' : 'Employees detected', Icon: Users, tone: 'from-white to-[#eff6ff] border-blue-100 border-t-blue-400 dark:from-[#111c35] dark:to-[#172b4d] dark:border-[#263653] dark:border-t-sky-500', ink: 'text-blue-800 dark:text-sky-200', tint: 'bg-blue-100 text-blue-700 dark:bg-sky-400/15 dark:text-sky-300' },
+              { label: intelligence ? 'People tracked' : 'Employees tracked', value: serverPaged ? data?.employeeCount ?? 0 : employeeTotals.size, caption: intelligence ? 'People detected' : 'Employees detected', Icon: Users, tone: 'from-white to-[#eff6ff] border-blue-100 border-t-blue-400 dark:from-[#111c35] dark:to-[#172b4d] dark:border-[#263653] dark:border-t-sky-500', ink: 'text-blue-800 dark:text-sky-200', tint: 'bg-blue-100 text-blue-700 dark:bg-sky-400/15 dark:text-sky-300' },
               { label: 'Cameras visited', value: cameras.length, caption: 'Cameras with recorded activity', Icon: Video, tone: 'from-white to-[#fff7ed] border-orange-100 border-t-orange-400 dark:from-[#111c35] dark:to-[#35271f] dark:border-[#263653] dark:border-t-amber-500', ink: 'text-orange-800 dark:text-amber-200', tint: 'bg-orange-100 text-orange-700 dark:bg-amber-400/15 dark:text-amber-300' },
               { label: 'Busiest camera', value: busiestCamera ? formatDuration(busiestCamera.totalSec, { showSeconds: true }) : '—', caption: busiestCamera ? `${busiestCamera.cameraName} · ${cameraShare}% of tracked time` : 'No camera activity', Icon: Video, tone: 'from-white to-[#ecfdf5] border-emerald-100 border-t-emerald-400 dark:from-[#111c35] dark:to-[#142e30] dark:border-[#263653] dark:border-t-emerald-500', ink: 'text-emerald-800 dark:text-emerald-200', tint: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300' },
               { label: 'Most time on camera', value: topEmployee ? formatDuration(topEmployee.duration, { showSeconds: true }) : '—', caption: topEmployee ? `${topEmployee.name} · ${topEmployee.sightings} ${topEmployee.sightings === 1 ? 'sighting' : 'sightings'}` : 'No employee sightings', Icon: Clock3, tone: 'from-white to-[#f5f0ff] border-violet-100 border-t-violet-500 dark:from-[#111c35] dark:to-[#281e47] dark:border-[#263653] dark:border-t-violet-500', ink: 'text-violet-800 dark:text-violet-200', tint: 'bg-violet-100 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300' },
@@ -768,7 +836,7 @@ export default function MovementHistory() {
                 <input
                   type="search"
                   value={searchQuery}
-                  onChange={event => { setSearchQuery(event.target.value); setPage(0); }}
+                  onChange={event => { setSearchQuery(event.target.value); if (!serverPaged) setPage(0); }}
                   aria-label={intelligence ? 'Find people by name or ID' : 'Find employees by name or ID'}
                   placeholder={intelligence ? 'Find people by name or ID' : 'Find employees by name or ID'}
                   className="movement-person-search w-full min-w-0 bg-transparent text-sm text-[var(--tx)] outline-none placeholder:text-[var(--tx3)]"
@@ -777,7 +845,7 @@ export default function MovementHistory() {
                   <button type="button" aria-label="Clear people search" onClick={event => {
                     event.currentTarget.previousElementSibling.focus();
                     setSearchQuery('');
-                    setPage(0);
+                    if (!serverPaged) setPage(0);
                   }} className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-[var(--tx2)] hover:bg-violet-100 focus-visible:outline-2 focus-visible:outline-violet-500 dark:hover:bg-violet-500/20"><X size={16} aria-hidden="true" /></button>
                 )}
               </div>
@@ -890,8 +958,8 @@ export default function MovementHistory() {
             <Users size={22} className="text-[#7c3aed] dark:text-[#a78bfa]" aria-hidden="true" />
             <h2 id="movement-employee-title" className="text-[19px] font-extrabold">Movement log</h2>
             <span role="status" className="empty:hidden rounded-full bg-[#efe5ff] px-3 py-1 text-xs font-bold text-[#7a2fdc] dark:bg-[#1c2a4d] dark:text-[#c4b5fd]">
-              {logStatus === 'ready' && <>{query && !activeMatch && !photoSearchEmpty && `${groupedVisits.size} ${groupedVisits.size === 1 ? 'person' : 'people'} · `}
-                {visits.length} {visits.length === 1 ? 'sighting' : 'sightings'}
+              {logStatus === 'ready' && <>{(serverPaged ? serverSearch : query) && !activeMatch && !photoSearchEmpty && `${matchingPeople} ${matchingPeople === 1 ? 'person' : 'people'} · `}
+                {totalVisits} {totalVisits === 1 ? 'sighting' : 'sightings'}
               </>}
             </span>
           </header>
@@ -1137,7 +1205,7 @@ export default function MovementHistory() {
                 onPageChange={nextPage => setPage(nextPage - 1)}
                 limit={rowsPerPage}
                 onLimitChange={limit => { setRowsPerPage(limit); setPage(0); }}
-                totalCount={visits.length}
+                totalCount={totalVisits}
                 totalLabel="Total logs"
                 rowsOptions={[12, 24, 48]}
               />

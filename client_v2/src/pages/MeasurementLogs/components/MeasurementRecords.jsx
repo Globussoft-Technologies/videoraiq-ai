@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import moment from 'moment';
 import { Search, List, Grid2x2, Download, X, Loader2, ChevronLeft, ChevronRight, ChevronDown, ImageOff, History } from 'lucide-react';
+import { toast } from 'sonner';
 import { DOWNLOADS, STATUS_META, devColor } from '../data';
 import { exportMeasurementRecords } from '../export';
-import { getMeasurementRecords } from '../api';
+import { getMeasurementExportRows, getMeasurementRecords, toIsoWindow } from '../api';
 import SnapshotPreviewModal from './SnapshotPreviewModal';
 import RefreshControl from '@/components/RefreshControl';
 import { groupMeasurementRecords, groupKey } from '../groupRecords';
@@ -260,18 +260,9 @@ const DL_STYLE = {
   },
 };
 
-// Turn the global { from, to } (YYYY-MM-DD) range into inclusive ISO bounds
-// for the /measurement-logs query.
-const toIsoWindow = ({ from, to } = {}) => {
-  const params = {};
-  if (from) params.fromDate = moment(from, 'YYYY-MM-DD').startOf('day').toISOString();
-  if (to) params.toDate = moment(to, 'YYYY-MM-DD').endOf('day').toISOString();
-  return params;
-};
-
 const PAGE_SIZES = [12, 25, 50, 100];
 
-const MeasurementRecords = ({ onRowsChange, dateRange }) => {
+const MeasurementRecords = ({ dateRange }) => {
   const [statusF, setStatusF] = useState('all');
   const [dbStatusF, setDbStatusF] = useState('all');
   const [skuF, setSkuF] = useState('all');
@@ -282,24 +273,42 @@ const MeasurementRecords = ({ onRowsChange, dateRange }) => {
   // Index into the CURRENT PAGE of the record whose snapshot is open.
   const [previewIdx, setPreviewIdx] = useState(-1);
 
-  // Pagination (client-side over the already-filtered result set).
-  const [page, setPage] = useState(1);
+  const [pageSelection, setPageSelection] = useState(null);
   const [pageSize, setPageSize] = useState(12);
   const [goto, setGoto] = useState('');
 
   // Server-filtered records from /measurement-logs.
   const [records, setRecords] = useState([]);
+  const [totalRows, setTotalRows] = useState(0);
+  const [totalGroups, setTotalGroups] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
-  const requestId = useRef(0);
   const requestPending = useRef(false);
+  const [exporting, setExporting] = useState(false);
   // SKU / station option lists — captured from the first successful response
   // and kept stable so narrowing a filter never empties its own dropdown.
   const [skuList, setSkuList] = useState([]);
 
   const fromDate = dateRange?.from || null;
   const toDate = dateRange?.to || null;
+  const scope = JSON.stringify([fromDate, toDate, statusF, dbStatusF, skuF, qDebounced, pageSize]);
+  const page = pageSelection?.scope === scope ? pageSelection.number : 1;
+  const setPage = (next) => setPageSelection((selection) => ({
+    scope,
+    number: typeof next === 'function' ? next(selection?.scope === scope ? selection.number : 1) : next,
+  }));
+  const filters = useMemo(() => ({
+    ...toIsoWindow({ from: fromDate, to: toDate }),
+    ...(statusF !== 'all' && { status: statusF }),
+    ...(dbStatusF !== 'all' && { recordStatus: dbStatusF }),
+    ...(skuF !== 'all' && { sku: skuF }),
+    ...(qDebounced && { q: qDebounced }),
+  }), [fromDate, toDate, statusF, dbStatusF, skuF, qDebounced]);
+
+  useEffect(() => {
+    setPageSelection((selection) => selection?.scope === scope ? selection : null);
+  }, [scope]);
 
   // Debounce the free-text search so we don't fire a request per keystroke.
   useEffect(() => {
@@ -308,44 +317,42 @@ const MeasurementRecords = ({ onRowsChange, dateRange }) => {
   }, [q]);
 
   useEffect(() => {
-    let cancelled = false;
-    const currentRequest = ++requestId.current;
+    const controller = new AbortController();
     requestPending.current = true;
-    if (records.length === 0) setLoading(true);
-    const params = {
-      all: true,
-      ...toIsoWindow({ from: fromDate, to: toDate }),
-    };
-    if (statusF !== 'all') params.status = statusF;
-    if (dbStatusF !== 'all') params.recordStatus = dbStatusF;
-    if (skuF !== 'all') params.sku = skuF;
-    if (qDebounced) params.q = qDebounced;
-
-    getMeasurementRecords(params)
-      .then(({ rows, skus }) => {
-        if (cancelled) return;
+    setLoading(true);
+    getMeasurementRecords({ ...filters, groupBy: 'order', skip: (page - 1) * pageSize, limit: pageSize }, { signal: controller.signal })
+      .then(({ rows, total, totalGroups: groupCount, skus }) => {
+        if (controller.signal.aborted) return;
+        if (!Number.isInteger(groupCount)) throw new Error('Invalid measurement page response');
+        const lastPage = Math.max(1, Math.ceil(groupCount / pageSize));
+        if (page > lastPage) {
+          setPageSelection({ scope, number: lastPage });
+          return;
+        }
         setRecords(rows);
+        setTotalRows(total);
+        setTotalGroups(groupCount);
         setError('');
         // Only seed the option lists from an unfiltered-ish response so a
         // narrow filter can't shrink the choices permanently.
         if (skus?.length) setSkuList((prev) => (skus.length >= prev.length ? skus : prev));
       })
       .catch((e) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setError(e?.message || 'Failed to load records');
         }
       })
       .finally(() => {
-        if (!cancelled && currentRequest === requestId.current) {
+        if (!controller.signal.aborted) {
           requestPending.current = false;
           setLoading(false);
         }
       });
     return () => {
-      cancelled = true;
-      if (currentRequest === requestId.current) requestPending.current = false;
+      controller.abort();
+      requestPending.current = false;
     };
-  }, [fromDate, toDate, statusF, dbStatusF, skuF, qDebounced, refreshKey]);
+  }, [filters, page, pageSize, refreshKey, scope]);
 
   const skuOptions = useMemo(() => {
     const base = skuList.length
@@ -361,9 +368,6 @@ const MeasurementRecords = ({ onRowsChange, dateRange }) => {
     return ['all', ...base];
   }, [stationList, records]); */
 
-  // The server already applied every filter — the table renders rows as-is.
-  const filtered = records;
-
   const filterActive = statusF !== 'all' || dbStatusF !== 'all' || skuF !== 'all' || q;
 
   const clear = () => {
@@ -373,12 +377,7 @@ const MeasurementRecords = ({ onRowsChange, dateRange }) => {
     setQ('');
   };
 
-  // Any filter / result change sends the user back to the first page.
-  useEffect(() => {
-    setPage(1);
-  }, [statusF, dbStatusF, skuF, qDebounced, fromDate, toDate, pageSize]);
-
-  const groups = useMemo(() => groupMeasurementRecords(filtered), [filtered]);
+  const pageGroups = useMemo(() => groupMeasurementRecords(records), [records]);
   const [expanded, setExpanded] = useState(() => new Set());
   // A silent refresh replaces `records` even when the user is reviewing the
   // same ORDER. Keep that group open; only a filter change resets the view.
@@ -389,11 +388,9 @@ const MeasurementRecords = ({ onRowsChange, dateRange }) => {
     else next.add(key);
     return next;
   });
-  const totalRows = filtered.length;
-  const pageCount = Math.max(1, Math.ceil(groups.length / pageSize));
+  const pageCount = Math.max(1, Math.ceil(totalGroups / pageSize));
   const safePage = Math.min(page, pageCount);
   const pageStart = (safePage - 1) * pageSize;
-  const pageGroups = useMemo(() => groups.slice(pageStart, pageStart + pageSize), [groups, pageStart, pageSize]);
   const pageRows = useMemo(() => pageGroups.flatMap((group) => expanded.has(group.key) ? group.records : group.records.slice(0, 1)), [pageGroups, expanded]);
   const pageGroupByKey = useMemo(() => new Map(pageGroups.map((group) => [group.key, group])), [pageGroups]);
   const hasExpandedPageGroup = pageGroups.some((group) => expanded.has(group.key) && group.records.length > 1);
@@ -418,14 +415,20 @@ const MeasurementRecords = ({ onRowsChange, dateRange }) => {
   // Close any open snapshot when the visible page changes underneath it.
   useEffect(() => {
     setPreviewIdx(-1);
-  }, [safePage, pageSize]);
+  }, [safePage, scope]);
 
-  // Bubble the FULL filtered selection up so Download Report / exports still
-  // cover every matching record, not just the visible page.
   const shown = totalRows;
-  useEffect(() => {
-    onRowsChange?.(filtered);
-  }, [filtered, onRowsChange]);
+  const download = async (format) => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      await exportMeasurementRecords(format, await getMeasurementExportRows(filters));
+    } catch (error) {
+      toast.error(error?.message || 'Failed to load records for export');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const gotoPage = () => {
     const n = parseInt(goto, 10);
@@ -536,9 +539,10 @@ const MeasurementRecords = ({ onRowsChange, dateRange }) => {
             <button
               key={d.fmt}
               type="button"
-              onClick={() => exportMeasurementRecords(DL_KEY[d.fmt], filtered)}
+              onClick={() => download(DL_KEY[d.fmt])}
+              disabled={exporting || loading || !shown}
               title={`Export ${shown} record${shown === 1 ? '' : 's'} as ${d.fmt}`}
-              className="vq-primary-gradient flex items-center gap-[6px] shrink-0 font-[var(--mono)] text-[11px] font-semibold rounded-[9px] px-[13px] py-[7px] cursor-pointer border-0 text-white transition-all hover:brightness-105 active:scale-95"
+              className="vq-primary-gradient flex items-center gap-[6px] shrink-0 font-[var(--mono)] text-[11px] font-semibold rounded-[9px] px-[13px] py-[7px] cursor-pointer border-0 text-white transition-all hover:brightness-105 active:scale-95 disabled:opacity-50"
               style={DL_STYLE[d.fmt]}
             >
               <Download size={13} />{d.fmt}
@@ -821,7 +825,7 @@ const MeasurementRecords = ({ onRowsChange, dateRange }) => {
       {totalRows > 0 && (
         <div className="flex items-center gap-3 flex-wrap p-[11px_16px] border-t border-[var(--bd)] bg-[var(--bg1solid)]">
           <span className="font-[var(--mono)] text-[11px] text-[var(--tx3)]">
-            {pageStart + 1}–{Math.min(pageStart + pageSize, groups.length)} of {groups.length} groups · {totalRows} records
+            {pageStart + 1}–{Math.min(pageStart + pageSize, totalGroups)} of {totalGroups} groups · {totalRows} records
           </span>
 
           <span className="flex items-center gap-1 ml-auto">

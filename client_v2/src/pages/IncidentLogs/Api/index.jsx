@@ -1,6 +1,5 @@
 import axios from 'axios';
 import getAccessToken from '@/utils/getAccessToken';
-import { matchesDoorFilter } from '../doorIncident';
 
 const HOST = import.meta.env.VITE_BACKEND;
 
@@ -129,16 +128,14 @@ export const fetchIncidentLogs = async ({
   });
 };
 
-// Keep Door Logs correct when an older API deployment ignores doorStatus.
-// Pass the filter to the server, then validate all returned pages locally so
-// pagination and totals are based on the selected status in either case.
+// Fetch every matching page only when exporting a filtered Door Logs report.
 export const fetchDoorStatusLogs = async ({ doorStatus, ...params }) => {
   const batchSize = 500;
   const allRows = [];
   let totalCount = Infinity;
 
   while (allRows.length < totalCount) {
-    const response = await fetchIncidentLogs({ ...params, doorStatus: undefined, skip: allRows.length, limit: batchSize });
+    const response = await fetchIncidentLogs({ ...params, doorStatus, skip: allRows.length, limit: batchSize });
     const page = response?.data?.body?.data;
     const rows = Array.isArray(page?.data) ? page.data : [];
     totalCount = Number(page?.totalCount) || 0;
@@ -146,7 +143,7 @@ export const fetchDoorStatusLogs = async ({ doorStatus, ...params }) => {
     if (!rows.length) break;
   }
 
-  return allRows.filter((row) => matchesDoorFilter(row, doorStatus));
+  return allRows;
 };
 
 export const fetchIncidentBoxTypes = async ({

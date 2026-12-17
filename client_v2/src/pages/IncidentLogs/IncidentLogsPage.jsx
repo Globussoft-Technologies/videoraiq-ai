@@ -41,13 +41,11 @@ import {
   getHygieneLogFilters,
   getchannels,
   fetchIncidentLogs,
-  fetchDoorStatusLogs,
   fetchIncidentVehicleNumbers,
   fetchIncidentBoxTypes,
 } from './Api';
 
 const SUSPENDED_LOAD_STATUSES = [{ value: 'open', label: 'Open' }, { value: 'reviewed', label: 'Reviewed' }];
-const SEVERITY_LEVELS = ['high', 'moderate', 'low'];
 const SEAT_TARGET_ICONS = { '': Armchair, machine: Cog, coil: Disc3 };
 
 const limitSearchCharacters = (value, limit) => {
@@ -361,13 +359,10 @@ const IncidentLogsPage = ({ config }) => {
         observedLayers: config.showObservedLayersFilter ? observedLayersFilter : undefined,
         peopleCount: config.showPeopleCountFilter ? peopleCount : undefined,
       };
-      const filteredDoorRows = config.showDoorFields && doorStatus
-        ? await fetchDoorStatusLogs({ ...query, doorStatus })
-        : null;
-      const res = filteredDoorRows ? null : await fetchIncidentLogs(query);
+      const res = await fetchIncidentLogs(query);
       const data = res?.data?.body?.data;
-      let list = filteredDoorRows ? filteredDoorRows.slice(skip, skip + limit) : data?.data || [];
-      let total = filteredDoorRows ? filteredDoorRows.length : data?.totalCount || 0;
+      let list = data?.data || [];
+      let total = data?.totalCount || 0;
       if (requestId !== fetchRequestId.current) return;
       if (config.showEmotionFields) {
         setEmotionOptions(data?.emotionOptions || []);
@@ -460,12 +455,7 @@ const IncidentLogsPage = ({ config }) => {
       }
 
       if (config.showStats !== false && !config.showStockCountingFields) {
-        const counts = filteredDoorRows
-          ? Object.fromEntries(SEVERITY_LEVELS.map((level) => [
-            level,
-            filteredDoorRows.filter((row) => String(row.severity || '').toLowerCase() === level).length,
-          ]))
-          : data?.severityCounts;
+        const counts = data?.severityCounts;
         if (counts) setSeverityTotals(counts);
       }
       if (config.showMachineOpsFields) {

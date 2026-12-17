@@ -324,6 +324,171 @@ function deviationOf(doc) {
   return { dev, devFrac, matchPct, status };
 }
 
+// Match the legacy unit inference and derived status used by comparisonResult.
+function measurementStatusExpression() {
+  const number = (...fields) => fields.reduceRight((fallback, field) => ({
+    $cond: [
+      { $and: [{ $isNumber: field }, { $gte: [field, -Number.MAX_VALUE] }, { $lte: [field, Number.MAX_VALUE] }] },
+      field,
+      fallback,
+    ],
+  }), null);
+  const axes = [
+    ["length", ["length"]],
+    ["breadth", ["breadth", "width"]],
+    ["height", ["height"]],
+  ].map(([axis, fields]) => ({
+    printed: number(`$qrMetadata.${axis}`),
+    raw: number(...fields.map(field => `$measuredData.${field}`)),
+    normalized: number(...fields.map(field => `$normalizedMeasuredData.${field}`)),
+    tolerance: TOLERANCE[axis],
+  }));
+  return { $let: {
+    vars: { axes },
+    in: { $let: {
+      vars: {
+        normalized: { $anyElementTrue: [{ $map: { input: "$$axes", in: { $ne: ["$$this.normalized", null] } } }] },
+        scale: { $cond: [
+          { $anyElementTrue: [{ $map: { input: "$$axes", in: {
+            $and: [{ $ne: ["$$this.raw", null] }, { $gt: ["$$this.printed", 0] }],
+          } } }] },
+          { $reduce: {
+          input: SCALES.map(scale => scale.div),
+          initialValue: { divisor: CM_PER_INCH, error: null },
+          in: { $let: {
+            vars: { divisor: "$$this", best: "$$value" },
+            in: { $let: {
+              vars: { error: { $sum: { $map: {
+                input: "$$axes",
+                in: { $cond: [
+                  { $and: [{ $ne: ["$$this.raw", null] }, { $gt: ["$$this.printed", 0] }] },
+                  { $divide: [{ $abs: { $subtract: [{ $divide: ["$$this.raw", "$$divisor"] }, "$$this.printed"] } }, "$$this.printed"] },
+                  null,
+                ] },
+              } } } },
+              in: { $cond: [
+                { $or: [{ $eq: ["$$best.error", null] }, { $lt: ["$$error", "$$best.error"] }] },
+                { divisor: "$$divisor", error: "$$error" },
+                "$$best",
+              ] },
+            } },
+          } },
+          } },
+          { divisor: CM_PER_INCH },
+        ] },
+      },
+      in: { $let: {
+        vars: { ratios: { $map: {
+          input: "$$axes",
+          in: { $abs: { $divide: [
+            { $subtract: [
+              { $cond: ["$$normalized", "$$this.normalized", { $divide: ["$$this.raw", "$$scale.divisor"] }] },
+              "$$this.printed",
+            ] },
+            "$$this.tolerance",
+          ] } },
+        } } },
+        in: { $switch: {
+          branches: [
+            { case: { $eq: ["$status", "rejected"] }, then: "mismatch" },
+            { case: { $or: [{ $in: [null, "$$ratios"] }, { $eq: [number("$measuredData.confidence"), null] }] },
+              then: { $cond: [{ $eq: ["$status", "pending"] }, "qrerr", "mismatch"] } },
+            { case: { $gt: [{ $max: "$$ratios" }, 1] }, then: "mismatch" },
+          ],
+          default: "pass",
+        } },
+      } },
+    } },
+  } };
+}
+
+function measurementGroupStage() {
+  const keyText = (field) => ({
+    $let: {
+      vars: { text: { $trim: { input: { $toString: { $ifNull: [field, ""] } } } } },
+      in: { $cond: [{ $eq: ["$$text", "—"] }, "", "$$text"] },
+    },
+  });
+  return { $set: {
+    _measurementGroup: { $let: {
+      vars: {
+        order: keyText({ $cond: [
+          { $in: ["$qrMetadata.sales_order", [null, ""]] },
+          "$qrMetadata.order_item",
+          { $ifNull: ["$qrMetadata.sales_order", "$qrMetadata.order_item"] },
+        ] }),
+        ref: keyText("$qrMetadata.ref_no"),
+      },
+      in: { order: "$$order", ref: "$$ref", record: {
+        $cond: [{ $and: [{ $eq: ["$$order", ""] }, { $eq: ["$$ref", ""] }] }, "$_id", null],
+      } },
+    } },
+    _measurementDate: { $ifNull: ["$dsProcessedAt", "$createdAt", "$updatedAt"] },
+    _creation: { $ifNull: ["$createdAt", "$dsProcessedAt", "$updatedAt"] },
+  } };
+}
+
+async function readMeasurementGroups(req, match, timezone, skip, limit) {
+  const stages = [{ $match: match }, measurementGroupStage()];
+  const filters = [];
+  if (req.query.status && req.query.status !== "all") {
+    filters.push(
+      { $set: { _derivedStatus: measurementStatusExpression() } },
+      { $match: { _derivedStatus: req.query.status } },
+    );
+  }
+  if (req.query.from || req.query.to) {
+    const time = {
+      $dateToString: { date: "$_measurementDate", format: "%H:%M:%S", timezone },
+    };
+    filters.push({ $match: { $expr: { $and: [
+      { $ne: ["$_measurementDate", null] },
+      ...(req.query.from ? [{ $gte: [time, req.query.from] }] : []),
+      ...(req.query.to ? [{ $lte: [time, req.query.to] }] : []),
+    ] } } });
+  }
+
+  const [[result], [options]] = await Promise.all([
+    MeasurementIncident.aggregate([...stages, ...filters,
+      { $group: {
+        _id: "$_measurementGroup",
+        count: { $sum: 1 },
+        original: { $top: { sortBy: { _creation: 1, _id: -1 }, output: "$_id" } },
+        latest: { $topN: { n: 2, sortBy: { _measurementDate: -1, _id: -1 }, output: { id: "$_id", date: "$_measurementDate" } } },
+      } },
+      { $set: { activity: { $cond: [
+        { $and: [{ $gt: ["$count", 1] }, { $eq: ["$original", { $arrayElemAt: ["$latest.id", 0] }] }] },
+        { $arrayElemAt: ["$latest.date", 1] },
+        { $arrayElemAt: ["$latest.date", 0] },
+      ] } } },
+      { $facet: {
+        page: [{ $sort: { activity: -1, _id: -1 } }, { $skip: skip }, { $limit: limit }, { $project: { _id: 1 } }],
+        counts: [{ $group: { _id: null, total: { $sum: "$count" }, totalGroups: { $sum: 1 } } }],
+      } },
+    ]),
+    MeasurementIncident.aggregate([
+      { $match: match },
+      { $group: { _id: null, skus: { $addToSet: { $ifNull: ["$qrSku", "$qrMetadata.sku"] } } } },
+    ]),
+  ]);
+  const { page, counts } = result;
+  const ids = page.map(group => group._id);
+  const docs = ids.length ? await MeasurementIncident.aggregate([
+    ...stages,
+    { $match: { _measurementGroup: { $in: ids } } },
+    ...filters,
+  ]) : [];
+  const publicBackendDomain = requestBackendDomain(req);
+  return {
+    rows: docs.map(doc => toRow(doc, timezone, publicBackendDomain)),
+    total: counts[0]?.total ?? 0,
+    totalGroups: counts[0]?.totalGroups ?? 0,
+    skip,
+    limit,
+    skus: (options?.skus || []).filter(sku => sku && sku !== "—").sort(),
+  };
+}
+
 // Build the Mongo match for a measurement-logs query from the request.
 function buildMatch(req, adminId) {
   const match = { adminId };
@@ -463,6 +628,10 @@ class MeasurementLogService {
       // Shares the station / sku / dbStatus / q / fromDate / toDate logic with
       // the analytics endpoint so both views scope to the same window.
       const match = buildMatch(req, adminId);
+      if (!allRows && req.query.groupBy === "order") {
+        const data = await readMeasurementGroups(req, match, timezone, skip, limit);
+        return res.json(Response.userSuccessResp("Measurement records fetched", data));
+      }
 
       const docs = await MeasurementIncident.aggregate([
         { $match: match }, ...measurementDateSort,

@@ -1,20 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import moment from 'moment';
-import { getMeasurementAnalytics, getMeasurementRecords } from './api';
+import { getMeasurementAnalytics, toIsoWindow } from './api';
 import MeasurementKpis from './components/MeasurementKpis';
 import MeasurementAnalytics from './components/MeasurementAnalytics';
 import MeasurementRecords from './components/MeasurementRecords';
 import ReportsAutomation from './components/ReportsAutomation';
 import PresetDateRangePicker from '@/components/PresetDateRangePicker';
-
-// { from, to } are YYYY-MM-DD strings (inclusive) or null. Turn them into
-// inclusive ISO bounds for the API (fromDate / toDate).
-const toIsoWindow = ({ from, to } = {}) => {
-  const params = {};
-  if (from) params.fromDate = moment(from, 'YYYY-MM-DD').startOf('day').toISOString();
-  if (to) params.toDate = moment(to, 'YYYY-MM-DD').endOf('day').toISOString();
-  return params;
-};
 
 const dateKey = (d) => (d ? moment(d).format('YYYY-MM-DD') : null);
 
@@ -25,11 +16,6 @@ const dateKey = (d) => (d ? moment(d).format('YYYY-MM-DD') : null);
  * scopes the KPI row, the analytics cards and the records table together.
  */
 const MeasurementLogs = () => {
-  // Rows currently matching the table filters — shared so both the table
-  // toolbar and the Download Report panel export the same selection.
-  const [rows, setRows] = useState([]);
-  const [reportRows, setReportRows] = useState([]);
-
   const [dateRange, setDateRange] = useState({ from: '', to: '' });
 
   const [analytics, setAnalytics] = useState(null);
@@ -51,22 +37,6 @@ const MeasurementLogs = () => {
   useEffect(() => {
     loadAnalytics();
   }, [loadAnalytics]);
-
-  // Download Report is scoped only by the global date range. It must not use
-  // the table's status, SKU, station, or search filters.
-  useEffect(() => {
-    let cancelled = false;
-    getMeasurementRecords({ all: true, ...toIsoWindow(dateRange) })
-      .then(({ rows: allRows }) => {
-        if (!cancelled) setReportRows(allRows);
-      })
-      .catch(() => {
-        if (!cancelled) setReportRows([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [dateRange]);
 
   const maxDate = useMemo(() => new Date(), []);
 
@@ -108,8 +78,8 @@ const MeasurementLogs = () => {
         dateRange={dateRange}
         loading={analyticsLoading}
       />
-      <MeasurementRecords onRowsChange={setRows} dateRange={dateRange} />
-      <ReportsAutomation rows={reportRows} />
+      <MeasurementRecords dateRange={dateRange} />
+      <ReportsAutomation dateRange={dateRange} />
     </div>
   );
 };

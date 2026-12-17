@@ -1,23 +1,37 @@
 import api, { unwrap } from '@/helpers/client';
+import moment from 'moment';
 import { measurementRecordMediaUrls } from './mediaUrls';
 
 const BASE = '/measurement-logs';
+
+export function toIsoWindow({ from, to } = {}) {
+  return {
+    ...(from && { fromDate: moment(from, 'YYYY-MM-DD').startOf('day').toISOString() }),
+    ...(to && { toDate: moment(to, 'YYYY-MM-DD').endOf('day').toISOString() }),
+  };
+}
 
 /**
  * Fetch mattress QC measurement records. Server derives Pass / Mismatch /
  * QR-error from the raw `measurement_incidents` status + per-axis deviation
  * and returns rows already in the table's shape.
  */
-export async function getMeasurementRecords(params = {}) {
-  const res = await api.get(BASE, { params });
+export async function getMeasurementRecords(params = {}, { signal } = {}) {
+  const res = await api.get(BASE, { params, signal });
   const data = unwrap(res) || {};
   return {
     rows: (data.rows ?? []).map(row => measurementRecordMediaUrls(row, import.meta.env.VITE_BACKEND)),
     total: data.total ?? 0,
+    totalGroups: data.totalGroups,
     stats: data.stats ?? null,
     skus: data.skus ?? [],
     stations: data.stations ?? [],
   };
+}
+
+export async function getMeasurementExportRows(filters) {
+  const { rows } = await getMeasurementRecords({ ...filters, all: true });
+  return rows;
 }
 
 /**
