@@ -200,6 +200,28 @@ describe("API 2: movement for one employee and day", () => {
     expect((await query({ limit: "101" })).status).toBe(400);
   });
 
+  it("matches identity against historical visit names only for employees without a profile name", async () => {
+    const unnamedId = id();
+    await AuthorizedUsers.create({ _id: unnamedId, adminId, firstName: " " });
+    const matching = await stored(office, "Office", "2026-12-01T04:00:00Z", "2026-12-01T05:00:00Z", {
+      userId: unnamedId, personName: "Legacy [Name]",
+    });
+    await stored(office, "Office", "2026-12-01T05:00:00Z", "2026-12-01T06:00:00Z", {
+      userId: unnamedId, personName: "Different name",
+    });
+    await stored(office, "Office", "2026-12-01T06:00:00Z", "2026-12-01T07:00:00Z", { personName: "Legacy [Name]" });
+
+    const filters = { userId: undefined, groupBy: "employee", searchBy: "identity", cameraIds: office };
+    const result = (await query({ ...filters, search: "[name] Legacy" })).body.data;
+    expect(result.employeeIds).toEqual([unnamedId]);
+    expect(result.visits.map(row => row.visitId)).toEqual([matching.visitId]);
+    expect(result.pagination).toMatchObject({ totalCount: 1, totalVisits: 1 });
+    expect(result.employeeCount).toBe(2);
+    expect(result.totalTrackedSec).toBe(10800);
+    const byId = (await query({ ...filters, search: unnamedId.slice(0, 12) })).body.data;
+    expect(byId.pagination.totalVisits).toBe(2);
+  });
+
   it("shows visible employees by default and filters to one when selected", async () => {
     const secondUserId = id();
     await AuthorizedUsers.create({ _id: secondUserId, adminId, firstName: "Asha", lastName: "S" });

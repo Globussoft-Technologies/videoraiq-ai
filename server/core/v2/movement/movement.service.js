@@ -211,24 +211,49 @@ async function readMovementPage(match, { skip, limit, dayStart, dayEnd, includeC
   };
 }
 
-async function readEmployeePage(match, { skip, limit, dayStart, dayEnd, search, searchBy, cameraIds, nvrIds, ownerId, includeCurrent, now }) {
+const literalSearch = value => new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+
+async function readEmployeeIdentityScope(adminId, employeeId, search) {
+  const patterns = search.split(/\s+/).map(literalSearch);
+  const matchesIdentity = (name, id) => ({
+    $and: patterns.map(regex => ({
+      $regexMatch: { input: { $concat: [name, " ", { $toString: id }] }, regex },
+    })),
+  });
+  // Resolve registered identities once. Only employees without a profile name
+  // can match the name stored on individual visits.
+  const employees = await AuthorizedUsers.aggregate([
+    { $match: { adminId, ...(employeeId && { _id: employeeId }) } },
+    { $project: {
+      name: { $trim: { input: { $concat: [{ $ifNull: ["$firstName", ""] }, " ", { $ifNull: ["$lastName", ""] }] } } },
+    } },
+    { $project: { matches: matchesIdentity("$name", "$_id"), unnamed: { $eq: ["$name", ""] } } },
+  ]);
+  const matchingIds = [];
+  const unnamedIds = [];
+  for (const employee of employees) {
+    if (employee.matches) matchingIds.push(employee._id);
+    else if (employee.unnamed) unnamedIds.push(employee._id);
+  }
+  const registeredMatch = { userId: { $in: matchingIds } };
+  const visitFilter = unnamedIds.length ? {
+    $or: [registeredMatch, {
+      userId: { $in: unnamedIds },
+      $expr: matchesIdentity({ $ifNull: ["$personName", ""] }, "$userId"),
+    }],
+  } : registeredMatch;
+  return { employeeIds: employees.map(employee => employee._id), visitFilter };
+}
+
+async function readEmployeePage(match, { skip, limit, dayStart, dayEnd, search, identityFilter, cameraIds, nvrIds, ownerId, includeCurrent, now }) {
   const filters = {};
   if (cameraIds?.length) filters.cameraId = { $in: cameraIds.map(id => new mongoose.Types.ObjectId(id)) };
   if (nvrIds?.length) filters.nvrId = { $in: nvrIds.map(id => new mongoose.Types.ObjectId(id)) };
   const filtered = [{ $match: filters }];
-  if (search) {
-    const literal = value => new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-    const text = literal(search);
-    const identityMatch = { $expr: { $and: search.split(/\s+/).map(term => ({
-      $regexMatch: {
-        input: { $concat: [
-          { $cond: [{ $eq: ["$_employeeName", ""] }, { $ifNull: ["$personName", ""] }, "$_employeeName"] },
-          " ",
-          { $toString: "$userId" },
-        ] },
-        regex: literal(term),
-      },
-    })) } };
+  if (identityFilter) {
+    filtered.push({ $match: identityFilter });
+  } else if (search) {
+    const text = literalSearch(search);
     filtered.push(
       { $lookup: { from: AuthorizedUsers.collection.name, localField: "userId", foreignField: "_id", as: "_employee" } },
       { $lookup: { from: Channel.collection.name, localField: "cameraId", foreignField: "_id", as: "_camera" } },
@@ -243,7 +268,7 @@ async function readEmployeePage(match, { skip, limit, dayStart, dayEnd, search, 
         _cameraName: { $ifNull: ["$_camera.customName", "$_camera.name", "$cameraName"] },
         _nvrName: { $cond: [{ $eq: ["$_nvr.userId", String(ownerId)] }, "$_nvr.nvrName", ""] },
       } },
-      { $match: searchBy === "identity" ? identityMatch : { $or: [
+      { $match: { $or: [
         { _employeeName: text },
         { _employeeName: "", personName: text },
         { _cameraName: text },
@@ -365,9 +390,12 @@ export async function getMovement(req, res, next) {
     // Members only see visits on the cameras assigned to them.
     if (access.cameraIds) match.cameraId = { $in: access.cameraIds.map(id => new mongoose.Types.ObjectId(id)) };
     const paginate = groupBy === "employee" || skip !== undefined || limit !== undefined;
+    const identityScope = groupBy === "employee" && value.search && value.searchBy === "identity"
+      ? await readEmployeeIdentityScope(match.adminId, employee?._id, value.search)
+      : null;
     if (paginate && !userId) {
       // Apply the existing registered-employee rule before pagination and totals.
-      match.userId = { $in: await AuthorizedUsers.distinct("_id", { adminId: match.adminId }) };
+      match.userId = { $in: identityScope?.employeeIds ?? await AuthorizedUsers.distinct("_id", { adminId: match.adminId }) };
     }
     const now = new Date();
     const pageOptions = {
@@ -380,7 +408,8 @@ export async function getMovement(req, res, next) {
     };
     const page = groupBy === "employee"
       ? await readEmployeePage(match, {
-        ...pageOptions, search: value.search, searchBy: value.searchBy, cameraIds: value.cameraIds, nvrIds: value.nvrIds, ownerId: access.userId,
+        ...pageOptions, search: value.search, identityFilter: identityScope?.visitFilter,
+        cameraIds: value.cameraIds, nvrIds: value.nvrIds, ownerId: access.userId,
       })
       : paginate ? await readMovementPage(match, pageOptions) : null;
     const matchedVisits = page ? page.visits : await MovementVisit.find(match).sort({ start: 1 }).allowDiskUse(true).lean();
