@@ -280,7 +280,7 @@ function SnapshotImage({ urls, name, onPreview, grid }) {
   }
 
   return (
-    <button type="button" className={`${grid ? 'grid aspect-video w-full place-items-center overflow-hidden' : thumbnailClass} cursor-pointer`} onClick={() => onPreview(url)} aria-label={`Preview capture for ${name}`}>
+    <button type="button" className={`${grid ? 'relative grid aspect-video w-full place-items-center overflow-hidden' : thumbnailClass} cursor-pointer`} onClick={() => onPreview(url)} aria-label={`Preview capture for ${name}`}>
       <img key={url} src={url} alt="" loading="lazy" referrerPolicy="no-referrer"
         className={grid ? undefined : 'absolute inset-0 size-full object-cover'}
         onError={() => setIndex(current => current === index ? current + 1 : current)} />
@@ -305,6 +305,7 @@ export default function MovementHistory() {
   const [snapshotMode, setSnapshotMode] = useState(FACE_TRACKING);
   const [snapshotDateRange, setSnapshotDateRange] = useState(null);
   const [snapshotEmployee, setSnapshotEmployee] = useState(null);
+  const [snapshotPerson, setSnapshotPerson] = useState(null);
   const snapshotTab = useRef(null);
   const snapshotJourney = journeyView === 'snapshots' && !hasLinkedPerson;
   const mode = hasLinkedPerson ? ANONYMOUS_TRACKING : snapshotJourney ? snapshotMode : selectedMode;
@@ -632,7 +633,7 @@ export default function MovementHistory() {
     }
   };
   const previewVisits = orderedVisits.flatMap(first => groupedVisits.get(first.employeeKey)).flatMap(visit => {
-    const [url] = snapshotUrls(visit.images);
+    const [url] = snapshotUrls(visit.images, true);
     return url ? [{ visitId: visit.visitId, url }] : [];
   });
   // A profile photo is not a sighting; it anchors to the person's first sighting so next/previous still work.
@@ -692,9 +693,22 @@ export default function MovementHistory() {
     setJourneyView('snapshots');
     snapshotTab.current?.focus();
   };
+  const openAnonymousSnapshotJourney = person => {
+    if (hasLinkedPerson) {
+      setMode(ANONYMOUS_TRACKING);
+      setDateRange({ start: startDate, end: endDate });
+    }
+    clearLinkedPerson();
+    setSnapshotPerson(person);
+    setSnapshotMode(ANONYMOUS_TRACKING);
+    setSnapshotDateRange({ start: startDate, end: endDate });
+    setJourneyView('snapshots');
+    requestAnimationFrame(() => snapshotTab.current?.focus());
+  };
   const selectJourneyView = view => {
     if (view !== journeyView) {
       setSnapshotEmployee(null);
+      setSnapshotPerson(null);
       setPhotoMatch(null);
     }
     setJourneyView(view);
@@ -769,7 +783,8 @@ export default function MovementHistory() {
         id={hasLinkedPerson ? undefined : 'movement-journey-panel'} aria-labelledby={hasLinkedPerson ? undefined : `movement-journey-${journeyView}`}>
         {snapshotJourney ? (
           <>
-            {anonymous ? <AnonymousCameraJourney key={resultKey} startDate={startDate} endDate={endDate} palette={palette} />
+            {anonymous ? <AnonymousCameraJourney key={resultKey} startDate={startDate} endDate={endDate} palette={palette}
+              initialPerson={snapshotPerson?.trackingDate >= startDate && snapshotPerson?.trackingDate <= endDate ? snapshotPerson : null} />
               : status === 'ready' && allVisits.length > 0 ? (
                 <CameraJourney key={resultKey} visits={[...allVisits].sort((a, b) => Date.parse(a.start) - Date.parse(b.start))}
                   cameraColor={cameraColor} initialEmployeeKey={snapshotEmployee} />
@@ -981,11 +996,11 @@ export default function MovementHistory() {
               onClick={() => { setMode(ANONYMOUS_TRACKING); setDateRange({ start: day, end: day }); clearLinkedPerson(); }}>
               All tracked people
             </button>
-            <PersonVisits key={personId} person={{ personId }} date={day} isToday={isToday} />
+            <PersonVisits key={personId} person={{ personId }} date={day} isToday={isToday} onOpenCameraJourney={openAnonymousSnapshotJourney} />
           </section>
         )}
         {anonymous && !hasLinkedPerson && (
-          <AnonymousPeople key={`${startDate}:${endDate}:${anonymousFilterReset}`} startDate={startDate} date={endDate} isToday={isToday} summaryTarget={anonymousSummaryTarget} toolbarTarget={anonymousToolbarTarget} searchTarget={anonymousSearchTarget} onFiltersActiveChange={setAnonymousFiltersActive} />
+          <AnonymousPeople key={`${startDate}:${endDate}:${anonymousFilterReset}`} startDate={startDate} date={endDate} isToday={isToday} summaryTarget={anonymousSummaryTarget} toolbarTarget={anonymousToolbarTarget} searchTarget={anonymousSearchTarget} onFiltersActiveChange={setAnonymousFiltersActive} onOpenCameraJourney={openAnonymousSnapshotJourney} />
         )}
         {!anonymous && logStatus === 'loading' && (
           <Message><Loader2 className="w-7 h-7 text-[var(--brand)] motion-safe:animate-spin" /><span role="status">Loading movement history…</span></Message>
@@ -1072,7 +1087,10 @@ export default function MovementHistory() {
                     <div className={`flex min-w-0 items-center gap-3 rounded-2xl px-3 sm:px-4 ${expanded ? 'bg-violet-100/65 dark:bg-violet-500/15' : 'hover:bg-[var(--bg2)]'}`}>
                       <EmployeeAvatar key={JSON.stringify(avatarUrls)} name={name} urls={avatarUrls} onPreview={(url, name) => {
                         const match = sightings.find(visit => snapshotUrls(visit.images).some(src => src === url || mediaUrl(src) === url));
-                        setPreview(match ? { visitId: match.visitId, url } : { url, profileName: name, anchorVisitId: sightings[0]?.visitId });
+                        const capture = match || sightings.find(visit => visit.images?.frame?.trim());
+                        setPreview(capture
+                          ? { visitId: capture.visitId, url: capture.images?.frame?.trim() || url }
+                          : { url, profileName: name, anchorVisitId: sightings[0]?.visitId });
                       }} />
                     <button type="button" aria-expanded={expanded} aria-disabled={Boolean(activeMatch)} onClick={() => { if (!activeMatch) toggleEmployee(first.employeeKey); }} className="grid min-h-16 min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-xl py-3 text-left focus-visible:outline-2 focus-visible:outline-violet-500 sm:min-h-[76px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto_20px]">
                       <span className="min-w-0">
@@ -1180,7 +1198,7 @@ export default function MovementHistory() {
                           const live = isToday && visit.status === 'open' && moment.parseZone(visit.end).format('YYYY-MM-DD') === today;
                           return (
                             <li key={visit.visitId} ref={highlighted ? lastViewedRow : undefined} className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-2.5 text-xs text-[var(--tx)] transition-colors hover:bg-violet-100/60 dark:hover:bg-violet-400/10 ${sightingColumns} ${highlighted ? 'log-row-flash' : ''} ${matchedVisitIds.has(visit.visitId) ? 'bg-violet-100 dark:bg-violet-500/25' : ''}`}>
-                              <VisitSnapshot images={visit.images} name={name} onPreview={url => setPreview({ visitId: visit.visitId, url })} />
+                              <VisitSnapshot images={visit.images} name={name} onPreview={url => setPreview({ visitId: visit.visitId, url: visit.images?.frame?.trim() || url })} />
                               <span className="font-semibold tabular-nums"><time dateTime={visit.start}>{moment.parseZone(visit.start).format(timePattern)}</time>{' – '}{live ? 'now' : <time dateTime={visit.end}>{moment.parseZone(visit.end).format(timePattern)}</time>}
                                 {(visit.clippedStart || visit.clippedEnd) && <span className="block font-normal text-[var(--tx2)]">{visit.clippedStart ? 'Continued from previous day' : 'Continues next day'}</span>}
                               </span>
@@ -1215,6 +1233,7 @@ export default function MovementHistory() {
         </div>
         </div>
         <ImagePreviewModal
+          allowZoomOut={false}
           previewImage={preview?.url}
           imageKey={preview?.visitId}
           onClose={closePreview}

@@ -24,6 +24,7 @@ const ImagePreviewModal = ({
   initialFullscreen = false,
   fullscreenOnly = false,
   imageAlt = 'incident preview',
+  allowZoomOut = true,
   details,
 }) => {
   const [zoom, setZoom] = useState(1);
@@ -95,6 +96,7 @@ const ImagePreviewModal = ({
 
   const handleWheel = (event) => {
     event.preventDefault();
+    if (!allowZoomOut && event.deltaY >= 0) return;
     updateZoom((current) => current + (event.deltaY < 0 ? 0.12 : -0.12));
   };
 
@@ -148,14 +150,14 @@ const ImagePreviewModal = ({
       handleClassName="rounded-md"
       handleStyle={{ color: 'var(--tx2)' }}
     >
-      <button
+      {allowZoomOut && <button
         type="button"
         onClick={() => updateZoom((current) => current - 0.2)}
         className="h-8 w-8 rounded-md inline-flex items-center justify-center text-[var(--tx)] hover:bg-[var(--bg2)] cursor-pointer"
         title="Zoom out"
       >
         <Minus className="w-4 h-4" />
-      </button>
+      </button>}
       <span className="min-w-[48px] text-center text-xs font-semibold text-[var(--tx2)]">
         {Math.round(zoom * 100)}%
       </span>

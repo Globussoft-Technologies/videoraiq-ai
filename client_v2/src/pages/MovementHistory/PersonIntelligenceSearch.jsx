@@ -519,7 +519,7 @@ export default function PersonIntelligenceSearch({ onMatch, match, matchedName, 
         feedbackTarget,
       )}
       {photoPreviewOpen && photo && createPortal(
-        <ImagePreviewModal previewImage={photo} imageAlt="Photo used for this search" onClose={() => {
+        <ImagePreviewModal previewImage={photo} imageAlt="Photo used for this search" allowZoomOut={false} onClose={() => {
           setPhotoPreviewOpen(false);
           previewTrigger.current?.focus();
         }} />,

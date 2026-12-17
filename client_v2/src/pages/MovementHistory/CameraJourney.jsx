@@ -1,12 +1,13 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, UserRound, ZoomIn, ZoomOut } from 'lucide-react';
+import { Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, UserRound, ZoomIn, ZoomOut } from 'lucide-react';
 import moment from 'moment-timezone';
 import api, { unwrap } from '@/helpers/client';
 import { useApi } from '@/hooks/useApi';
 import { mediaUrl } from '@/lib/format';
 import ImagePreviewModal from '@/pages/ANPRLogs/components/ImagePreviewModal';
 import { formatDuration } from './movementHistoryFormat';
+import { PersonSnapshot, snapshotValue } from './AnonymousPeople';
 
 // gap: space between cards for the connector; footer: height of the text under each snapshot.
 const ZOOM_LEVELS = [
@@ -29,6 +30,26 @@ const employeeKey = visit => String(visit.employeeId || visit.employeeName || 'u
 export { employeeKey as snapshotEmployeeKey };
 const employeeLabel = visit => visit.employeeName || 'Unknown employee';
 const initials = label => label.split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase() || '?';
+
+function EmployeeAvatar({ label, photos, className = '', onPreview }) {
+  const [failed, setFailed] = useState([]);
+  const photo = photos?.find(url => !failed.includes(url));
+
+  const avatar = (
+    <span aria-hidden="true" className={`relative grid shrink-0 place-items-center overflow-hidden rounded-full bg-[var(--employee-color)] text-[11px] font-bold text-white ${className}`}>
+      {initials(label)}
+      {photo && <img key={photo} src={photo} alt="" loading="lazy" referrerPolicy="no-referrer"
+        className="absolute inset-0 size-full object-cover object-top" onError={() => setFailed(previous => [...previous, photo])} />}
+    </span>
+  );
+  return photo && onPreview ? (
+    <button type="button" aria-label={`Preview photo of ${label}`} title={`Preview photo of ${label}`}
+      onClick={() => onPreview(photo)}
+      className="relative shrink-0 cursor-pointer rounded-full hover:ring-2 hover:ring-teal-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600">
+      {avatar}
+    </button>
+  ) : avatar;
+}
 
 function snapshotUrls(visit) {
   return [...new Set([visit.images?.frame, visit.images?.person, visit.images?.face]
@@ -123,7 +144,7 @@ function JourneyLink({ previous, visit, wraps, returnInset, singleColumn, compac
   );
 }
 
-export default function CameraJourney({ visits, cameraColor, personName, sidebar, statusMessage, initialEmployeeKey }) {
+export default function CameraJourney({ visits, cameraColor, personName, personId, sidebar, statusMessage, initialEmployeeKey, profilePreviewOpen }) {
   const [employee, setEmployee] = useState(() => initialEmployeeKey || (visits.length ? employeeKey(visits[0]) : ''));
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
   const [size, setSize] = useState({ width: 760, height: 500 });
@@ -131,6 +152,7 @@ export default function CameraJourney({ visits, cameraColor, personName, sidebar
   const [showAll, setShowAll] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [preview, setPreview] = useState(null);
+  const [employeePreview, setEmployeePreview] = useState(null);
   // The snapshot the user was on when they closed the preview; its card blinks so they can see where they left off.
   const [lastViewed, setLastViewed] = useState(null);
   const [viewedPulse, setViewedPulse] = useState(0);
@@ -142,6 +164,22 @@ export default function CameraJourney({ visits, cameraColor, personName, sidebar
   const viewport = useRef(null);
   const previewTrigger = useRef(null);
   const employees = [...new Map(visits.map(visit => [employeeKey(visit), employeeLabel(visit)]))];
+  const employeePhotos = new Map();
+  if (!sidebar) {
+    for (const visit of visits) {
+      const id = employeeKey(visit);
+      const photos = employeePhotos.get(id) || { profiles: new Set(), faces: new Set(), people: new Set() };
+      const profile = mediaUrl(visit.employeeProfilePhoto);
+      if (profile) photos.profiles.add(profile);
+      if (visit.images?.face) photos.faces.add(visit.images.face);
+      if (visit.images?.person) photos.people.add(visit.images.person);
+      employeePhotos.set(id, photos);
+    }
+  }
+  const photosFor = id => {
+    const photos = employeePhotos.get(id);
+    return photos && [...new Set([...photos.profiles, ...photos.faces, ...photos.people])];
+  };
   const [query, setQuery] = useState('');
   const sightingCounts = visits.reduce((counts, visit) => counts.set(employeeKey(visit), (counts.get(employeeKey(visit)) || 0) + 1), new Map());
   const shownEmployees = employees.map((entry, index) => [...entry, employeeColors[index % employeeColors.length]])
@@ -215,13 +253,17 @@ export default function CameraJourney({ visits, cameraColor, personName, sidebar
 
   useEffect(() => () => clearTimeout(viewedTimer.current), []);
 
+  useLayoutEffect(() => {
+    viewport.current?.scrollTo({ top: 0, left: 0 });
+  }, [personId]);
+
   // Escape leaves full view, unless the snapshot preview is open (it handles Escape itself).
   useEffect(() => {
-    if (!fullscreen || preview) return undefined;
+    if (!fullscreen || preview || employeePreview || profilePreviewOpen) return undefined;
     const onKey = event => { if (event.key === 'Escape') setFullscreen(false); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [fullscreen, preview]);
+  }, [fullscreen, preview, employeePreview, profilePreviewOpen]);
 
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -316,7 +358,7 @@ export default function CameraJourney({ visits, cameraColor, personName, sidebar
                 <button key={id} type="button" aria-pressed={selected?.[0] === id} onClick={() => selectEmployee(id)} title={label} aria-label={label}
                   style={{ '--employee-color': employeeColors[index % employeeColors.length] }}
                   className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-[var(--employee-color)] text-[11px] font-bold text-white opacity-70 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 aria-pressed:opacity-100 aria-pressed:ring-2 aria-pressed:ring-[var(--employee-color)] aria-pressed:ring-offset-2 dark:ring-offset-slate-900">
-                  {initials(label)}
+                  <EmployeeAvatar label={label} photos={photosFor(id)} className="size-full" />
                 </button>
               ))}
             </div>
@@ -341,15 +383,19 @@ export default function CameraJourney({ visits, cameraColor, personName, sidebar
           </div>
           <div className="flex max-h-[min(16rem,42dvh)] flex-col gap-1 overflow-y-auto overscroll-y-contain p-2 [scrollbar-width:thin] [scrollbar-color:#94a3b8_transparent] dark:[scrollbar-color:#64748b_transparent]" role="group" aria-label="Filter by employee">
             {shownEmployees.map(([id, label, color]) => (
-              <button key={id} type="button" aria-pressed={selected?.[0] === id} onClick={() => selectEmployee(id)} style={{ '--employee-color': color }}
-                className="cursor-pointer flex w-full min-w-0 shrink-0 items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-teal-600 aria-pressed:bg-[color-mix(in_srgb,var(--employee-color)_12%,white)] aria-pressed:ring-1 aria-pressed:ring-[color-mix(in_srgb,var(--employee-color)_45%,white)] dark:hover:bg-slate-800 dark:aria-pressed:bg-[color-mix(in_srgb,var(--employee-color)_22%,#0f172a)] dark:aria-pressed:ring-[color-mix(in_srgb,var(--employee-color)_55%,#0f172a)]">
-                <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--employee-color)] text-[11px] font-bold text-white">{initials(label)}</span>
+              <div key={id} data-selected={selected?.[0] === id} style={{ '--employee-color': color }}
+                className="flex w-full min-w-0 shrink-0 items-center gap-2.5 rounded-xl px-2.5 transition-colors hover:bg-slate-50 data-[selected=true]:bg-[color-mix(in_srgb,var(--employee-color)_12%,white)] data-[selected=true]:ring-1 data-[selected=true]:ring-[color-mix(in_srgb,var(--employee-color)_45%,white)] dark:hover:bg-slate-800 dark:data-[selected=true]:bg-[color-mix(in_srgb,var(--employee-color)_22%,#0f172a)] dark:data-[selected=true]:ring-[color-mix(in_srgb,var(--employee-color)_55%,#0f172a)]">
+                <EmployeeAvatar label={label} photos={photosFor(id)} className="size-8"
+                  onPreview={url => setEmployeePreview({ url, label, id })} />
+                <button type="button" aria-pressed={selected?.[0] === id} onClick={() => selectEmployee(id)}
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg py-2 text-left focus-visible:outline-2 focus-visible:outline-teal-600">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-semibold text-slate-900 dark:text-slate-100" title={label}>{label}</span>
                   <span className="block text-[10px] text-slate-500 dark:text-slate-400">{sightingCounts.get(id)} {sightingCounts.get(id) === 1 ? 'sighting' : 'sightings'}</span>
                 </span>
                 {selected?.[0] === id && <span aria-hidden="true" className="text-sm font-bold text-[var(--employee-color)]">✓</span>}
-              </button>
+                </button>
+              </div>
             ))}
             {!shownEmployees.length && <p className="px-2.5 py-3 text-center text-xs text-slate-500 dark:text-slate-400">No employees match “{query}”</p>}
           </div>
@@ -427,26 +473,45 @@ export default function CameraJourney({ visits, cameraColor, personName, sidebar
       </div>
 
       {currentPreview && createPortal(
-        <ImagePreviewModal previewImage={currentPreview.url} imageKey={currentPreview.visit.visitId}
+        <ImagePreviewModal previewImage={currentPreview.url} imageKey={currentPreview.visit.visitId} allowZoomOut={false}
           imageAlt={`Snapshot from ${cameraLabel(currentPreview.visit)}`} position={preview.index + 1} total={preview.items.length}
           hasPrevious={preview.index > 0} hasNext={preview.index < preview.items.length - 1}
           onPrevious={() => movePreview(-1)} onNext={() => movePreview(1)}
           onClose={closePreview} />,
         document.body,
       )}
+      {employeePreview && createPortal(
+        <ImagePreviewModal previewImage={employeePreview.url} imageKey={employeePreview.id} allowZoomOut={false}
+          imageAlt={`Photo of ${employeePreview.label}`} onClose={() => setEmployeePreview(null)} />,
+        document.body,
+      )}
     </section>
   );
 }
 
-export function AnonymousCameraJourney({ startDate, endDate, palette }) {
+export function AnonymousCameraJourney({ startDate, endDate, palette, initialPerson }) {
   const [page, setPage] = useState(0);
-  const [personId, setPersonId] = useState('');
+  const [personId, setPersonId] = useState(initialPerson?.personId || '');
+  const [profilePreview, setProfilePreview] = useState(null);
   const limit = 50;
-  const list = useApi(async () => ({
-    ...unwrap(await api.get('/movement/people', { params: { startDate, date: endDate, skip: page * limit, limit } })),
-    page,
-  }), [startDate, endDate, page]);
-  const people = list.data?.page === page ? list.data.people || [] : [];
+  const list = useApi(async () => {
+    const skip = page * limit;
+    const result = unwrap(await api.get('/movement/people', { params: { startDate, date: endDate, skip, limit } }));
+    const previous = page > 0 ? list.data?.people || [] : [];
+    const peopleById = new Map([...previous, ...(result.people || [])].map(entry => [entry.personId, entry]));
+    return { ...result, people: [...peopleById.values()], page };
+  }, [startDate, endDate, page]);
+  const loadedPeople = list.data?.people || [];
+  const people = initialPerson && !loadedPeople.some(entry => entry.personId === initialPerson.personId)
+    ? [initialPerson, ...loadedPeople]
+    : loadedPeople;
+  const loadMorePeople = event => {
+    const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+    if (scrollHeight - scrollTop - clientHeight <= 48 && !list.loading && !list.error &&
+      list.data?.page === page && (page + 1) * limit < list.data.total) {
+      setPage(page + 1);
+    }
+  };
   const person = people.find(entry => entry.personId === personId) || people[0];
   const detail = useApi(async () => unwrap(await api.get(`/movement/people/${encodeURIComponent(person.personId)}`, {
     params: { date: person.trackingDate || person.personId.slice(0, 10) },
@@ -456,20 +521,22 @@ export function AnonymousCameraJourney({ startDate, endDate, palette }) {
     images: { frame: mediaUrl(visit.snapshotUrl) },
   })) : [];
   const colors = new Map([...new Set(visits.map(cameraKey))].map((key, index) => [key, palette[index % palette.length]]));
-  const error = list.error || detail.error;
+  const error = (page === 0 && list.error) || detail.error;
   let message = '';
   if (error) {
     message = error.response?.status === 403
       ? 'You don’t have permission to view this movement history.'
       : 'Could not load the camera journey.';
-  } else if (list.loading || (person && (detail.loading || detail.data?.personId !== person.personId))) {
+  } else if ((page === 0 && list.loading) || (person && (detail.loading || detail.data?.personId !== person.personId))) {
     message = 'Loading camera journey…';
   } else if (!visits.length) {
     message = 'No movement was recorded for this selection.';
   }
 
   return (
-    <CameraJourney key={person?.personId} visits={visits} personName={person?.personLabel || person?.personId || 'Tracked people'} statusMessage={message}
+    <>
+    <CameraJourney personId={person?.personId} visits={visits} personName={person?.personLabel || person?.personId || 'Tracked people'} statusMessage={message}
+      profilePreviewOpen={Boolean(profilePreview)}
       cameraColor={visit => colors.get(cameraKey(visit)) || palette[0]}
       sidebar={
         <>
@@ -478,35 +545,48 @@ export function AnonymousCameraJourney({ startDate, endDate, palette }) {
               <UserRound size={16} aria-hidden="true" />
             </span>
             <h3 className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100">
-              Tracked person
-              {list.data && !list.loading && <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-semibold text-teal-800 tabular-nums dark:bg-teal-900 dark:text-teal-200">{list.data.total}</span>}
+              Tracked people
+              {list.data && <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-semibold text-teal-800 tabular-nums dark:bg-teal-900 dark:text-teal-200">{list.data.total}</span>}
             </h3>
           </div>
           <div className="space-y-2.5 p-3.5">
           {people.length ? (
-            <div className="relative">
-              <select aria-label="Tracked person" value={person?.personId || ''} onChange={event => setPersonId(event.target.value)}
-                className="min-h-10 w-full cursor-pointer appearance-none truncate rounded-lg border border-slate-300 bg-white py-2 pr-8 pl-2.5 text-xs font-semibold text-slate-900 hover:border-teal-500 focus-visible:outline-2 focus-visible:outline-teal-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
-                {people.map(entry => <option key={entry.personId} value={entry.personId}>{entry.personLabel || entry.personId}</option>)}
-              </select>
-              <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-500 dark:text-slate-300" />
-            </div>
+            <ul aria-label="Tracked people" onScroll={loadMorePeople} className="max-h-[min(24rem,42dvh)] space-y-1 overflow-y-auto overscroll-y-contain p-0.5 [scrollbar-width:thin]">
+              {people.map(entry => {
+                const label = entry.personLabel || entry.personId;
+                return (
+                  <li key={entry.personId} data-selected={person?.personId === entry.personId}
+                    className="flex min-w-0 items-center gap-1 rounded-xl border border-transparent p-1.5 hover:bg-slate-50 data-[selected=true]:border-teal-300 data-[selected=true]:bg-teal-50 dark:hover:bg-slate-800 dark:data-[selected=true]:border-teal-700 dark:data-[selected=true]:bg-teal-950">
+                    <PersonSnapshot url={snapshotValue(entry)} fallbackLabel={label} label={`Preview photo of ${label}`}
+                      onPreview={url => setProfilePreview({ url, label, id: entry.personId })} />
+                    <button type="button" aria-pressed={person?.personId === entry.personId} onClick={() => setPersonId(entry.personId)}
+                      className="min-h-11 min-w-0 flex-1 cursor-pointer truncate rounded-lg px-1 text-left text-xs font-semibold text-slate-900 focus-visible:outline-2 focus-visible:outline-teal-600 dark:text-slate-100"
+                      title={label}>
+                      {label}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           ) : (
             <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-3 text-xs font-medium text-slate-700 dark:border-slate-600 dark:bg-slate-800/60 dark:text-slate-200">
               {list.loading ? 'Loading tracked people…' : list.error ? 'Tracked people unavailable' : 'No tracked people for these dates'}
             </div>
           )}
-          {list.data?.total > limit && (
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className={buttonClass} disabled={page === 0 || list.loading} onClick={() => setPage(page - 1)}>Previous people</button>
-              <button type="button" className={buttonClass} disabled={(page + 1) * limit >= list.data.total || list.loading} onClick={() => setPage(page + 1)}>More people</button>
-            </div>
+          {page > 0 && list.loading && (
+            <p role="status" className="px-1 text-xs text-slate-600 dark:text-slate-300">Loading more people…</p>
           )}
-          {error && (
+          {(list.error || detail.error) && (
             <button type="button" className={buttonClass} onClick={() => list.error ? list.refetch() : detail.refetch()}>Retry</button>
           )}
           </div>
         </>
       } />
+    {profilePreview && createPortal(
+      <ImagePreviewModal previewImage={profilePreview.url} imageKey={profilePreview.id} allowZoomOut={false}
+        imageAlt={`Photo of ${profilePreview.label}`} onClose={() => setProfilePreview(null)} />,
+      document.body,
+    )}
+    </>
   );
 }
