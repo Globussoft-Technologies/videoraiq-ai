@@ -139,44 +139,78 @@ export async function getTrackedPeople(req, res, next) {
       ? firstDay.toDate()
       : { $switch: { branches, default: firstDay.toDate() } };
     const clipVisit = { $set: {
+      originalEnd: "$end",
       start: { $max: ["$start", visitDayStart] },
       end: { $min: ["$end", { $add: [visitDayStart, 86_399_999] }] },
     } };
     const [cameraRows, [grouped]] = await Promise.all([
-      PersonTrackingVisit.aggregate([{ $match: scope }, { $sort: { end: -1 } }, {
-        $group: { _id: "$cameraId", cameraName: { $first: "$cameraName" }, nvrId: { $first: "$nvrId" } },
-      }]),
+      PersonTrackingVisit.aggregate([
+        { $match: scope },
+        { $group: {
+          _id: "$cameraId",
+          latest: { $top: { sortBy: { end: -1, _id: -1 }, output: { cameraName: "$cameraName", nvrId: "$nvrId" } } },
+        } },
+        { $project: { cameraName: "$latest.cameraName", nvrId: "$latest.nvrId" } },
+      ]).allowDiskUse(true),
       PersonTrackingVisit.aggregate([
         { $match: match },
-        { $sort: { snapshotAt: -1, end: -1 } },
         clipVisit,
+        // Sum visits per camera before assembling each person's camera totals.
         { $group: {
-          _id: "$personId",
-          personLabel: { $first: "$personLabel" },
-          snapshotUrl: { $first: "$snapshotUrl" },
+          _id: { personId: "$personId", cameraId: "$cameraId" },
+          latest: { $top: {
+            sortBy: { snapshotAt: -1, originalEnd: -1, _id: -1 },
+            output: {
+              personLabel: "$personLabel", snapshotUrl: "$snapshotUrl",
+              snapshotAt: "$snapshotAt", originalEnd: "$originalEnd", visitKey: "$_id",
+            },
+          } },
           firstSeen: { $min: "$start" },
           lastSeen: { $max: "$end" },
           firstVisit: { $min: { start: "$start", end: "$end", visitId: "$visitId", cameraId: "$cameraId", cameraName: "$cameraName" } },
           lastVisit: { $max: { end: "$end", start: "$start", visitId: "$visitId", cameraId: "$cameraId", cameraName: "$cameraName" } },
-          cameras: { $addToSet: "$cameraId" },
           isLive: { $max: { $cond: [{ $and: [{ $eq: ["$status", "open"] }, { $gte: ["$updatedAt", new Date(Date.now() - STALE_MS)] }] }, 1, 0] } },
           durationMs: { $sum: { $subtract: ["$end", "$start"] } },
           visitCount: { $sum: 1 },
-          cameraActivity: { $push: { id: "$cameraId", durationMs: { $subtract: ["$end", "$start"] } } },
         } },
+        { $group: {
+          _id: "$_id.personId",
+          latest: { $top: {
+            sortBy: { "latest.snapshotAt": -1, "latest.originalEnd": -1, "latest.visitKey": -1 },
+            output: "$latest",
+          } },
+          firstSeen: { $min: "$firstSeen" },
+          lastSeen: { $max: "$lastSeen" },
+          firstVisit: { $min: "$firstVisit" },
+          lastVisit: { $max: "$lastVisit" },
+          cameras: { $push: "$_id.cameraId" },
+          isLive: { $max: "$isLive" },
+          durationMs: { $sum: "$durationMs" },
+          visitCount: { $sum: "$visitCount" },
+          cameraActivity: { $push: { id: "$_id.cameraId", durationMs: "$durationMs" } },
+        } },
+        { $set: { personLabel: "$latest.personLabel", snapshotUrl: "$latest.snapshotUrl" } },
+        { $unset: "latest" },
         ...(searchPattern ? [{ $match: { $or: [{ _id: searchPattern }, { personLabel: searchPattern }] } }] : []),
-        { $sort: { lastSeen: -1, _id: 1 } },
         { $facet: {
-          people: [{ $skip: skip }, { $limit: limit }, { $project: { cameraActivity: 0 } }],
+          people: [
+            { $project: { cameraActivity: 0 } },
+            { $sort: { lastSeen: -1, _id: 1 } },
+            { $skip: skip },
+            { $limit: limit },
+          ],
           metrics: [{ $group: { _id: null, total: { $sum: 1 }, visits: { $sum: "$visitCount" }, trackedMs: { $sum: "$durationMs" }, livePeople: { $sum: "$isLive" } } }],
           cameraMetrics: [
             { $unwind: "$cameraActivity" },
             { $group: { _id: "$cameraActivity.id", durationMs: { $sum: "$cameraActivity.durationMs" } } },
-            { $sort: { durationMs: -1, _id: 1 } },
-            { $group: { _id: null, count: { $sum: 1 }, busiest: { $first: "$$ROOT" } } },
+            { $group: {
+              _id: null,
+              count: { $sum: 1 },
+              busiest: { $top: { sortBy: { durationMs: -1, _id: 1 }, output: "$$ROOT" } },
+            } },
           ],
         } },
-      ]),
+      ]).allowDiskUse(true),
     ]);
     const rows = grouped?.people || [];
     const pagePeople = { $in: rows.map(row => row._id) };

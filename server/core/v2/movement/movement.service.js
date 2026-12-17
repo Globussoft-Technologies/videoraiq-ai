@@ -281,7 +281,7 @@ async function readEmployeePage(match, { skip, limit, dayStart, dayEnd, search, 
           first: { $min: "$first" }, end: { $max: "$end" },
         } }],
       } },
-    ]),
+    ]).allowDiskUse(true),
     includeCurrent
       ? MovementVisit.findOne({ ...match, status: "open", updatedAt: { $gt: new Date(now - STALE_MS) } })
         .sort({ start: -1, _id: -1 }).lean()
@@ -293,7 +293,7 @@ async function readEmployeePage(match, { skip, limit, dayStart, dayEnd, search, 
     { $match: { ...match, userId: { $in: employeeIds } } },
     ...filtered,
     { $sort: { start: 1, _id: 1 } },
-  ]) : [];
+  ]).allowDiskUse(true) : [];
   const cameras = new Map();
   for (const { _id, ...camera } of global.cameras) {
     const key = String(_id.cameraId);

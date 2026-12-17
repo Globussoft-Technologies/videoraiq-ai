@@ -1086,6 +1086,10 @@ export default function MovementHistory() {
                   <li key={first.employeeKey} style={{ '--movement-entry-delay': `${Math.min(index, 5) * 35}ms` }} className={`movement-entry rounded-2xl border bg-[var(--bg1solid)] shadow-sm transition-[border-color,box-shadow] focus-within:border-violet-400 hover:border-violet-300 hover:shadow-md dark:hover:border-violet-500/55 ${activeMatch ? 'ring-2 ring-violet-500' : ''} ${expanded ? 'border-violet-300 shadow-lg shadow-violet-500/10 dark:border-violet-500/55' : 'border-[var(--bd)]'}`}>
                     <div className={`flex min-w-0 items-center gap-3 rounded-2xl px-3 sm:px-4 ${expanded ? 'bg-violet-100/65 dark:bg-violet-500/15' : 'hover:bg-[var(--bg2)]'}`}>
                       <EmployeeAvatar key={JSON.stringify(avatarUrls)} name={name} urls={avatarUrls} onPreview={(url, name) => {
+                        if (mode === FACE_TRACKING) {
+                          setPreview({ url, profileName: name, anchorVisitId: sightings.find(visit => snapshotUrls(visit.images, true).length)?.visitId });
+                          return;
+                        }
                         const match = sightings.find(visit => snapshotUrls(visit.images).some(src => src === url || mediaUrl(src) === url));
                         const capture = match || sightings.find(visit => visit.images?.frame?.trim());
                         setPreview(capture

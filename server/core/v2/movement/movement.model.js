@@ -31,6 +31,7 @@ const movementVisitSchema = new mongoose.Schema(
 
 movementVisitSchema.index({ adminId: 1, userId: 1, start: 1 }); // day query
 movementVisitSchema.index({ adminId: 1, start: 1, _id: 1 }); // tenant-wide visit pagination
+movementVisitSchema.index({ adminId: 1, end: 1 }); // bound recent overlap queries by the end of each visit
 movementVisitSchema.index({ status: 1, updatedAt: 1 }); // auto-close job
 // Retention: MongoDB removes a visit RETENTION_DAYS after it ended, no cleanup job.
 movementVisitSchema.index({ end: 1 }, { expireAfterSeconds: RETENTION_DAYS * 86400 });

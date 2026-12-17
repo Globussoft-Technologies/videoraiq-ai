@@ -26,6 +26,7 @@ const visitSchema = new mongoose.Schema({
 
 visitSchema.index({ adminId: 1, visitId: 1 }, { unique: true });
 visitSchema.index({ adminId: 1, trackingDate: 1, personId: 1, start: 1 });
+visitSchema.index({ adminId: 1, trackingDate: 1, updatedAt: -1 }, { partialFilterExpression: { status: "open" } });
 visitSchema.index({ end: 1 }, { expireAfterSeconds: RETENTION_DAYS * 86400 });
 
 const PersonTrackingVisit = mongoose.model("PersonTrackingVisit", visitSchema, "person_tracking_visits");
