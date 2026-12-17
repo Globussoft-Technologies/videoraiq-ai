@@ -513,7 +513,7 @@ export default function MovementHistory() {
     if (!groupedVisits.has(key)) groupedVisits.set(key, []);
     groupedVisits.get(key).push(visit);
   }
-  // Newest activity first: people are ordered by their latest sighting; each person's sightings stay chronological.
+  // Rank people by their latest sighting and keep the camera timeline chronological.
   const latestStart = sightings => Date.parse(sightings[sightings.length - 1].start) || 0;
   const firstVisits = [...groupedVisits]
     .sort(([, a], [, b]) => latestStart(b) - latestStart(a))
@@ -719,6 +719,15 @@ export default function MovementHistory() {
     setMode(value);
   };
 
+  const photoSearch = intelligence && (
+    <PersonIntelligenceSearch key={`${startDate}:${endDate}`}
+      from={startDate} to={endDate} feedbackTarget={photoFeedbackTarget} match={activeMatch}
+      matchedName={matchedName}
+      movementStatus={status}
+      hasSightings={(snapshotJourney ? allVisits : visits).length > 0}
+      onMatch={match => { setPhotoMatch(match); setPage(0); }} />
+  );
+
   return (
     <div className={`flex w-full min-w-0 flex-auto flex-col p-3 text-sm leading-[1.45] sm:p-5 ${snapshotJourney
       ? 'bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100'
@@ -752,7 +761,10 @@ export default function MovementHistory() {
               <div className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
                 {HISTORY_TRACKING_MODES.map(({ value, label }) => (
                     <button key={value} type="button" aria-pressed={snapshotMode === value} onClick={() => {
-                      if (value !== snapshotMode) setSnapshotEmployee(null);
+                      if (value !== snapshotMode) {
+                        setSnapshotEmployee(null);
+                        setPhotoMatch(null);
+                      }
                       setSnapshotMode(value);
                     }}
                     className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-teal-600 aria-pressed:bg-teal-700 aria-pressed:text-white dark:text-slate-200 dark:hover:bg-slate-800 dark:aria-pressed:bg-teal-700">
@@ -767,11 +779,13 @@ export default function MovementHistory() {
             <PresetDateRangePicker startDate={startDate} endDate={endDate} timezone={displayTimezone}
               maxDate={today} minDate={moment.tz(displayTimezone).subtract(RETENTION_DAYS, 'days').format('YYYY-MM-DD')}
                 onRangeChange={({ start, end }) => {
+                  if (intelligence) setPhotoMatch(null);
                   setSnapshotDateRange(start && end ? {
                     start: moment.tz(start, displayTimezone).format('YYYY-MM-DD'),
                     end: moment.tz(end, displayTimezone).format('YYYY-MM-DD'),
                   } : null);
                 }} />
+            {photoSearch}
           </div>
           )}
         </div>
@@ -780,8 +794,10 @@ export default function MovementHistory() {
         id={hasLinkedPerson ? undefined : 'movement-journey-panel'} aria-labelledby={hasLinkedPerson ? undefined : `movement-journey-${journeyView}`}>
         {snapshotJourney ? (
           <>
+            {intelligence && <div ref={setPhotoFeedbackTarget} />}
             {anonymous ? <AnonymousCameraJourney key={resultKey} startDate={startDate} endDate={endDate} palette={palette}
               initialPerson={snapshotPerson?.trackingDate >= startDate && snapshotPerson?.trackingDate <= endDate ? snapshotPerson : null} />
+              : photoSearchEmpty ? null
               : status === 'ready' && allVisits.length > 0 ? (
                 <CameraJourney key={resultKey} visits={[...allVisits].sort((a, b) => Date.parse(a.start) - Date.parse(b.start))}
                   cameraColor={cameraColor} initialEmployeeKey={snapshotEmployee} />
@@ -790,7 +806,7 @@ export default function MovementHistory() {
                   {status === 'loading' || status === 'idle' ? 'Loading camera journey…'
                     : status === 'denied' ? 'You don’t have permission to view this movement history.'
                       : status === 'error' ? <button type="button" className="cursor-pointer underline" onClick={() => load()}>Could not load the camera journey. Retry</button>
-                        : 'No movement was recorded for the selected dates.'}
+                        : activeMatch ? 'No matching sightings in the selected date range.' : 'No movement was recorded for the selected dates.'}
                 </Message>
               )}
           </>
@@ -891,12 +907,7 @@ export default function MovementHistory() {
               }}
             />
           </div>
-            {intelligence && <PersonIntelligenceSearch key={`${startDate}:${endDate}`}
-              from={startDate} to={endDate} feedbackTarget={photoFeedbackTarget} match={activeMatch}
-              matchedName={matchedName}
-              movementStatus={status}
-              hasSightings={visits.length > 0}
-              onMatch={match => { setPhotoMatch(match); setPage(0); }} />}
+            {photoSearch}
             {hasActiveFilters && !activeMatch && <button type="button" className={`inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 ${anonymous ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 focus-visible:outline-blue-500 dark:border-blue-400/35 dark:bg-blue-950/40 dark:text-blue-200 dark:hover:bg-blue-900/50' : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 focus-visible:outline-rose-500 dark:border-rose-400/35 dark:bg-rose-950/40 dark:text-rose-200 dark:hover:bg-rose-900/50'}`} onClick={() => {
               clearLinkedPerson();
               if (!intelligence) setMode(mode);
@@ -1097,7 +1108,7 @@ export default function MovementHistory() {
                       <span className="min-w-0">
                         <strong className="block break-words text-sm text-[var(--tx)]">{name}</strong>
                         {unknown && <span className="my-0.5 inline-block rounded-md bg-violet-100 px-1.5 py-0.5 text-[11px] font-semibold text-violet-700 dark:bg-violet-500/20 dark:text-violet-200">Unregistered</span>}
-                        <span className="block text-xs text-[var(--tx2)]">{sightings.length} {sightings.length === 1 ? 'sighting' : 'sightings'}, first at {moment.parseZone(first.start).format(timePattern)}</span>
+                        <span className="block text-xs text-[var(--tx2)]">{sightings.length} {sightings.length === 1 ? 'sighting' : 'sightings'}, latest at {moment.parseZone(sightings.at(-1).start).format(timePattern)}</span>
                       </span>
                       <span className="hidden min-w-0 gap-2 lg:grid" aria-hidden="true">
                         <span className="relative mx-1.5 block h-2 rounded-full bg-violet-200/65 dark:bg-violet-400/20">
@@ -1194,7 +1205,7 @@ export default function MovementHistory() {
                         <span>Image</span><span>Time range</span><span>Camera / NVR</span><span className="text-right">Duration</span>
                       </div>
                       <ul className="divide-y divide-[var(--bd)]">
-                        {sightings.map(visit => {
+                        {sightings.slice().reverse().map(visit => {
                           const highlighted = !preview && lastViewed?.resultKey === resultKey && lastViewed.visitId === visit.visitId;
                           const live = isToday && visit.status === 'open' && moment.parseZone(visit.end).format('YYYY-MM-DD') === today;
                           return (
