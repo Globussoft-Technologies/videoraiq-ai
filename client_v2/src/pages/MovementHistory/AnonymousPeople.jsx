@@ -285,6 +285,7 @@ export default function AnonymousPeople({ date, startDate = date, isToday, summa
   const nvrIds = nvrSelection.join(',') || undefined;
   const rangeStart = startDate === date ? undefined : startDate;
   const [personSearch, setPersonSearch] = useState('');
+  const [serverSearch, setServerSearch] = useState('');
   const [journeyPersonId, setJourneyPersonId] = useState(null);
   const journeyId = useId();
   const journeyTrigger = useRef(null);
@@ -303,10 +304,20 @@ export default function AnonymousPeople({ date, startDate = date, isToday, summa
   }, [cameraIds, nvrIds, live, personSearch, onFiltersActiveChange]);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
+  useEffect(() => {
+    const search = personSearch.trim();
+    if (search === serverSearch) return undefined;
+    const timer = setTimeout(() => {
+      setServerSearch(search);
+      setPage(0);
+      setJourneyPersonId(null);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [personSearch, serverSearch]);
   const { data, loading, error, refetch } = useApi(async () => {
-    const params = { date, startDate: rangeStart, cameraIds, nvrIds, live, search: personSearch.trim() || undefined, skip: page * pageSize, limit: pageSize };
+    const params = { date, startDate: rangeStart, cameraIds, nvrIds, live, search: serverSearch || undefined, skip: page * pageSize, limit: pageSize };
     return unwrap(await api.get('/movement/people', { params }));
-  }, [date, rangeStart, cameraIds, nvrIds, live, page, pageSize, personSearch], { pollMs: autoRefresh ? refreshInterval * 1000 : 0, pollSilent: true });
+  }, [date, rangeStart, cameraIds, nvrIds, live, page, pageSize, serverSearch], { pollMs: autoRefresh ? refreshInterval * 1000 : 0, pollSilent: true });
   const people = data?.people || [];
   const [profilePreview, setProfilePreview] = useState(null);
   const [profileSnapshots, setProfileSnapshots] = useState({});
@@ -347,7 +358,7 @@ export default function AnonymousPeople({ date, startDate = date, isToday, summa
       let serial = 0;
       let processed = 0;
       for (let skip = 0; skip < total; skip += 25) {
-        const params = { ...filters, startDate: rangeStart, search: personSearch.trim() || undefined, skip, limit: 25 };
+        const params = { ...filters, startDate: rangeStart, search: serverSearch || undefined, skip, limit: 25 };
         const result = unwrap(await api.get('/movement/people', { params }));
         for (const person of result?.people || []) {
           let visits;
@@ -467,7 +478,7 @@ export default function AnonymousPeople({ date, startDate = date, isToday, summa
         {searchTarget && createPortal(
           <label className="flex h-10 items-center gap-2 rounded-xl border border-[#dbe5f1] bg-white px-3 focus-within:border-blue-500 dark:border-[#263653] dark:bg-[#111c35]">
             <Search size={15} aria-hidden="true" />
-            <input type="search" aria-label="Search person" placeholder="Search person" maxLength={100} value={personSearch} onChange={event => { setPersonSearch(event.target.value); setPage(0); setJourneyPersonId(null); }} className="w-36 min-w-0 bg-transparent text-sm focus:outline-none" />
+            <input type="search" aria-label="Search person" placeholder="Search person" maxLength={100} value={personSearch} onChange={event => setPersonSearch(event.target.value)} className="w-36 min-w-0 bg-transparent text-sm focus:outline-none" />
           </label>, searchTarget)}
         {toolbarTarget && createPortal(
         <div className="flex flex-wrap items-center justify-end gap-3">

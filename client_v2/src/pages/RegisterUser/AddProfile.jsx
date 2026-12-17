@@ -199,34 +199,7 @@ const AddProfile = () => {
       if (statusFilter) data.status = statusFilter;
       if (verificationFilter === 'verified') data.verified = true;
       if (verificationFilter === 'not_verified') data.verified = false;
-      const normalizedQuery = normalizeEmployeeSearch(debouncedSearch);
-      if (normalizedQuery.includes(' ')) {
-        // The API searches userName/email, while cards show firstName + lastName.
-        // Read the filtered roster so names absent from userName are not missed.
-        const batchSize = 100;
-        const firstResult = await authorizedUsers(0, batchSize, '', data);
-        if (requestId !== usersRequestId.current) return;
-        if (firstResult?.body?.status !== 'success') throw new Error('Employee search failed');
-        const candidates = [...(firstResult.body.data.users || [])];
-        const candidateCount = firstResult.body.data.totalCount || 0;
-        for (let offset = batchSize; offset < candidateCount; offset += batchSize) {
-          const nextResult = await authorizedUsers(offset, batchSize, '', data);
-          if (requestId !== usersRequestId.current) return;
-          if (nextResult?.body?.status !== 'success') throw new Error('Employee search failed');
-          candidates.push(...(nextResult.body.data.users || []));
-        }
-        const seen = new Set();
-        const matches = candidates.filter((user) => {
-          const id = String(user._id || user.id || '');
-          if (id && seen.has(id)) return false;
-          if (id) seen.add(id);
-          return matchesEmployeeSearch(user, normalizedQuery);
-        });
-        setUsers(matches.slice(skip, skip + limit).map(stripPlaceholderEmail));
-        setTotalCount(matches.length);
-        setTotalPages(Math.max(1, Math.ceil(matches.length / limit)));
-        return;
-      }
+      if (normalizeEmployeeSearch(debouncedSearch).includes(' ')) data.matchProfileName = true;
       const result = await authorizedUsers(skip, limit, debouncedSearch, data);
       if (requestId !== usersRequestId.current) return;
       if (result?.body?.status === 'success') {

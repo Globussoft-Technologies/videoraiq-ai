@@ -80,6 +80,21 @@ beforeEach(async () => {
   vi.clearAllMocks();
 });
 
+it("matches profile names before pagination without including employee ID matches", async () => {
+  await AuthorizedUsers.create([
+    { adminId: admin._id, firstName: "Asha", lastName: "Rao" },
+    { adminId: admin._id, firstName: "Asha", lastName: "Rao Junior" },
+    { adminId: admin._id, firstName: "Other", lastName: "Employee", emp_id: "Asha Rao" },
+  ]);
+  const { req, res, next } = serviceCtx({
+    adminId: admin._id,
+    query: { search: "Rao Asha", skip: "1", limit: "1" },
+    body: { matchProfileName: true },
+  });
+  await AuthUsersService.fetchAuthUser(req, res, next);
+  expect(payload(res).data).toMatchObject({ totalCount: 2, users: [{ firstName: "Asha", lastName: "Rao" }] });
+});
+
 const threeFiles = () =>
   ["a.jpg", "b.jpg", "c.jpg"].map((originalname) => ({
     buffer: Buffer.from("fake-image-data"),

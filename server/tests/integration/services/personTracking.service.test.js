@@ -116,7 +116,9 @@ describe("anonymous Person Movement visits", () => {
       memberId: id(), authorizedChannel: { channels: [secondCamera] },
       permissionConfig: [{ permissionConfig: { logs: { movementLogs: { view: true } } } }],
     };
-    expect((await read(getTrackedPeople, member)).data.cameras).toEqual([{ cameraId: secondCamera, cameraName: "Office" }]);
+    expect((await read(getTrackedPeople, member)).data.cameras).toEqual([
+      { cameraId: secondCamera, cameraName: "Office", nvrId, nvrName: "Main Recorder" },
+    ]);
     const { data } = await read(getTrackedPerson, member);
     expect(data.visits).toHaveLength(1);
     expect(data.snapshotUrl).toBe("");
@@ -134,6 +136,37 @@ describe("anonymous Person Movement visits", () => {
     expect((await read(getTrackedPeople)).data.people[0].totalTrackedSec).toBe(300);
     await NVR.deleteOne({ _id: nvrId });
     expect((await read(getTrackedPerson)).data.visits[0]).toMatchObject({ clippedEnd: true, durationSec: 300, nvrName: "" });
+  });
+
+  it("keeps range metrics across pages and counts repeated visits on the same camera", async () => {
+    const nextDay = "2026-12-08";
+    const nextPerson = nextDay + "-0017";
+    await ingest(event({
+      start: date + "T18:25:00Z", end: date + "T18:32:00Z", status: "closed", snapshotUrl,
+    }));
+    await ingest(event({ status: "closed" }));
+    await ingest(event({ cameraId: secondCamera, status: "closed" }));
+    await ingest(event({
+      personId: nextPerson, personLabel: "Person 18", start: nextDay + "T04:32:00Z",
+      end: nextDay + "T04:33:00Z", status: "closed",
+    }));
+    const query = { startDate: date, date: nextDay, limit: 1 };
+    const first = (await read(getTrackedPeople, { query })).data;
+    expect(first.people.map(person => person.personId)).toEqual([nextPerson]);
+    expect(first).toMatchObject({
+      total: 2,
+      metrics: { visits: 4, trackedSec: 784, camerasVisited: 2, busiestCamera: { name: "Entrance", durationSec: 572 } },
+    });
+    const second = (await read(getTrackedPeople, { query: { ...query, skip: 1 } })).data;
+    expect(second.metrics).toEqual(first.metrics);
+    expect(second.people).toMatchObject([{
+      personId, snapshotUrl, cameraCount: 2, totalTrackedSec: 724, lastSeen: date + "T23:59:59+05:30",
+    }]);
+    const filtered = (await read(getTrackedPeople, { query: { ...query, search: "Person 17" } })).data;
+    expect(filtered).toMatchObject({
+      total: 1,
+      metrics: { visits: 3, trackedSec: 724, camerasVisited: 2, busiestCamera: { name: "Entrance", durationSec: 512 } },
+    });
   });
 
   it("allows full-frame and multiple pixel-coordinate zones and rejects malformed polygons", () => {

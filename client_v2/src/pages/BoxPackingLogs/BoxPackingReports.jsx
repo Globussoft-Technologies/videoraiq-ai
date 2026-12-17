@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import moment from 'moment-timezone';
 import { Boxes, ChevronDown, ChevronUp, Clock, Users } from 'lucide-react';
 import PackingStationSummary from './PackingStationSummary';
@@ -8,6 +8,8 @@ import SnapshotCell from '@/pages/SolderLine/SnapshotCell';
 import SolderPagination, { useSolderPagination } from '@/pages/SolderLine/SolderPagination';
 import { mediaUrl } from '@/lib/format';
 import { downloadBoxPackingPdf, downloadBoxPackingXlsx } from './boxPackingExport';
+import { toast } from 'sonner';
+import { sortRows } from '@/pages/SolderLine/sorting';
 import { formatPackingTotalTime, packingEndTimestamp, packingStats, packingWorkerActivity, packingWorkerCountByStation, packingWorkerStationStats } from './boxPackingData';
 import { buildPackingReportRecords, buildPackingReportStations, REPORT_COLUMNS } from './packingReportData';
 import { usePackingSort } from './PackingSort';
@@ -185,17 +187,18 @@ function ReportTable({ records, type, sorting, resetKey }) {
   </Panel>;
 }
 
-export default function BoxPackingReports({ rows = [], channels = [], range, onRangeChange, today, timezone = 'Asia/Kolkata', timeRange = {}, onTimeRangeChange = () => {} }) {
+export default function BoxPackingReports({ rows = [], channels = [], range, onRangeChange, today, timezone = 'Asia/Kolkata', timeRange = {}, onTimeRangeChange = () => {}, loadReportRows }) {
   const [type, setType] = useState('comparison');
   const [selectedId, setSelectedId] = useState('all');
+  const [downloading, setDownloading] = useState(false);
   const fromTime = timeRange.fromTime || '';
   const toTime = timeRange.toTime || '';
   const timeError = timeRangeError(fromTime, toTime);
-  const filteredRows = useMemo(() => {
-    if (timeError || !fromTime || !toTime) return rows;
+  const filterByTime = useCallback((source) => {
+    if (timeError || !fromTime || !toTime) return source;
     const from = timeToMinutes(fromTime);
     const to = timeToMinutes(toTime);
-    return rows.filter((row) => {
+    return source.filter((row) => {
       const timestamp = packingEndTimestamp(row);
       if (!timestamp) return false;
       const value = moment.tz(timestamp, timezone);
@@ -203,7 +206,8 @@ export default function BoxPackingReports({ rows = [], channels = [], range, onR
       const minutes = value.hours() * 60 + value.minutes();
       return minutes >= from && minutes <= to;
     });
-  }, [rows, fromTime, toTime, timeError, timezone]);
+  }, [timeError, fromTime, toTime, timezone]);
+  const filteredRows = useMemo(() => filterByTime(rows), [filterByTime, rows]);
   const stations = useMemo(() => buildPackingReportStations(filteredRows, channels), [filteredRows, channels]);
   const viewingStations = useMemo(() => [{ id: 'all', name: 'All cameras', nvrName: `${stations.length} camera stations`, workers: packingWorkerActivity(filteredRows).map((worker) => worker.id) }, ...stations], [stations, filteredRows]);
   const selectedIndex = Math.max(0, viewingStations.findIndex((station) => station.id === selectedId));
@@ -211,9 +215,9 @@ export default function BoxPackingReports({ rows = [], channels = [], range, onR
   const selected = selectedStation?.id === 'all' ? null : selectedStation;
   const scope = selected ? selected.name + ' · ' + selected.nvrName : 'All cameras';
   const reportRows = useMemo(() => (selected ? selected.rows : filteredRows).slice().sort((a, b) => new Date(b.time) - new Date(a.time)), [selected, filteredRows]);
-  const stats = packingStats(reportRows);
   const records = useMemo(() => buildPackingReportRecords(reportRows, type, timezone), [reportRows, type, timezone]);
-  const sorting = usePackingSort(records, { key: null, direction: 'asc' }, (record, key) => key === 'Date' ? (record[key] === '—' ? null : moment.tz(record[key], 'DD MMM YYYY', timezone).valueOf()) : record[key]);
+  const sortValue = (record, key) => key === 'Date' ? (record[key] === '—' ? null : moment.tz(record[key], 'DD MMM YYYY', timezone).valueOf()) : record[key];
+  const sorting = usePackingSort(records, { key: null, direction: 'asc' }, sortValue);
   const meta = TYPES.find(([value]) => value === type);
   const periodLabel = rangeLabel(range, timezone);
   const timeLabel = !timeError && fromTime && toTime ? `${fromTime} – ${toTime}` : '';
@@ -221,7 +225,32 @@ export default function BoxPackingReports({ rows = [], channels = [], range, onR
   const exportOptions = {
     title: 'Box Packing Report · ' + meta[1], periodLabel: reportPeriodLabel + ' · ' + scope,
     timezone, filenamePrefix: 'box-packing-' + type + '-report', reportType: type,
-    columns: REPORT_COLUMNS[type], records: sorting.rows,
+    columns: REPORT_COLUMNS[type],
+  };
+  const download = async (format) => {
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      const fullRows = filterByTime(await loadReportRows());
+      const scopedRows = selected
+        ? buildPackingReportStations(fullRows, channels).find(station => station.id === selected.id)?.rows ?? []
+        : fullRows;
+      if (!scopedRows.length) {
+        toast.info('No packing records match this report.');
+        return;
+      }
+      const ordered = [...scopedRows].sort((a, b) => new Date(b.time) - new Date(a.time));
+      const options = {
+        ...exportOptions,
+        records: sortRows(buildPackingReportRecords(ordered, type, timezone), sorting.sort, sortValue),
+      };
+      if (format === 'pdf') await downloadBoxPackingPdf(ordered, packingStats(ordered), options);
+      else await downloadBoxPackingXlsx(ordered, options);
+    } catch {
+      toast.error('Could not download the Box Packing report. Please try again.');
+    } finally {
+      setDownloading(false);
+    }
   };
   const resetKey = JSON.stringify([type, selectedId, range.startDate, range.endDate, fromTime, toTime, sorting.sort]);
   return <>
@@ -248,8 +277,8 @@ export default function BoxPackingReports({ rows = [], channels = [], range, onR
           <div style={{ fontSize: 11, color: 'var(--tx3)' }}>{reportPeriodLabel} · {timezone}</div>
           <div style={{ ...label, marginTop: 4 }}>Download</div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-            <button type="button" disabled={!reportRows.length} onClick={() => downloadBoxPackingPdf(reportRows, stats, exportOptions)} style={{ height: 40, border: 0, borderRadius: 10, color: '#fff', background: 'linear-gradient(135deg, #3b82f6, #a855f7)', cursor: 'pointer' }}>PDF</button>
-            <button type="button" disabled={!reportRows.length} onClick={() => downloadBoxPackingXlsx(reportRows, exportOptions)} style={{ height: 40, border: '1px solid var(--bd2)', borderRadius: 10, color: 'var(--tx)', background: 'var(--bg2)', cursor: 'pointer' }}>Excel</button>
+            <button type="button" disabled={downloading} onClick={() => download('pdf')} style={{ height: 40, border: 0, borderRadius: 10, color: '#fff', background: 'linear-gradient(135deg, #3b82f6, #a855f7)', cursor: 'pointer' }}>PDF</button>
+            <button type="button" disabled={downloading} onClick={() => download('xlsx')} style={{ height: 40, border: '1px solid var(--bd2)', borderRadius: 10, color: 'var(--tx)', background: 'var(--bg2)', cursor: 'pointer' }}>Excel</button>
           </div>
           <BoxPackingAutoEmailReports previewRows={reportRows} periodLabel={reportPeriodLabel + ' · ' + timezone} reportType={type} />
         </Panel>

@@ -260,6 +260,7 @@ class AuthUsersService {
             verified: verifiedBody,
             personIds,
             liveDemoData,
+            matchProfileName,
           } = req.body;
           
           let authorizedChannel = req?.verified?.authorizedChannel?.channels || [];
@@ -371,9 +372,11 @@ class AuthUsersService {
           if (search && search.trim() !== '') {
             const terms = search.trim().split(/\s+/);
             const literalPattern = (value) => new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-            const searchFields = ['userName', 'firstName', 'lastName', 'emp_id', 'email'];
+            const searchFields = matchProfileName === true
+              ? ['userName', 'firstName', 'lastName', 'email']
+              : ['userName', 'firstName', 'lastName', 'emp_id', 'email'];
           
-            const departments = await departmentsModel.find(
+            const departments = matchProfileName === true ? [] : await departmentsModel.find(
               { departmentName: literalPattern(terms.join(' ')), adminId: data?.adminId },
               { _id: 1 },
               { memberId: data?.memberId }

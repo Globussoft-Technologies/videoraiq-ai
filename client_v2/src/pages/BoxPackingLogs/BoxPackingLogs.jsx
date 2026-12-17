@@ -670,6 +670,22 @@ function AnalyticsPanel({ rows, stats }) {
   </div>;
 }
 
+async function loadPackingReportRows({ startDate, endDate, fromTime, toTime }) {
+  const rows = [];
+  const limit = 500;
+  while (true) {
+    const response = await fetchIncidentLogs({
+      endpoint: BOX_PACKING_CONFIG.endpoint, skip: rows.length, limit,
+      startDate, endDate, fromTime, toTime, sortField: 'timeOfIncident', sortOrder: 'desc',
+    });
+    const page = response?.data?.body?.data;
+    if (!Array.isArray(page?.data) || !Number.isInteger(page.totalCount)) throw new Error('Invalid Box Packing report response');
+    if (!page.data.length && rows.length < page.totalCount) throw new Error('Incomplete Box Packing report');
+    rows.push(...page.data.map(apiRowToPackingRow));
+    if (rows.length >= page.totalCount) return rows;
+  }
+}
+
 export default function BoxPackingLogs() {
   const alertLogsLabel = detectionLogLabel(useDetectionDisplayNames(), 'boxPackingLogs', 'Alert Logs');
   const { logs, loading, refresh } = useLogsConfig();
@@ -798,7 +814,7 @@ export default function BoxPackingLogs() {
       <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', flexWrap: 'wrap', minWidth: 0, maxWidth: '100%', gap: 12, padding: '5px 0' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '5px 11px', borderRadius: 999, border: `1px solid ${OK}66`, background: `${OK}1a` }}><span style={{ width: 7, height: 7, borderRadius: '50%', background: OK }} /><span style={{ ...mono, fontSize: 10, fontWeight: 700, letterSpacing: '.1em', color: OK }}>LIVE</span></span><PresetDateRangePicker startDate={startDate} endDate={endDate} maxDate={today} onRangeChange={({ start, end }) => { const nextStart = start ? moment(start).format('YYYY-MM-DD') : ''; const nextEnd = end ? moment(end).format('YYYY-MM-DD') : nextStart; (showAnalytics ? setAnalyticsRange : setDateRange)({ startDate: nextStart, endDate: nextEnd }); }} /></div>
     </div>
     <div style={{ width: '100%', padding: 'clamp(12px, 3vw, 22px)', boxSizing: 'border-box' }}><div style={{ maxWidth: 1560, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 18 }}>
-     {showAlerts ? <BoxPackingAlertLogs rows={dbRows} periodLabel={selectedPeriodLabel} timezone={timezone} timeRange={timeRange} onTimeRangeChange={setTimeRange} startDate={dateRange.startDate} endDate={dateRange.endDate} maxDate={today} onDateRangeChange={({ start, end }) => { const nextStart = start ? moment(start).format('YYYY-MM-DD') : ''; const nextEnd = end ? moment(end).format('YYYY-MM-DD') : nextStart; setDateRange({ startDate: nextStart, endDate: nextEnd }); }} /> : view === 'reports' || isReportsRoute ? <BoxPackingReports rows={dbRows} channels={filteredStreamChannels} range={dateRange} today={today} timezone={timezone} timeRange={timeRange} onTimeRangeChange={setTimeRange} onRangeChange={({ startDate, endDate }) => setDateRange({ startDate, endDate })} /> : <>
+     {showAlerts ? <BoxPackingAlertLogs rows={dbRows} periodLabel={selectedPeriodLabel} timezone={timezone} timeRange={timeRange} onTimeRangeChange={setTimeRange} startDate={dateRange.startDate} endDate={dateRange.endDate} maxDate={today} onDateRangeChange={({ start, end }) => { const nextStart = start ? moment(start).format('YYYY-MM-DD') : ''; const nextEnd = end ? moment(end).format('YYYY-MM-DD') : nextStart; setDateRange({ startDate: nextStart, endDate: nextEnd }); }} /> : view === 'reports' || isReportsRoute ? <BoxPackingReports loadReportRows={() => loadPackingReportRows({ startDate, endDate, fromTime, toTime })} rows={dbRows} channels={filteredStreamChannels} range={dateRange} today={today} timezone={timezone} timeRange={timeRange} onTimeRangeChange={setTimeRange} onRangeChange={({ startDate, endDate }) => setDateRange({ startDate, endDate })} /> : <>
      {!showAnalytics && <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}><span style={{ fontFamily: 'var(--disp)', fontWeight: 700, fontSize: 21 }}>Box Packing Overview</span><span style={{ fontSize: 12.5, color: 'var(--tx3)' }}>Completed packing activity, box counts and confirmation evidence</span></div>}
      {view === 'overview' ? <PackingOverview rows={dbRows} streamChannels={filteredStreamChannels} activeCameraIndex={activeCameraIndex} setActiveCameraIndex={setActiveCameraIndex} dateRange={dateRange} onOpenAlerts={() => { setView('alerts'); navigate('/box-packing/alerts'); }} /> : null}
      {showAnalytics && view === 'analytics' ? <>
