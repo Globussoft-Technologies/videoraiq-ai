@@ -115,6 +115,7 @@ const MachinePersonAbsenceIncident = Incident.discriminator('machinePersonAbsenc
 
 const potentialTheftSchema = new Schema({
   adminId: { type: Schema.Types.ObjectId, required: true },
+  detectionName: String,
   zoneName: String,
   personId: { type: String, required: true },
   personLabel: String,

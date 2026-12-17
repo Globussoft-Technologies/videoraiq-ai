@@ -34,6 +34,9 @@ import {
 } from "../../../utils/vehicleTagging.js";
 import {
   ALERT_FEED_EXCLUDED_TYPES,
+  PERSON_INTELLIGENCE,
+  PERSON_INTELLIGENCE_DETECTOR,
+  PERSON_TRACKING_WITHOUT_FACE_AUTH,
   isDoorAccessIncident,
   DOOR_ACCESS_UNAUTHORIZED_NAMES,
   doorAccessTypeForIncident,
@@ -45,6 +48,12 @@ import {
   TYPE_MAP,
 } from "../../../constants/detectionTypes.js";
 import { deleteMediaV2 as deleteMedia, mediaExistsV2 as mediaExists } from "../adminStorage/mediaStorage.v2.js";
+import {
+  canDeleteLinkedMovementIncidents,
+  deleteLinkedIntelligenceVisits,
+  linkedIntelligenceIncidents,
+} from "../movement/personIntelligence.model.js";
+import { deleteLinkedTrackedVisits, linkedTrackedIncidents } from "../movement/personTracking.model.js";
 import { getRequestTimezone } from "../../../utils/timezone.js";
 import { getPersonCountAnalytics } from "./personCountAnalytics.js";
 import { solderPanelCounts } from "../../../utils/solderPanelCounts.js";
@@ -941,7 +950,10 @@ class IncidentsService {
         ...req.body,
         userId,
         timeOfIncident: currentTime,
-        ...(isPotentialTheft && { playBackTime: req.body.playbackStart ?? req.body.pickupTime }),
+        ...(isPotentialTheft && {
+          playBackTime: req.body.playbackStart ?? req.body.pickupTime,
+          detectionName: PERSON_TRACKING_WITHOUT_FACE_AUTH,
+        }),
       });
 
       if (incidentType === "countPersons" || incidentType === "countVehicles") {
@@ -1790,6 +1802,16 @@ class IncidentsService {
 
       //Default Incident Type Filter
       if (Array.isArray(incidentTypeFilter) && incidentTypeFilter.length > 0) {
+        // Older movement incidents have no detector tag. Keep matching them
+        // by incident type, while excluding explicitly tagged mismatches.
+        const movementDetectorFilters = [
+          ["potentialTheft", PERSON_TRACKING_WITHOUT_FACE_AUTH],
+          [PERSON_INTELLIGENCE, PERSON_INTELLIGENCE_DETECTOR],
+        ].filter(([type]) => incidentTypeFilter.includes(type)).map(([type, detector]) => ({
+          incidentType: type,
+          detectionName: { $exists: true, $nin: [null, "", detector] },
+        }));
+        if (movementDetectorFilters.length) matchStage.$nor = movementDetectorFilters;
         const wantsAuthorizedAccess = incidentTypeFilter.includes("authorizedAccess");
         const wantsUnauthorizedDoorAccess = incidentTypeFilter.includes("doorAccessUnauthorized");
         const wantsIntrusion = incidentTypeFilter.includes("incidentCenterIntrusion");
@@ -2395,6 +2417,11 @@ class IncidentsService {
       if (incident.undeletable) {
         return res.status(403).json(Response.accessDeniedResp("Sample incidents can't be deleted"));
       }
+      const linked = linkedIntelligenceIncidents([incident]);
+      const tracked = linkedTrackedIncidents([incident]);
+      if (!canDeleteLinkedMovementIncidents(req, [...linked, ...tracked])) {
+        return res.status(403).json(Response.accessDeniedResp("You cannot delete this movement incident"));
+      }
 
       if (incident.Image?.trim()) {
         if (incident.Image.includes("..")) {
@@ -2421,6 +2448,8 @@ class IncidentsService {
         }
       }
 
+      await deleteLinkedIntelligenceVisits(linked);
+      await deleteLinkedTrackedVisits(tracked, req.verified?.userData?.memberId ? req.verified.authorizedChannel?.channels || [] : null);
       await Incident.findByIdAndDelete(incidentId);
 
       return res
@@ -2442,7 +2471,8 @@ class IncidentsService {
           message: "Invalid incident IDs",
         });
       }
-      const incidents = await Incident.find({ _id: { $in: incidentIds } }).select("_id Image undeletable").lean();
+      const incidents = await Incident.find({ _id: { $in: incidentIds } })
+        .select("_id Image undeletable incidentType adminId visitId channelId personId pickupTime exitTime").lean();
       if (!incidents || incidents.length !== incidentIds.length) {
         return res.status(404).json({
           status: "failed",
@@ -2455,6 +2485,11 @@ class IncidentsService {
       if (!deletable.length) {
         return res.status(403).json(Response.accessDeniedResp("Sample incidents can't be deleted"));
       }
+      const linked = linkedIntelligenceIncidents(deletable);
+      const tracked = linkedTrackedIncidents(deletable);
+      if (!canDeleteLinkedMovementIncidents(req, [...linked, ...tracked])) {
+        return res.status(403).json(Response.accessDeniedResp("You cannot delete these movement incidents"));
+      }
       const images = [...new Set(deletable.map(incident => incident.Image).filter(image => image?.trim()))];
       if (images.some(image => image.includes(".."))) {
         return res.status(400).json({
@@ -2463,6 +2498,8 @@ class IncidentsService {
         });
       }
 
+      await deleteLinkedIntelligenceVisits(linked);
+      await deleteLinkedTrackedVisits(tracked, req.verified?.userData?.memberId ? req.verified.authorizedChannel?.channels || [] : null);
       await Incident.deleteMany({ _id: { $in: deletable.map((incident) => incident._id) } });
       if (images.length) {
         // Storage may be slow or unavailable. The database deletion has already

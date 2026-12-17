@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { PERSON_INTELLIGENCE } from "../../../constants/detectionTypes.js";
 
 const visitSchema = new mongoose.Schema({
   adminId: { type: mongoose.Schema.Types.ObjectId, required: true },
@@ -39,6 +40,32 @@ mergeSchema.index({ adminId: 1, fromUserId: 1 }, { unique: true });
 
 export const IntelligenceVisit = mongoose.model("PersonIntelligenceVisit", visitSchema);
 export const IntelligenceMerge = mongoose.model("PersonIntelligenceMerge", mergeSchema);
+
+export function linkedIntelligenceIncidents(incidents) {
+  return incidents.filter(incident =>
+    incident.incidentType === PERSON_INTELLIGENCE && incident.adminId && incident.visitId
+  );
+}
+
+export function canDeleteLinkedMovementIncidents(req, incidents) {
+  const user = req.verified?.userData;
+  const channels = user?.memberId ? new Set((req.verified.authorizedChannel?.channels || []).map(String)) : null;
+  return incidents.every(incident =>
+    String(user?.adminId) === String(incident.adminId) && (!channels || channels.has(String(incident.channelId)))
+  );
+}
+
+// Keep only the visit key so later deliveries cannot recreate a deleted sighting.
+export async function deleteLinkedIntelligenceVisits(incidents) {
+  if (!incidents.length) return;
+  await IntelligenceVisit.bulkWrite(incidents.map(({ adminId, visitId }) => ({
+    replaceOne: {
+      filter: { adminId, visitId },
+      replacement: { adminId, visitId, status: "deleted" },
+      upsert: true,
+    },
+  })));
+}
 
 const deletionSchema = new mongoose.Schema({
   adminId: { type: mongoose.Schema.Types.ObjectId, required: true },

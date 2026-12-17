@@ -56,6 +56,13 @@ import {
   CarModelDetectionIncident
 } from "./incidents.model.js";
 import { deleteMedia } from "../../../utils/mediaStorage.js";
+import {
+  canDeleteLinkedMovementIncidents,
+  deleteLinkedIntelligenceVisits,
+  linkedIntelligenceIncidents,
+} from "../../v2/movement/personIntelligence.model.js";
+import { deleteLinkedTrackedVisits, linkedTrackedIncidents } from "../../v2/movement/personTracking.model.js";
+
 const modelMap = {
   countPersons: CountPersonIncident,
   countVehicles: CountVehiclesIncident,
@@ -1402,6 +1409,11 @@ class IncidentsService {
       if (incident.undeletable) {
         return res.status(403).json(Response.accessDeniedResp("Sample incidents can't be deleted"));
       }
+      const linked = linkedIntelligenceIncidents([incident]);
+      const tracked = linkedTrackedIncidents([incident]);
+      if (!canDeleteLinkedMovementIncidents(req, [...linked, ...tracked])) {
+        return res.status(403).json(Response.accessDeniedResp("You cannot delete this movement incident"));
+      }
 
       if (incident.Image?.trim()) {
         if (incident.Image.includes("..")) {
@@ -1435,6 +1447,8 @@ class IncidentsService {
         }
       }
 
+      await deleteLinkedIntelligenceVisits(linked);
+      await deleteLinkedTrackedVisits(tracked, req.verified?.userData?.memberId ? req.verified.authorizedChannel?.channels || [] : null);
       await Incident.findByIdAndDelete(incidentId);
 
       return res
@@ -1470,6 +1484,11 @@ class IncidentsService {
       if (!deletable.length) {
         return res.status(403).json(Response.accessDeniedResp("Sample incidents can't be deleted"));
       }
+      const linked = linkedIntelligenceIncidents(deletable);
+      const tracked = linkedTrackedIncidents(deletable);
+      if (!canDeleteLinkedMovementIncidents(req, [...linked, ...tracked])) {
+        return res.status(403).json(Response.accessDeniedResp("You cannot delete these movement incidents"));
+      }
       for (const incident of deletable) {
         if (incident.Image?.trim()) {
           if (incident.Image.includes("..")) {
@@ -1495,6 +1514,8 @@ class IncidentsService {
           }
         }
       }
+      await deleteLinkedIntelligenceVisits(linked);
+      await deleteLinkedTrackedVisits(tracked, req.verified?.userData?.memberId ? req.verified.authorizedChannel?.channels || [] : null);
       await Incident.deleteMany({ _id: { $in: deletable.map((incident) => incident._id) } });
       return res.status(200).json({
         status: "success",

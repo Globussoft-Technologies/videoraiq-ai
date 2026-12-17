@@ -1,11 +1,11 @@
-﻿import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import moment from 'moment-timezone';
-import { Activity, Check, ChevronDown, ChevronUp, ShieldAlert, Video } from 'lucide-react';
+import { Activity, Check, ShieldAlert, Video } from 'lucide-react';
 import { cameraName, nvrName } from './doorAccessFiles';
 import DoorAccessExplorer from './DoorAccessExplorer';
 
 const number = new Intl.NumberFormat();
-const cameraChartColors = ['#6366f1', '#06b6d4', '#f59e0b', '#ec4899', '#10b981', '#3b82f6', '#8b5cf6', '#f97316'];
+const cameraChartColors = ['#2563eb', '#a855f7', '#0891b2', '#d97706', '#db2777', '#4f46e5', '#0d9488', '#c2410c'];
 const card = 'min-w-0 rounded-2xl border border-[var(--bd)] bg-[var(--bg1solid)] p-4 shadow-sm';
 const muted = 'text-[var(--tx2)]';
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500';
@@ -206,7 +206,6 @@ function EventMix({ counts, total }) {
 }
 
 function CameraIncidents({ authorized, unauthorized }) {
-  const [showAllCameras, setShowAllCameras] = useState(false);
   const cameras = new Map();
   const series = [{ type: 'authorized', rows: authorized }, { type: 'unauthorized', rows: unauthorized }];
   for (const { type, rows } of series) {
@@ -237,9 +236,9 @@ function CameraIncidents({ authorized, unauthorized }) {
     : 'var(--bg2)';
 
   return <section aria-label="Camera-wise incidents" className="min-w-0 overflow-hidden rounded-2xl border border-[var(--bd)] bg-[var(--bg1solid)] shadow-sm lg:col-span-12">
-    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-500/10 bg-linear-to-r from-indigo-500/10 via-cyan-500/5 to-transparent px-5 py-4">
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-500/15 bg-linear-to-r from-blue-500/10 via-sky-500/5 to-transparent px-4 py-4 sm:px-5">
       <div className="flex min-w-0 items-center gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-linear-to-br from-indigo-600 to-cyan-500 text-white shadow-sm shadow-indigo-600/20">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-linear-to-br from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/25">
           <Video size={19} aria-hidden="true" />
         </span>
         <div className="min-w-0">
@@ -247,60 +246,64 @@ function CameraIncidents({ authorized, unauthorized }) {
           <p className={`mt-0.5 text-xs ${muted}`}>Access activity and outcomes grouped by camera</p>
         </div>
       </div>
-      <span className="inline-flex shrink-0 items-center gap-2 rounded-full border border-indigo-500/20 bg-[var(--bg1solid)] px-3 py-1.5 text-xs font-semibold text-indigo-800 shadow-sm dark:text-indigo-200">
-        <span aria-hidden="true" className="size-2 rounded-full bg-indigo-500" />
+      <span className="inline-flex shrink-0 items-center gap-2 rounded-full border border-blue-500/20 bg-blue-500/10 px-3 py-1.5 text-xs font-semibold text-blue-800 dark:text-blue-200">
+        <span aria-hidden="true" className="size-2 rounded-full bg-blue-500" />
         {number.format(ranked.length)} active {ranked.length === 1 ? 'camera' : 'cameras'}
       </span>
     </header>
-    {ranked.length ? <div className="grid gap-5 p-4 sm:p-5 md:grid-cols-[minmax(190px,0.8fr)_minmax(0,2fr)] md:gap-6">
-      <section aria-label="Overall event totals" className="flex flex-col items-center justify-center border-b border-[var(--bd)] pb-5 md:border-b-0 md:border-r md:pb-0 md:pr-6">
+    {ranked.length ? <div className="grid items-start gap-4 p-4 sm:p-5 md:grid-cols-[minmax(220px,1fr)_minmax(0,3fr)]">
+      <section aria-label="Overall event totals" className="flex min-w-0 flex-col items-center rounded-2xl border border-blue-500/15 bg-linear-to-br from-blue-500/10 via-indigo-500/5 to-transparent p-4">
         <div role="img" aria-label={`${number.format(totals.total)} total logs across ${number.format(ranked.length)} cameras`}
-          className="grid size-44 shrink-0 place-items-center rounded-full p-4" style={{ background: donut }}>
-          <div className="grid size-full content-center rounded-full bg-[var(--bg1solid)] text-center shadow-inner">
+          className="grid aspect-square w-full max-w-44 shrink-0 place-items-center rounded-full p-3 shadow-sm shadow-blue-600/15" style={{ background: donut }}>
+          <div className="grid size-full content-center rounded-full bg-[var(--bg1solid)] text-center ring-4 ring-inset ring-blue-500/5">
             <strong className="text-3xl font-extrabold leading-none tabular-nums">{number.format(totals.total)}</strong>
-            <span className={`mt-1 text-xs ${muted}`}>Total Logs</span>
+            <span className={`mt-1 text-xs ${muted}`}>Total logs</span>
           </div>
         </div>
-        <ul aria-label="Logs by camera" className={`mt-4 w-full max-w-xs space-y-1.5 pr-1 text-xs tabular-nums ${showAllCameras ? 'max-h-40 overflow-y-auto' : ''}`}>
-          {cameraSegments.slice(0, showAllCameras ? undefined : 3).map(camera => <li key={camera.key} className="flex items-center justify-between gap-2">
+        <ul aria-label="Logs by camera" tabIndex={0}
+          className={`mt-4 max-h-40 w-full space-y-1.5 overflow-y-auto rounded-lg text-xs tabular-nums ${focus}`}>
+          {cameraSegments.map(camera => <li key={camera.key} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg1solid)] px-2.5 py-2">
             <span className="flex min-w-0 items-center gap-2">
               <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: camera.color }} />
-              <span className="truncate">{camera.name}</span>
+              <span className="truncate" title={camera.name}>{camera.name}</span>
             </span>
             <strong className="shrink-0">{number.format(camera.total)} <span className={`font-normal ${muted}`}>({percent(camera.total, totals.total).toFixed(1)}%)</span></strong>
           </li>)}
         </ul>
-        {ranked.length > 3 && <button type="button" aria-expanded={showAllCameras} onClick={() => setShowAllCameras(value => !value)}
-          className="mt-2 inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-500/10 dark:text-indigo-300">
-          {showAllCameras ? <>Show fewer <ChevronUp size={14} aria-hidden="true" /></>
-            : <>Show all {number.format(ranked.length)} cameras <ChevronDown size={14} aria-hidden="true" /></>}
-        </button>}
       </section>
-      <section className="min-w-0">
-        <ul aria-label="Camera incident breakdown" className="min-w-0 max-h-[60vh] overflow-y-scroll overscroll-contain pr-2 md:max-h-80">
-        {ranked.map(camera => <li key={camera.key} className="flex min-w-0 gap-3 border-b border-[var(--bd)] py-4 last:border-b-0 first:pt-1">
-          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-violet-500/10 text-violet-700 dark:text-violet-300"><Video size={20} aria-hidden="true" /></span>
+      <section aria-label="Camera incident breakdown" tabIndex={0}
+        className={`min-w-0 max-h-[60vh] overflow-y-scroll overscroll-contain rounded-xl [scrollbar-color:var(--tx2)_var(--bg2)] [scrollbar-gutter:stable] [scrollbar-width:thin] md:max-h-96 ${focus}`}>
+        <ul className="space-y-2.5 pr-2">
+        {cameraSegments.map(camera => <li key={camera.key}
+          className="flex min-w-0 gap-3 rounded-2xl border border-[var(--bd)] bg-linear-to-br from-[var(--bg2)] to-[var(--bg1solid)] p-3 sm:p-4"
+          style={{ borderInlineStartColor: camera.color, borderInlineStartWidth: 3 }}>
+          <span className="hidden size-10 shrink-0 place-items-center rounded-xl bg-[var(--bg1solid)] ring-1 ring-inset ring-[var(--bd)] sm:grid">
+            <Video size={18} color={camera.color} aria-hidden="true" />
+          </span>
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <h3 className="truncate text-sm font-bold">{camera.name}</h3>
+                <h3 className="truncate text-sm font-bold" title={camera.name}>{camera.name}</h3>
                 <p className={`mt-0.5 truncate text-xs ${muted}`}>{camera.nvr || 'NVR unavailable'}</p>
               </div>
-              <strong aria-label={`${number.format(camera.total)} total events`} className="shrink-0 text-lg font-extrabold tabular-nums">{number.format(camera.total)}</strong>
+              <div className="shrink-0 text-right">
+                <strong className="block text-xl font-extrabold leading-none tracking-tight">{number.format(camera.total)}</strong>
+                <span className={`mt-0.5 block text-xs ${muted}`}>Total events</span>
+              </div>
             </div>
             <div aria-label={`${number.format(camera.total)} events: ${number.format(camera.authorized)} authorized, ${number.format(camera.unauthorized)} unauthorized`} role="img"
-              className="mt-3 flex h-3 overflow-hidden rounded-full bg-[var(--bg2)] p-px shadow-inner ring-1 ring-inset ring-[var(--bd)]">
-              {camera.authorized > 0 && <span className="h-full rounded-l-full bg-linear-to-r from-emerald-400 to-teal-500 shadow-sm" style={{ width: `${percent(camera.authorized, camera.total)}%` }} />}
-              {camera.unauthorized > 0 && <span className={`h-full bg-linear-to-r from-rose-400 to-pink-500 shadow-sm ${camera.authorized ? 'rounded-r-full' : 'rounded-full'}`} style={{ width: `${percent(camera.unauthorized, camera.total)}%` }} />}
+              className="mt-3 flex h-2 overflow-hidden rounded-full">
+              {camera.authorized > 0 && <span className="h-full bg-linear-to-r from-emerald-500 to-teal-600" style={{ width: `${percent(camera.authorized, camera.total)}%` }} />}
+              {camera.unauthorized > 0 && <span className="h-full bg-linear-to-r from-orange-500 to-rose-600" style={{ width: `${percent(camera.unauthorized, camera.total)}%` }} />}
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] tabular-nums">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-600/15 bg-teal-500/10 px-2 py-1 text-teal-800 dark:text-teal-200">
-                <span aria-hidden="true" className="size-2 rounded-full bg-teal-500" />
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-500/25 bg-linear-to-r from-emerald-500/15 to-teal-600/15 px-2 py-1 text-teal-800 dark:text-teal-200">
+                <span aria-hidden="true" className="size-2 rounded-full bg-linear-to-r from-emerald-500 to-teal-600" />
                 <span className="font-medium">Authorized</span><strong>{number.format(camera.authorized)}</strong>
                 {camera.authorized > 0 && <span className="opacity-75">({percent(camera.authorized, camera.total).toFixed(2)}%)</span>}
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-600/15 bg-rose-500/10 px-2 py-1 text-rose-800 dark:text-rose-200">
-                <span aria-hidden="true" className="size-2 rounded-full bg-rose-500" />
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/25 bg-linear-to-r from-orange-500/15 to-rose-600/15 px-2 py-1 text-rose-800 dark:text-rose-200">
+                <span aria-hidden="true" className="size-2 rounded-full bg-linear-to-r from-orange-500 to-rose-600" />
                 <span className="font-medium">Unauthorized</span><strong>{number.format(camera.unauthorized)}</strong>
                 {camera.unauthorized > 0 && <span className="opacity-75">({percent(camera.unauthorized, camera.total).toFixed(2)}%)</span>}
               </span>

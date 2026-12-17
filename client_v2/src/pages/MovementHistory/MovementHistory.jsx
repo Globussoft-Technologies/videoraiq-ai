@@ -16,6 +16,7 @@ import { ANONYMOUS_TRACKING, FACE_TRACKING, PERSON_INTELLIGENCE, TRACKING_MODES 
 import { formatDuration } from './movementHistoryFormat';
 import CameraJourney, { AnonymousCameraJourney, snapshotEmployeeKey } from './CameraJourney';
 import PersonIntelligenceSearch from './PersonIntelligenceSearch';
+import './movementHistory.css';
 import AnonymousPeople, { PersonVisits } from './AnonymousPeople';
 import ImagePreviewModal from '@/pages/ANPRLogs/components/ImagePreviewModal';
 import { useTheme } from '@/theme/ThemeContext';
@@ -102,7 +103,7 @@ const CAMERA_JOURNEY_VIEWS = [
   { id: 'snapshots', label: 'Camera journey', light: ['#0f8f83', '#ee9232', '#9147d6', '#2563a8', '#c0407a'], dark: ['#32d6c9', '#fbbf24', '#b198ff', '#60a5fa', '#f472b6'] },
 ];
 const HISTORY_TRACKING_MODES = [...TRACKING_MODES, { value: PERSON_INTELLIGENCE, label: 'Person Intelligence' }];
-const sightingColumns = 'lg:grid-cols-[56px_minmax(0,1.5fr)_minmax(0,1fr)_76px] lg:gap-4';
+const sightingColumns = 'px-3 sm:px-4 lg:grid-cols-[56px_minmax(0,1.5fr)_minmax(0,1fr)_76px] lg:gap-4';
 const surface = 'border border-[#e4dcfa] bg-white/80 shadow-[0_10px_30px_-14px_#5a32c859] dark:border-[#263653] dark:bg-[#111c35] dark:shadow-[0_10px_30px_-14px_#000]';
 const pill = 'inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-full border px-4 py-2 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500';
 
@@ -297,7 +298,8 @@ export default function MovementHistory() {
   const intelligence = mode === PERSON_INTELLIGENCE;
   const [photoMatch, setPhotoMatch] = useState(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const activeMatch = intelligence ? photoMatch : null;
+  const activeMatch = intelligence && photoMatch?.status === 'found' ? photoMatch : null;
+  const photoSearchEmpty = intelligence && (photoMatch?.status === 'not_found' || photoMatch?.status === 'no_person_in_image');
   const clearLinkedPerson = () => {
     if (!hasLinkedPerson) return;
     setSearchParams(previous => {
@@ -359,7 +361,7 @@ export default function MovementHistory() {
         const data = unwrap(await api.get('/person-intelligence', {
           params: {
             userId: selectedId || undefined, tz: displayTimezone,
-            from: activeMatch ? undefined : startDate, to: activeMatch ? undefined : endDate,
+            from: startDate, to: endDate,
           },
           signal: request.signal,
           timeout: MOVEMENT_REQUEST_TIMEOUT_MS,
@@ -418,6 +420,7 @@ export default function MovementHistory() {
   const cameras = data?.timePerCamera || [];
   const matchedVisitIds = new Set(activeMatch?.visits.map(visit => visit.visitId));
   const allVisits = (data?.visits || []).filter(visit => activeMatch?.person.matchedBy !== 'appearance' || matchedVisitIds.has(visit.visitId));
+  const matchedName = activeMatch && (allVisits[0]?.employeeName || activeMatch.person.personName);
   const [cameraSearch, setCameraSearch] = useState('');
   const employeeTotals = new Map();
   for (const visit of allVisits) {
@@ -441,20 +444,20 @@ export default function MovementHistory() {
   const cameraOptions = new Map(nvrVisits.filter(visit => visit.cameraId != null).map(visit => [String(visit.cameraId), visit.cameraName]));
   const activeFilterCount = nvrFilter.length + cameraFilter.length;
   const query = searchQuery.trim().toLocaleLowerCase();
+  const searchTerms = query.split(/\s+/).filter(Boolean);
+  const personName = visit => visit.employeeName || data?.personName || (intelligence ? visit.employeeId : employeeName(employee));
   const hasActiveFilters = hasLinkedPerson || startDate !== today || endDate !== today ||
     (anonymous ? anonymousFiltersActive : Boolean(query || employee || activeFilterCount));
   const visits = (activeMatch ? allVisits : nvrVisits).filter(visit => {
+    if (photoSearchEmpty) return false;
     if (activeMatch) return true;
     if (cameraFilter.length && !cameraFilter.includes(String(visit.cameraId))) return false;
-    if (!query) return true;
-    return [
-      visit.employeeName || data?.personName || employeeName(employee),
-      visit.nvrName,
-      visit.cameraName,
-      visit.source === 'FACE' ? 'Face' : 'Appearance',
-    ].some(value => String(value ?? '').toLocaleLowerCase().includes(query));
+    if (!searchTerms.length) return true;
+    const identity = [personName(visit), visit.employeeId, selectedId].filter(Boolean).join(' ').toLocaleLowerCase();
+    return searchTerms.every(term => identity.includes(term));
   });
-  const isEmpty = !anonymous && status === 'ready' && visits.length === 0;
+  const logStatus = photoSearchEmpty ? 'ready' : status;
+  const isEmpty = !anonymous && logStatus === 'ready' && visits.length === 0;
   const groupedVisits = new Map();
   for (const visit of [...visits].sort((a, b) => Date.parse(a.start) - Date.parse(b.start))) {
     const key = visit.employeeId || selectedId || visit.employeeName || visit.visitId;
@@ -469,7 +472,8 @@ export default function MovementHistory() {
   const pageCount = Math.max(1, Math.ceil(firstVisits.length / rowsPerPage));
   const visiblePage = Math.min(page, pageCount - 1);
   const orderedVisits = firstVisits;
-  const rangeLabel = activeMatch ? 'Photo search' : startDate === endDate ? moment(startDate).format('DD MMM YYYY') : `${moment(startDate).format('DD MMM YYYY')} – ${moment(endDate).format('DD MMM YYYY')}`;
+  const dateRangeLabel = startDate === endDate ? moment(startDate).format('DD MMM YYYY') : `${moment(startDate).format('DD MMM YYYY')} – ${moment(endDate).format('DD MMM YYYY')}`;
+  const rangeLabel = activeMatch ? 'Photo search' : dateRangeLabel;
   const timePattern = startDate === endDate && !activeMatch ? 'h:mm:ss A' : 'DD MMM YYYY, h:mm:ss A';
   const exportLogs = async format => {
     setExporting(true);
@@ -719,13 +723,13 @@ export default function MovementHistory() {
               { label: 'Cameras visited', value: cameras.length, caption: 'Cameras with recorded activity', Icon: Video, tone: 'from-white to-[#fff7ed] border-orange-100 border-t-orange-400 dark:from-[#111c35] dark:to-[#35271f] dark:border-[#263653] dark:border-t-amber-500', ink: 'text-orange-800 dark:text-amber-200', tint: 'bg-orange-100 text-orange-700 dark:bg-amber-400/15 dark:text-amber-300' },
               { label: 'Busiest camera', value: busiestCamera ? formatDuration(busiestCamera.totalSec, { showSeconds: true }) : '—', caption: busiestCamera ? `${busiestCamera.cameraName} · ${cameraShare}% of tracked time` : 'No camera activity', Icon: Video, tone: 'from-white to-[#ecfdf5] border-emerald-100 border-t-emerald-400 dark:from-[#111c35] dark:to-[#142e30] dark:border-[#263653] dark:border-t-emerald-500', ink: 'text-emerald-800 dark:text-emerald-200', tint: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300' },
               { label: 'Most time on camera', value: topEmployee ? formatDuration(topEmployee.duration, { showSeconds: true }) : '—', caption: topEmployee ? `${topEmployee.name} · ${topEmployee.sightings} ${topEmployee.sightings === 1 ? 'sighting' : 'sightings'}` : 'No employee sightings', Icon: Clock3, tone: 'from-white to-[#f5f0ff] border-violet-100 border-t-violet-500 dark:from-[#111c35] dark:to-[#281e47] dark:border-[#263653] dark:border-t-violet-500', ink: 'text-violet-800 dark:text-violet-200', tint: 'bg-violet-100 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300' },
-            ].map(({ label, value, caption, Icon, tint, tone, ink }) => (
-              <div key={label} className={`min-w-0 rounded-[20px] border border-t-2 bg-gradient-to-br p-4 shadow-sm ${tone}`}>
+            ].map(({ label, value, caption, Icon, tint, tone, ink }, index) => (
+              <div key={label} style={{ '--movement-entry-delay': `${index * 45}ms` }} className={`movement-entry relative isolate min-w-0 rounded-[20px] border border-t-2 bg-gradient-to-br p-5 shadow-sm transition-shadow hover:shadow-md ${tone}`}>
                 <div className="flex items-start justify-between gap-2">
-                  <h2 className="pt-1 text-sm font-semibold text-[#6b6590] dark:text-[#94a3b8]">{label}</h2>
+                  <h2 className="pt-1 text-sm font-bold text-[#51496e] dark:text-[#becae0]">{label}</h2>
                   <span className={`grid size-[42px] shrink-0 place-items-center rounded-xl ring-1 ring-inset ring-current/10 ${tint}`}><Icon size={20} aria-hidden="true" /></span>
                 </div>
-                <strong className={`block text-[30px] leading-tight font-extrabold tracking-tight tabular-nums ${ink}`}>{status === 'ready' ? value : '—'}</strong>
+                <strong className={`mt-2 block text-[32px] leading-none font-extrabold tracking-tight tabular-nums ${ink}`}>{status === 'ready' ? value : '—'}</strong>
                 <p className="mt-1 break-words text-xs text-[#6b6590] dark:text-[#94a3b8]">{status === 'ready' ? caption : '\u00a0'}</p>
                 {label === 'Cameras visited' && cameras.length > 0 && (
                   <Popover onOpenChange={open => { if (!open) setCameraSearch(''); }}>
@@ -759,16 +763,23 @@ export default function MovementHistory() {
           <div className="flex min-w-0 flex-wrap items-center gap-3">
             {anonymous && !hasLinkedPerson && <div ref={setAnonymousSearchTarget} />}
             {!anonymous && !activeMatch && (
-              <div className="flex h-10 w-56 max-w-full items-center gap-2 rounded-full border border-[#e4dcfa] bg-white/80 px-4 focus-within:border-violet-500 dark:border-[#263653] dark:bg-[#111c35]">
-                <Search size={15} className="shrink-0 text-[var(--tx3)]" aria-hidden="true" />
+              <div role="search" aria-label="Movement history" className="flex h-12 w-full items-center gap-2 rounded-xl border border-violet-200 bg-white px-2.5 shadow-sm transition-shadow focus-within:border-violet-500 focus-within:ring-2 focus-within:ring-violet-500/20 sm:w-72 dark:border-[#354566] dark:bg-[#111c35]">
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-200"><Search size={16} aria-hidden="true" /></span>
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={event => { setSearchQuery(event.target.value); setPage(0); }}
-                  aria-label="Search movement logs"
-                  placeholder={intelligence ? 'Search people...' : 'Search employee...'}
-                  className="w-full min-w-0 bg-transparent text-xs text-[var(--tx)] outline-none placeholder:text-[var(--tx3)]"
+                  aria-label={intelligence ? 'Find people by name or ID' : 'Find employees by name or ID'}
+                  placeholder={intelligence ? 'Find people by name or ID' : 'Find employees by name or ID'}
+                  className="movement-person-search w-full min-w-0 bg-transparent text-sm text-[var(--tx)] outline-none placeholder:text-[var(--tx3)]"
                 />
+                {searchQuery && (
+                  <button type="button" aria-label="Clear people search" onClick={event => {
+                    event.currentTarget.previousElementSibling.focus();
+                    setSearchQuery('');
+                    setPage(0);
+                  }} className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-[var(--tx2)] hover:bg-violet-100 focus-visible:outline-2 focus-visible:outline-violet-500 dark:hover:bg-violet-500/20"><X size={16} aria-hidden="true" /></button>
+                )}
               </div>
             )}
             <fieldset>
@@ -802,6 +813,9 @@ export default function MovementHistory() {
           </div>
             {intelligence && <PersonIntelligenceSearch key={`${startDate}:${endDate}`}
               from={startDate} to={endDate} feedbackTarget={photoFeedbackTarget} match={activeMatch}
+              matchedName={matchedName}
+              movementStatus={status}
+              hasSightings={visits.length > 0}
               onMatch={match => { setPhotoMatch(match); setPage(0); }} />}
             {hasActiveFilters && !activeMatch && <button type="button" className={`inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 ${anonymous ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 focus-visible:outline-blue-500 dark:border-blue-400/35 dark:bg-blue-950/40 dark:text-blue-200 dark:hover:bg-blue-900/50' : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 focus-visible:outline-rose-500 dark:border-rose-400/35 dark:bg-rose-950/40 dark:text-rose-200 dark:hover:bg-rose-900/50'}`} onClick={() => {
               clearLinkedPerson();
@@ -875,11 +889,11 @@ export default function MovementHistory() {
           <header className="mb-3 flex flex-wrap items-center gap-2.5">
             <Users size={22} className="text-[#7c3aed] dark:text-[#a78bfa]" aria-hidden="true" />
             <h2 id="movement-employee-title" className="text-[19px] font-extrabold">Movement log</h2>
-            {status === 'ready' && (
-              <span className="rounded-full bg-[#efe5ff] px-3 py-1 text-xs font-bold text-[#7a2fdc] dark:bg-[#1c2a4d] dark:text-[#c4b5fd]">
+            <span role="status" className="empty:hidden rounded-full bg-[#efe5ff] px-3 py-1 text-xs font-bold text-[#7a2fdc] dark:bg-[#1c2a4d] dark:text-[#c4b5fd]">
+              {logStatus === 'ready' && <>{query && !activeMatch && !photoSearchEmpty && `${groupedVisits.size} ${groupedVisits.size === 1 ? 'person' : 'people'} · `}
                 {visits.length} {visits.length === 1 ? 'sighting' : 'sightings'}
-              </span>
-            )}
+              </>}
+            </span>
           </header>
         )}
         {isEmpty && (
@@ -889,7 +903,7 @@ export default function MovementHistory() {
             </div>
             <h2 id="movement-empty-title" className="text-lg font-semibold text-[var(--tx)]">No movement found</h2>
             <p className="mt-1.5 max-w-sm text-sm text-[var(--tx3)]">
-              {activeMatch ? 'No visits are available for this match yet.' : query ? 'No sightings match your search. Try a different search term.' : <>No movement was recorded{employee && !intelligence ? ` for ${data.personName || employeeName(employee)}` : ''} for {rangeLabel}. {activeFilterCount ? 'Try changing the NVR or camera filters.' : 'Try selecting another date range.'}</>}
+              {activeMatch || photoSearchEmpty ? `No matching sightings in the selected date range (${dateRangeLabel}). Try selecting another date range or using another photo.` : query ? 'No people match that name or ID in the current filters.' : <>No movement was recorded{employee && !intelligence ? ` for ${data.personName || employeeName(employee)}` : ''} for {rangeLabel}. {activeFilterCount ? 'Try changing the NVR or camera filters.' : 'Try selecting another date range.'}</>}
             </p>
           </section>
         )}
@@ -905,14 +919,14 @@ export default function MovementHistory() {
         {anonymous && !hasLinkedPerson && (
           <AnonymousPeople key={`${startDate}:${endDate}:${anonymousFilterReset}`} startDate={startDate} date={endDate} isToday={isToday} summaryTarget={anonymousSummaryTarget} toolbarTarget={anonymousToolbarTarget} searchTarget={anonymousSearchTarget} onFiltersActiveChange={setAnonymousFiltersActive} />
         )}
-        {!anonymous && status === 'loading' && (
+        {!anonymous && logStatus === 'loading' && (
           <Message><Loader2 className="w-7 h-7 text-[var(--brand)] motion-safe:animate-spin" /><span role="status">Loading movement history…</span></Message>
         )}
-        {!anonymous && status === 'denied' && (
+        {!anonymous && logStatus === 'denied' && (
           <Message>You don&apos;t have permission to view this movement history.</Message>
         )}
 
-        {!anonymous && status === 'error' && (
+        {!anonymous && logStatus === 'error' && (
           <Message>
             Couldn&apos;t load movement data.
             <button
@@ -927,7 +941,7 @@ export default function MovementHistory() {
 
 
         {!anonymous && status === 'ready' && visits.length > 0 && (
-          <section className="mt-4 min-w-0" key={resultKey} aria-labelledby="movement-employee-title">
+          <section className={`min-w-0 ${activeMatch ? '' : 'mt-4'}`} key={resultKey} aria-labelledby="movement-employee-title">
             {!intelligence && employee && isToday && (
               <div className={`mb-3 inline-flex items-center gap-2 rounded-full bg-[var(--bg2)] px-3 py-1.5 text-xs text-[var(--tx)]`}>
                 {currentLocation ? (
@@ -939,10 +953,10 @@ export default function MovementHistory() {
               </div>
             )}
 
-            <ul className="mt-3 grid gap-2.5">
-              {pageEmployees.map(first => {
+            <ul className={`grid gap-2.5 ${activeMatch ? '' : 'mt-3'}`}>
+              {pageEmployees.map((first, index) => {
                 const sightings = groupedVisits.get(first.employeeKey);
-                const name = first.employeeName || data.personName || (intelligence ? first.employeeId : employeeName(employee));
+                const name = personName(first);
                 const profilePhoto = first.employeeProfilePhoto || (!intelligence && employee?.profilePics?.find(Boolean));
                 const unknown = first.personType === 'unknown';
                 // Unregistered people have no profile photo: try every face, body and frame snapshot,
@@ -986,7 +1000,7 @@ export default function MovementHistory() {
                 const longestCameraSeconds = timePerCamera[0]?.totalSec || 1;
                 const cameraActivityCollapsed = collapsedCameraEmployees.has(first.employeeKey);
                 return (
-                  <li key={first.employeeKey} className={`rounded-2xl border bg-[var(--bg1solid)] ${activeMatch ? 'ring-2 ring-violet-500' : ''} ${expanded ? 'border-violet-300 shadow-lg shadow-violet-500/10 dark:border-violet-500/55' : 'border-[var(--bd)]'}`}>
+                  <li key={first.employeeKey} style={{ '--movement-entry-delay': `${Math.min(index, 5) * 35}ms` }} className={`movement-entry rounded-2xl border bg-[var(--bg1solid)] shadow-sm transition-[border-color,box-shadow] focus-within:border-violet-400 hover:border-violet-300 hover:shadow-md dark:hover:border-violet-500/55 ${activeMatch ? 'ring-2 ring-violet-500' : ''} ${expanded ? 'border-violet-300 shadow-lg shadow-violet-500/10 dark:border-violet-500/55' : 'border-[var(--bd)]'}`}>
                     <div className={`flex min-w-0 items-center gap-3 rounded-2xl px-3 sm:px-4 ${expanded ? 'bg-violet-100/65 dark:bg-violet-500/15' : 'hover:bg-[var(--bg2)]'}`}>
                       <EmployeeAvatar key={JSON.stringify(avatarUrls)} name={name} urls={avatarUrls} onPreview={(url, name) => {
                         const match = sightings.find(visit => snapshotUrls(visit.images).some(src => src === url || mediaUrl(src) === url));
@@ -995,7 +1009,7 @@ export default function MovementHistory() {
                     <button type="button" aria-expanded={expanded} aria-disabled={Boolean(activeMatch)} onClick={() => { if (!activeMatch) toggleEmployee(first.employeeKey); }} className="grid min-h-16 min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-xl py-3 text-left focus-visible:outline-2 focus-visible:outline-violet-500 sm:min-h-[76px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto_20px]">
                       <span className="min-w-0">
                         <strong className="block break-words text-sm text-[var(--tx)]">{name}</strong>
-                        {unknown && <span className="text-xs font-semibold text-violet-700 dark:text-violet-300">Unregistered</span>}
+                        {unknown && <span className="my-0.5 inline-block rounded-md bg-violet-100 px-1.5 py-0.5 text-[11px] font-semibold text-violet-700 dark:bg-violet-500/20 dark:text-violet-200">Unregistered</span>}
                         <span className="block text-xs text-[var(--tx2)]">{sightings.length} {sightings.length === 1 ? 'sighting' : 'sightings'}, first at {moment.parseZone(first.start).format(timePattern)}</span>
                       </span>
                       <span className="hidden min-w-0 gap-2 lg:grid" aria-hidden="true">
@@ -1009,7 +1023,7 @@ export default function MovementHistory() {
                         </span>
                       </span>
                       <span className="text-right text-sm font-extrabold tabular-nums text-[var(--tx)]">{formatDuration(duration, { showSeconds: true })}<span className="block text-xs font-medium text-[var(--tx2)]">on camera</span></span>
-                      <ChevronDown size={18} className={expanded ? 'rotate-180 text-[#8468ff]' : 'text-[var(--tx3)]'} aria-hidden="true" />
+                      <ChevronDown size={18} className={`motion-safe:transition-transform ${expanded ? 'rotate-180 text-[#8468ff]' : 'text-[var(--tx3)]'}`} aria-hidden="true" />
                     </button>
                     </div>
                     {expanded && (

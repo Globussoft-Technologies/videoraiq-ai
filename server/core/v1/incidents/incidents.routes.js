@@ -26,6 +26,7 @@ router.patch(
 );
 router.delete(
   "/delete-by-incidentIds",
+  deleteAccessCheck,
   upload.single("file"),
   incidentsController.deleteIncidentsByIds,
 );

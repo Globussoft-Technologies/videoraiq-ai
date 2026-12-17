@@ -7,6 +7,7 @@ import Admin from "../admin/admin.model.js";
 import Channel from "../channels/channels.model.js";
 import NVR from "../NVR/nvr.model.js";
 import Response from "../../../utils/response.js";
+import { PERSON_TRACKING_WITHOUT_FACE_AUTH } from "../../../constants/detectionTypes.js";
 
 const TIMEZONE = "Asia/Kolkata";
 const objectId = Joi.string().hex().length(24);
@@ -40,6 +41,7 @@ const visitSchema = Joi.object({
   cameFromCameraName: Joi.string().max(200).allow("").required(),
   matchScore: Joi.number().min(0).max(1).required(),
   snapshotUrl: snapshotValue.required(),
+  detectionName: Joi.string().valid(PERSON_TRACKING_WITHOUT_FACE_AUTH),
 });
 
 const dateField = Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required();
@@ -81,7 +83,7 @@ export async function saveTrackedVisit(req, res, next) {
     if (!owner || !await Channel.exists({ _id: cameraId, nvrId, userId: String(owner.user_id) }).setOptions({ includeInactive: true })) {
       return res.status(400).json({ success: false, message: "The camera and NVR must belong to this admin" });
     }
-    const filter = { adminId, visitId, personId, cameraId, nvrId, seq: { $lt: seq } };
+    const filter = { adminId, visitId, personId, cameraId, nvrId, seq: { $lt: seq }, status: { $ne: "deleted" } };
     const update = {
       $set: { seq, ...latest, ...(snapshotUrl && { snapshotUrl, snapshotAt: latest.end }) },
       $setOnInsert: { trackingDate, start },
@@ -107,7 +109,7 @@ function scopeFor(access, date, { cameraId, cameraIds: selectedCameras, nvrIds, 
   return {
     adminId: oid(access.adminId),
     trackingDate: date,
-    status: { $ne: "cancelled" },
+    status: { $nin: ["cancelled", "deleted"] },
     ...(cameraIds && { cameraId: { $in: cameraIds.map(oid) } }),
     ...(nvrIds && { nvrId: { $in: nvrIds.split(",").map(oid) } }),
     ...(live && { status: "open", updatedAt: { $gte: new Date(Date.now() - STALE_MS) } }),

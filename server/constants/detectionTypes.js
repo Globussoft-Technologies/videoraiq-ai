@@ -7,6 +7,8 @@ export const PPE_REQUIRED_ITEMS = ["head_cap", "mask", "dangri", "helmet", "vest
 // Objects a person can be sitting on for Person Posture Detection.
 export const POSTURE_SEAT_TARGETS = ["machine", "coil"];
 export const PERSON_INTELLIGENCE = "personTrackingIntelligenceSettings";
+export const PERSON_TRACKING_WITHOUT_FACE_AUTH = "personTrackingWithoutFaceAuth";
+export const PERSON_INTELLIGENCE_DETECTOR = "personTrackingIntelligence";
 export const isMovementTrackingSetting = type =>
   type === "personMovementSettings" || type === "personTrackingNoFaceAuthSettings" || type === PERSON_INTELLIGENCE;
 /* Update constants when new settings is added - DETECTION_TYPES, TYPE_MAP, Example payloads

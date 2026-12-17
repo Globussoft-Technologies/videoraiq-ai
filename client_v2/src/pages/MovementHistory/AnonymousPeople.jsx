@@ -156,7 +156,7 @@ export function PersonVisits({ person, date, cameraIds, nvrIds, live = false, is
           <h4 className="text-sm font-bold">Camera visits ({filtered.length})</h4>
           <span className="text-xs text-[var(--tx2)]">Newest first</span>
         </div>
-        <div className="max-h-[55dvh] overflow-y-auto overscroll-contain px-3">
+        <div className="max-h-[55dvh] overflow-y-auto overscroll-contain rounded-sm px-3">
         <div aria-hidden="true" className="sticky top-0 z-10 hidden grid-cols-[3rem_minmax(0,1.2fr)_minmax(0,1fr)_4rem_7rem] gap-3 border-b border-[var(--bd)] bg-[var(--bg1solid)] px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-[var(--tx2)] sm:grid sm:px-4">
           <span>Image</span><span>Time range</span><span>Camera / NVR</span><span className="col-span-2 text-right">Duration</span>
         </div>
@@ -170,7 +170,7 @@ export function PersonVisits({ person, date, cameraIds, nvrIds, live = false, is
                   <span className="flex flex-wrap items-center gap-2 font-bold"><span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: colorFor(visit.cameraId) }} />{visit.cameraName || 'Camera unavailable'}{index === 0 && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] text-blue-800 dark:bg-blue-900 dark:text-blue-100">Latest</span>}</span>
                   {visit.nvrName && <span className="block break-words text-[var(--tx2)]">{visit.nvrName}</span>}
                 </span>
-              <span className="flex flex-wrap items-center justify-end gap-2 sm:col-span-2 sm:pr-1">
+              <span className="flex flex-wrap items-center justify-end gap-2 sm:col-span-2">
                   {currentVisit && <LiveBadge live />}
                   <strong className="tabular-nums">{visit.durationSec == null ? '—' : formatDuration(visit.durationSec, { showSeconds: true })}</strong>
                 </span>

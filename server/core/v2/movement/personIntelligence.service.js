@@ -89,7 +89,7 @@ async function deletedVisit(adminId, userId, start) {
 // model rather than through incident creation, so it is a record and never sends alerts.
 async function syncVisitIncident(adminId, visitId, ownerUserId) {
   const visit = await IntelligenceVisit.findOne({ adminId, visitId }).lean();
-  if (!visit || visit.status === "cancelled") {
+  if (!visit || ["cancelled", "deleted"].includes(visit.status)) {
     await PersonIntelligenceIncident.deleteOne({ adminId, visitId });
     return;
   }
@@ -108,6 +108,10 @@ async function syncVisitIncident(adminId, visitId, ownerUserId) {
     if (error.code !== 11000) throw error;
     await PersonIntelligenceIncident.updateOne({ adminId, visitId }, update);
   }
+  // Deletion may have raced with the incident upsert after the visit was read.
+  if (await IntelligenceVisit.exists({ adminId, visitId, status: "deleted" })) {
+    await PersonIntelligenceIncident.deleteOne({ adminId, visitId });
+  }
 }
 
 // Visits retain the identity received at their highest sequence. Resolving the alias
@@ -124,7 +128,7 @@ export async function saveIntelligenceVisit(req, res, next) {
     }
 
     if (await deletedVisit(adminId, latest.userId, latest.start)) return res.json({ success: true });
-    const filter = { adminId, visitId, seq: { $lt: seq } };
+    const filter = { adminId, visitId, seq: { $lt: seq }, status: { $ne: "deleted" } };
     // Photos arrive in a later message (higher seq) than the first one. Only non-empty URLs are written,
     // so a newer message's photos replace older ones while an empty "" (e.g. no face seen) never erases one.
     const photos = Object.fromEntries(Object.entries(images).filter(([, url]) => url).map(([key, url]) => [`images.${key}`, url]));
@@ -178,7 +182,7 @@ export async function saveIntelligenceMerge(req, res, next) {
 
 function visitScope(access) {
   return {
-    adminId: access.adminId, status: { $ne: "cancelled" },
+    adminId: access.adminId, status: { $nin: ["cancelled", "deleted"] },
     ...(access.cameraIds && { cameraId: { $in: access.cameraIds } }),
   };
 }
