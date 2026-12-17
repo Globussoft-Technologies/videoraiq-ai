@@ -148,7 +148,7 @@ export async function getTrackedPeople(req, res, next) {
         { $match: scope },
         { $group: {
           _id: "$cameraId",
-          latest: { $top: { sortBy: { end: -1, _id: -1 }, output: { cameraName: "$cameraName", nvrId: "$nvrId" } } },
+          latest: { $max: { end: "$end", visitKey: "$_id", cameraName: "$cameraName", nvrId: "$nvrId" } },
         } },
         { $project: { cameraName: "$latest.cameraName", nvrId: "$latest.nvrId" } },
       ]).allowDiskUse(true),
@@ -158,12 +158,11 @@ export async function getTrackedPeople(req, res, next) {
         // Sum visits per camera before assembling each person's camera totals.
         { $group: {
           _id: { personId: "$personId", cameraId: "$cameraId" },
-          latest: { $top: {
-            sortBy: { snapshotAt: -1, originalEnd: -1, _id: -1 },
-            output: {
-              personLabel: "$personLabel", snapshotUrl: "$snapshotUrl",
-              snapshotAt: "$snapshotAt", originalEnd: "$originalEnd", visitKey: "$_id",
-            },
+          // Compare snapshot timestamp, visit end, then visit ID in that order.
+          latest: { $max: {
+            snapshotAt: { $ifNull: ["$snapshotAt", null] },
+            originalEnd: "$originalEnd", visitKey: "$_id",
+            personLabel: "$personLabel", snapshotUrl: "$snapshotUrl",
           } },
           firstSeen: { $min: "$start" },
           lastSeen: { $max: "$end" },
@@ -175,10 +174,7 @@ export async function getTrackedPeople(req, res, next) {
         } },
         { $group: {
           _id: "$_id.personId",
-          latest: { $top: {
-            sortBy: { "latest.snapshotAt": -1, "latest.originalEnd": -1, "latest.visitKey": -1 },
-            output: "$latest",
-          } },
+          latest: { $max: "$latest" },
           firstSeen: { $min: "$firstSeen" },
           lastSeen: { $max: "$lastSeen" },
           firstVisit: { $min: "$firstVisit" },
@@ -206,7 +202,7 @@ export async function getTrackedPeople(req, res, next) {
             { $group: {
               _id: null,
               count: { $sum: 1 },
-              busiest: { $top: { sortBy: { durationMs: -1, _id: 1 }, output: "$$ROOT" } },
+              busiest: { $min: { rank: { $multiply: ["$durationMs", -1] }, _id: "$_id", durationMs: "$durationMs" } },
             } },
           ],
         } },

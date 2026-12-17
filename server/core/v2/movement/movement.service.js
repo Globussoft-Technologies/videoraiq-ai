@@ -255,6 +255,12 @@ async function readEmployeePage(match, { skip, limit, dayStart, dayEnd, search, 
     );
   }
   const durationSec = visitDurationSeconds(dayStart, dayEnd);
+  const hasFilters = Boolean(search || Object.keys(filters).length);
+  const employeeStats = {
+    total: { $sum: 1 },
+    // Compare the negative duration first, then the employee ID for ties.
+    top: { $min: { rank: { $multiply: ["$duration", -1] }, _id: "$_id", duration: "$duration", sightings: "$sightings" } },
+  };
   const [[global], [result], currentVisit] = await Promise.all([
     MovementVisit.aggregate([{ $match: match }, { $facet: {
       cameras: [{ $group: {
@@ -263,22 +269,23 @@ async function readEmployeePage(match, { skip, limit, dayStart, dayEnd, search, 
         totalSec: { $sum: durationSec },
         visitCount: { $sum: 1 },
       } }],
-      employees: [
+      ...(hasFilters && { employees: [
         { $group: { _id: "$userId", duration: { $sum: durationSec }, sightings: { $sum: 1 } } },
-        { $sort: { duration: -1, _id: 1 } },
-        { $group: { _id: null, total: { $sum: 1 }, top: { $first: "$$ROOT" } } },
-      ],
+        { $group: { _id: null, ...employeeStats } },
+      ] }),
     } }]),
     MovementVisit.aggregate([{ $match: match }, ...filtered,
       { $group: {
         _id: "$userId", latest: { $max: "$start" }, first: { $min: "$start" }, end: { $max: "$end" },
         sightings: { $sum: 1 },
+        ...(!hasFilters && { duration: { $sum: durationSec } }),
       } },
       { $facet: {
         employees: [{ $sort: { latest: -1, _id: 1 } }, { $skip: skip }, { $limit: limit }],
         totals: [{ $group: {
           _id: null, groups: { $sum: 1 }, visits: { $sum: "$sightings" },
           first: { $min: "$first" }, end: { $max: "$end" },
+          ...(!hasFilters && employeeStats),
         } }],
       } },
     ]).allowDiskUse(true),
@@ -308,7 +315,7 @@ async function readEmployeePage(match, { skip, limit, dayStart, dayEnd, search, 
     employeeIds,
     cameraTotals: [...cameras.values()],
     cameraOptions: global.cameras.map(({ _id, cameraName }) => ({ ..._id, cameraName })),
-    employeeStats: global.employees[0],
+    employeeStats: hasFilters ? global.employees[0] : totals,
     bounds: totals && {
       first: dayStart && totals.first < dayStart ? dayStart : totals.first,
       last: dayEnd && totals.end > dayEnd ? dayEnd : totals.end,
@@ -322,6 +329,7 @@ async function readEmployeePage(match, { skip, limit, dayStart, dayEnd, search, 
 
 /** API 2: GET /api/v2/movement. Optional skip/limit page visits; totals cover the full match. */
 export async function getMovement(req, res, next) {
+  const startedAt = performance.now();
   try {
     const { value, error } = querySchema.validate(req.query);
     if (error) return res.status(400).json(Response.userFailResp(error.message));
@@ -335,6 +343,7 @@ export async function getMovement(req, res, next) {
 
     const access = await getMovementHistoryAccess(req);
     if (access.error) return res.status(403).json(Response.accessDeniedResp(access.error));
+    const accessMs = performance.now() - startedAt;
 
     const employee = userId
       ? await AuthorizedUsers.findOne({ _id: userId, adminId: access.adminId }).select("firstName lastName profilePics").lean()
@@ -374,7 +383,8 @@ export async function getMovement(req, res, next) {
         ...pageOptions, search: value.search, searchBy: value.searchBy, cameraIds: value.cameraIds, nvrIds: value.nvrIds, ownerId: access.userId,
       })
       : paginate ? await readMovementPage(match, pageOptions) : null;
-    const matchedVisits = page ? page.visits : await MovementVisit.find(match).sort({ start: 1 }).lean();
+    const matchedVisits = page ? page.visits : await MovementVisit.find(match).sort({ start: 1 }).allowDiskUse(true).lean();
+    const queryMs = performance.now() - startedAt - accessMs;
     const employeeIds = [...new Set(matchedVisits.map(visit => String(visit.userId)))];
     if (page?.employeeStats?.top) employeeIds.push(String(page.employeeStats.top._id));
     const employees = userId || !employeeIds.length ? [] : await AuthorizedUsers.find({
@@ -422,6 +432,10 @@ export async function getMovement(req, res, next) {
         employeeName: employeeNames.get(String(visits[index].userId)) || visits[index].personName || "Unnamed employee",
       }),
     }));
+    const totalMs = performance.now() - startedAt;
+    const timing = `movement_access;dur=${accessMs.toFixed(1)}, movement_query;dur=${queryMs.toFixed(1)}, movement_enrich;dur=${(totalMs - accessMs - queryMs).toFixed(1)}`;
+    res.setHeader("Server-Timing", timing);
+    if (totalMs >= 5000) logger.warn(`Slow Movement History request (${groupBy || "visits"}): ${timing}`);
     return res.status(200).json(Response.userSuccessResp("Movement history fetched", {
       userId: userId || null,
       personName,

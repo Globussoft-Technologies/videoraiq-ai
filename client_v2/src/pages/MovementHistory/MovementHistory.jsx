@@ -420,19 +420,16 @@ export default function MovementHistory() {
       }
       const reuseHistory = latestOnly && cachedDays.current?.key === resultKey;
       const days = reuseHistory ? cachedDays.current.days.slice(0, -1) : [];
-      for (let cursor = moment(reuseHistory ? endDate : startDate); cursor.format('YYYY-MM-DD') <= endDate;) {
-        const batch = [];
-        while (batch.length < 5 && cursor.format('YYYY-MM-DD') <= endDate) {
-          batch.push(cursor.format('YYYY-MM-DD'));
-          cursor.add(1, 'day');
-        }
-        days.push(...await Promise.all(batch.map(async date => unwrap(await api.get('/movement', {
-          params: { userId: selectedId || undefined, date, tz: displayTimezone },
-          signal: request.signal,
-          timeout: MOVEMENT_REQUEST_TIMEOUT_MS,
-        })))));
-        if (request.signal.aborted) return;
-      }
+      // Keep today's response separate so auto-refresh can reuse the historical range.
+      const ranges = !reuseHistory && isToday && startDate < endDate
+        ? [[startDate, moment(endDate).subtract(1, 'day').format('YYYY-MM-DD')], [endDate, endDate]]
+        : [[reuseHistory ? endDate : startDate, endDate]];
+      days.push(...await Promise.all(ranges.map(async ([rangeStart, date]) => unwrap(await api.get('/movement', {
+        params: { userId: selectedId || undefined, startDate: rangeStart, date, tz: displayTimezone },
+        signal: request.signal,
+        timeout: MOVEMENT_REQUEST_TIMEOUT_MS,
+      })))));
+      if (request.signal.aborted) return;
       const namedDays = await resolveCameraNames(days);
       if (request.signal.aborted) return;
       cachedDays.current = { key: resultKey, days: namedDays };
@@ -446,7 +443,7 @@ export default function MovementHistory() {
       if (movementRequest.current === request) movementRequest.current = null;
       request.abort();
     }
-  }, [anonymous, intelligence, activeMatch, selectedId, startDate, endDate, displayTimezone, resultKey, serverPaged, getEmployeePage, page, rowsPerPage, filterScope, classicResultKey]);
+  }, [anonymous, intelligence, activeMatch, selectedId, startDate, endDate, displayTimezone, resultKey, serverPaged, getEmployeePage, page, rowsPerPage, filterScope, classicResultKey, isToday]);
 
   useEffect(() => {
     load();
