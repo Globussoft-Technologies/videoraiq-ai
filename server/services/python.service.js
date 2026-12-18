@@ -343,7 +343,7 @@ const THRESHOLD_FIELDS_BY_DETECTOR = {
   lineCrossingSettings: ["person_threshold"],
   countPersonsSettings: ["person_threshold"],
   zoneIntrusionSettings: ["person_threshold"],
-  deskAbsenceDetection: ["person_threshold"],
+  [DS_DETECTOR_BY_MODE.desk_absence]: ["person_threshold"],
   tableOccupancySettings: ["person_threshold"],
   loiteringDetectionSettings: ["person_threshold"],
   countVehiclesSettings: ["vehicle_threshold"],
@@ -1051,7 +1051,7 @@ class PythonService {
 
       if (detection_modes?.includes("desk_absence")) {
         detectors.push({
-          name: "deskAbsenceDetectionSettings",
+          name: DS_DETECTOR_BY_MODE.desk_absence,
           zones: zones || [],
           zone_configs
         });
@@ -1369,7 +1369,7 @@ class PythonService {
 
       if (detection_modes?.includes("desk_absence")) {
         detectors.push({
-          name: "deskAbsenceDetection",
+          name: DS_DETECTOR_BY_MODE.desk_absence,
           zones: zones || [],
           zone_configs,
         });
