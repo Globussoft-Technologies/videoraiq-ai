@@ -1,5 +1,5 @@
 import Joi from "joi";
-import { ATTENDANCE_COLUMNS, BREAK_COLUMNS } from "./reportColumns.js";
+import { ATTENDANCE_COLUMNS, BREAK_COLUMNS, VEHICLE_COLUMNS } from "./reportColumns.js";
 
 const objectId = Joi.string().hex().length(24);
 const reportTitle = Joi.string()
@@ -39,10 +39,13 @@ const schedule = Joi.object({
 }, "schedule validation").messages({ "any.custom": "{{#message}}" });
 
 const target = Joi.object({
-  scope: Joi.string().valid("organization", "employees", "departments", "shifts", "cameras").default("organization"),
+  scope: Joi.string().valid("organization", "employees", "departments", "shifts", "cameras", "location").default("organization"),
   employeeIds: Joi.array().items(objectId).default([]),
   departmentIds: Joi.array().items(objectId).default([]),
   shiftIds: Joi.array().items(objectId).default([]),
+  location: Joi.string().trim().max(255),
+  locations: Joi.array().items(Joi.string().trim().max(255)).unique(),
+  nvrIds: Joi.array().items(objectId).unique().default([]),
   cameraIds: Joi.array().items(objectId).default([]),
 }).custom((value, helpers) => {
   if (value.scope === "employees" && !value.employeeIds.length) {
@@ -60,6 +63,17 @@ const target = Joi.object({
   return value;
 }, "target validation").messages({ "any.custom": "{{#message}}" });
 
+export function vehicleConfigurationError(types, target, formats) {
+  if (!types.includes("vehicles")) return target?.scope === "location" ? "Location filtering is available for vehicle reports" : null;
+  if (types.length !== 1) return "Vehicle reports must be configured as a separate report";
+  if (target?.scope && !["organization", "location"].includes(target.scope)) return "Choose the whole organization or a specific location";
+  if (target?.scope === "location" && !target.location && !target.locations?.length) return "Select at least one vehicle report location";
+  if (!formats?.length || !formats.every((format) => ["pdf", "csv", "xlsx"].includes(format))) {
+    return "Vehicle reports require PDF, CSV or Excel";
+  }
+  return null;
+}
+
 const validateContentSelection = (value, helpers) => {
   const contentTypes = value.contentTypes?.length
     ? [...new Set(value.contentTypes)]
@@ -70,6 +84,8 @@ const validateContentSelection = (value, helpers) => {
   value.contentType = contentTypes.length === 1
     ? contentTypes[0]
     : (contentTypes.includes("attendance") ? "attendance" : contentTypes[0]);
+  const vehicleError = vehicleConfigurationError(contentTypes, value.target, value.formats);
+  if (vehicleError) return helpers.error("any.custom", { message: vehicleError });
   if (contentTypes.includes("incidents")) {
     if (!value.incidentTypes?.length) {
       return helpers.error("any.custom", { message: "Select at least one incident type" });
@@ -90,8 +106,8 @@ const validateContentSelection = (value, helpers) => {
 
 const report = Joi.object({
   title: reportTitle.required(),
-  contentType: Joi.string().valid("attendance", "incidents"),
-  contentTypes: Joi.array().items(Joi.string().valid("attendance", "incidents")).min(1).unique(),
+  contentType: Joi.string().valid("attendance", "incidents", "vehicles"),
+  contentTypes: Joi.array().items(Joi.string().valid("attendance", "incidents", "vehicles")).min(1).unique(),
   incidentTypes: Joi.array().items(Joi.string().trim().min(1).max(120)).unique().default([]),
   reportType: boxPackingReportType,
   pdfLayout: Joi.string().valid("list", "grid").default("list"),
@@ -101,6 +117,7 @@ const report = Joi.object({
   formats: Joi.array().items(Joi.string().valid("pdf", "csv", "xlsx", "breakPdf", "breakXlsx")).min(1).unique().required(),
   enabled: Joi.boolean().default(true),
   selectedColumns: Joi.array().items(Joi.string().valid(...ATTENDANCE_COLUMNS)).unique().default([]),
+  selectedVehicleColumns: Joi.array().items(Joi.string().valid(...VEHICLE_COLUMNS)).min(1).unique(),
   selectedBreakColumns: Joi.array().items(Joi.string().valid(...BREAK_COLUMNS, "View Image")).unique().default([]),
   sendTestMail: Joi.boolean().default(false),
 }).custom(validateContentSelection, "report content validation").messages({ "any.custom": "{{#message}}" });
@@ -108,8 +125,8 @@ const report = Joi.object({
 export const createReportSchema = report;
 export const updateReportSchema = Joi.object({
   title: reportTitle,
-  contentType: Joi.string().valid("attendance", "incidents"),
-  contentTypes: Joi.array().items(Joi.string().valid("attendance", "incidents")).min(1).unique(),
+  contentType: Joi.string().valid("attendance", "incidents", "vehicles"),
+  contentTypes: Joi.array().items(Joi.string().valid("attendance", "incidents", "vehicles")).min(1).unique(),
   incidentTypes: Joi.array().items(Joi.string().trim().min(1).max(120)).unique(),
   reportType: Joi.string().valid("comparison", "review", "hourly", "total"),
   pdfLayout: Joi.string().valid("list", "grid"),
@@ -119,6 +136,7 @@ export const updateReportSchema = Joi.object({
   formats: Joi.array().items(Joi.string().valid("pdf", "csv", "xlsx", "breakPdf", "breakXlsx")).min(1).unique(),
   enabled: Joi.boolean(),
   selectedColumns: Joi.array().items(Joi.string().valid(...ATTENDANCE_COLUMNS)).unique(),
+  selectedVehicleColumns: Joi.array().items(Joi.string().valid(...VEHICLE_COLUMNS)).min(1).unique(),
   selectedBreakColumns: Joi.array().items(Joi.string().valid(...BREAK_COLUMNS, "View Image")).unique(),
   sendTestMail: Joi.boolean(),
 }).min(1);

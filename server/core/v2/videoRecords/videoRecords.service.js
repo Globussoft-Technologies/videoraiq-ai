@@ -3,6 +3,7 @@ import momentTz from "moment-timezone";
 import config from "config";
 import videoRecordModel from "./videoRecords.model.js";
 import pythonService from "../../../services/python.service.js";
+import detectionSettingsValidation from "../detectionSettings/detectionSettings.validate.js";
 import {
   DETECTION_TYPES,
   TYPE_MAP,
@@ -768,6 +769,11 @@ class VideoRecordsService {
           if (carCompany) detector.car_company = carCompany;
           if (video.zones && video.zones.length) detector.zones = video.zones;
           if (video.zone_configs && video.zone_configs.length) detector.zone_configs = video.zone_configs;
+          if (name === "personalProtectiveEquipmentSettings") {
+            const ppe = Array.isArray(detectors) && detectors.find(d => d?.name === name);
+            if (ppe?.required_items !== undefined) detector.required_items = ppe.required_items;
+            if (ppe?.required_alternatives !== undefined) detector.required_alternatives = ppe.required_alternatives;
+          }
           if (name === "lineCrossingSettings") {
             if (video.inside_reference_point?.length) detector.inside_reference_point = video.inside_reference_point;
             if (video.count_mode) detector.count_mode = video.count_mode;
@@ -776,6 +782,19 @@ class VideoRecordsService {
           return detector;
         }),
       };
+
+      if (Array.isArray(detectors) && detectors.some(detector =>
+        detector?.name !== "personalProtectiveEquipmentSettings" && detector?.required_alternatives !== undefined)) {
+        return res.status(400).json(Response.userFailResp("PPE alternatives are only supported for PPE detection."));
+      }
+      for (const detector of payload.detectors) {
+        if (detector.name !== "personalProtectiveEquipmentSettings") continue;
+        const { error } = detectionSettingsValidation.validateNewDetectorSettings(detector.name, {
+          ...detector,
+          zones: detector.zones ?? [],
+        });
+        if (error) return res.status(400).json(Response.userFailResp(error.message));
+      }
 
       const job = await pythonService.processVideoJob(payload);
 

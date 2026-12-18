@@ -58,15 +58,22 @@ const PPE_OPTIONS = {
   mask_require_nose_mouth: false,
 };
 
-function buildPpeDetector(zones, zoneConfigs, severity) {
+function buildPpeDetector(zones, zoneConfigs, severity, settings) {
+  const requirements = ({ required_items, required_alternatives } = {}) => ({
+    ...(required_items?.length ? { required_items } : {}),
+    ...(required_alternatives !== undefined ? { required_alternatives } : {}),
+  });
+  const detectorRequirements = requirements(settings);
   const detector = {
     name: "personalProtectiveEquipmentSettings",
     zone_configs: zoneConfigs,
     zones: zones || [],
     severity,
+    ...detectorRequirements,
   };
   const configs = Array.isArray(zoneConfigs) ? zoneConfigs.map(plainZoneConfig) : [];
-  if (!configs.some(config => Array.isArray(config?.required_items))) return detector;
+  const hasZoneRequirements = configs.some(config => Array.isArray(config?.required_items) || Array.isArray(config?.required_alternatives));
+  if (!hasZoneRequirements && !Object.keys(detectorRequirements).length) return detector;
 
   const polygons = typeof zones?.[0]?.[0] === "number" ? [zones] : detector.zones;
   return {
@@ -74,7 +81,7 @@ function buildPpeDetector(zones, zoneConfigs, severity) {
     zones: polygons,
     zone_configs: polygons.map((_, index) => ({
       name: configs[index]?.name || `Zone ${index + 1}`,
-      required_items: configs[index]?.required_items ?? [],
+      ...requirements(configs[index] ?? undefined),
     })),
     ppe_options: PPE_OPTIONS,
   };
@@ -845,7 +852,7 @@ class PythonService {
       }
 
       if (["helmet", "vest"].some((mode) => detection_modes?.includes(mode))) {
-        detectors.push(buildPpeDetector(zones, zone_configs, severity));
+        detectors.push(buildPpeDetector(zones, zone_configs, severity, confidence_thresholds));
       }
 
       if (detection_modes?.includes("crowd")) {
@@ -1192,7 +1199,7 @@ class PythonService {
       }
 
       if (["helmet", "vest"].some((mode) => detection_modes?.includes(mode))) {
-        detectors.push(buildPpeDetector(zones, zone_configs, severity));
+        detectors.push(buildPpeDetector(zones, zone_configs, severity, confidence_thresholds));
       }
 
       if (detection_modes?.includes("crowd")) {

@@ -446,6 +446,7 @@ export default function IncidentCard({ item, onClick, onRefresh, onResolvedChang
     'personPostureDetection',
     'personSittingOnCan',
     'cansStackDetection',
+    'personalProtectiveEquipment',
   ].includes(item.incidentType);
   const incidentDescription = isDescriptiveIncident ? String(item.description || '').trim() : '';
 

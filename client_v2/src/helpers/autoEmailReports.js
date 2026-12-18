@@ -45,6 +45,9 @@ export async function getAttendanceAudienceOptions({ search = '' } = {}) {
     shifts: data?.shifts ?? [],
     cameras: data?.cameras ?? [],
     attendanceColumns: data?.attendanceColumns ?? [],
+    nvrs: data?.nvrs ?? [],
+    vehicleLocations: data?.vehicleLocations ?? [],
+    vehicleColumns: data?.vehicleColumns ?? [],
     breakColumns: data?.breakColumns ?? [],
   };
 }
@@ -57,4 +60,17 @@ export async function previewAutoEmailReport(id) {
 export async function sendAutoEmailReportNow(id, payload = undefined) {
   const res = await api.post(`${BASE}/${id}/send-now`, payload);
   return unwrap(res);
+}
+
+export async function downloadVehicleAutoEmailReport(id, format) {
+  const res = await api.get(BASE + '/' + id + '/download/' + format, { responseType: 'blob' });
+  const url = URL.createObjectURL(res.data);
+  const link = document.createElement('a');
+  const filename = res.headers['content-disposition']?.match(/filename="([^"]+)"/i)?.[1];
+  link.href = url;
+  link.download = filename || 'vehicle-check-in-out.' + format;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

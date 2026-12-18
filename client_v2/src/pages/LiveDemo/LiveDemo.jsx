@@ -43,6 +43,8 @@ import FaceCaptureWizard from '../RegisterUser/FaceCaptureWizard';
 import { getVideoRecordVideos, getVideoRecords } from './api/get';
 import { deleteDemoMedia } from './api/delete';
 import { createVideoRecord, getDemoAttendanceLogs, getDemoIncidentsForVideo, getLiveDemoAnalytics, processVideoRecord, updateVideoRecord, uploadDemoClip } from './api/post';
+import PpeItemsSelect from '@/page/user/Configure/DetectionZoneMarking/components/PpeItemsSelect';
+import { PPE_SETTING_TYPE } from '@/page/user/Configure/DetectionZoneMarking/constants';
 import howToTakeFacePhotos from './assets/howto.jpg';
 import { useSocket } from '@/context/SocketContext';
 import { useAuth } from '@/context/AuthContext';
@@ -1047,6 +1049,9 @@ function DetectionConfigPanel({
   onZoneSettingChange,
   onZoneDelete,
   onZoneSettingsSave,
+  ppeSettings,
+  setPpeSettings,
+  processing,
 }) {
   return (
     <section data-tour="demo-config" className="rounded-2xl border border-[var(--bd)] bg-[var(--bg1solid)] p-4 shadow-sm">
@@ -1069,6 +1074,17 @@ function DetectionConfigPanel({
         onSave={onZoneSettingsSave}
       />
 
+      {settingType === PPE_SETTING_TYPE && (
+        <div className="mt-3">
+          <PpeItemsSelect
+            value={ppeSettings.required_items}
+            alternatives={ppeSettings.required_alternatives}
+            onChange={required_items => setPpeSettings(current => ({ ...current, required_items }))}
+            onAlternativesChange={required_alternatives => setPpeSettings(current => ({ ...current, required_alternatives }))}
+            disabled={processing}
+          />
+        </div>
+      )}
       <ConfidenceControl confidence={confidence} setConfidence={setConfidence} />
     </section>
   );
@@ -1397,7 +1413,7 @@ function DemoEventLogPanel({ incidents, detectionName, loading, error }) {
             <tbody>
               {rows.map(({ item, snapshot, key }) => {
                 const severity = formatDemoSeverity(item?.severity);
-                const ppeRows = isPpe ? ppeDetails(item?.ppe) : [];
+                const ppeRows = isPpe ? ppeDetails(item?.ppe, item?.description) : [];
                 return (
                   <tr key={key} className="border-t border-[var(--bd)] align-middle">
                     <td className="px-3 py-2">
@@ -2607,6 +2623,7 @@ export default function LiveDemo({ active = true }) {
   const [showList, setShowList] = useState(true);
   const [search, setSearch] = useState('');
   const [confidence, setConfidence] = useState(82);
+  const [ppeSettings, setPpeSettings] = useState({});
   const [clipFile, setClipFile] = useState(null);
   const [clipPreviewUrl, setClipPreviewUrl] = useState('');
   const [uploadedVideoPath, setUploadedVideoPath] = useState('');
@@ -3976,7 +3993,13 @@ export default function LiveDemo({ active = true }) {
 
       const job = await processVideoRecord(recordId, {
         videoId: video._id || video.id,
-        detectors: [{ name: selected.settingType }],
+        detectors: [{
+          name: selected.settingType,
+          ...(selected.settingType === PPE_SETTING_TYPE && {
+            required_items: ppeSettings.required_items,
+            required_alternatives: ppeSettings.required_alternatives?.filter(Boolean),
+          }),
+        }],
       });
       setProcessJob(job?.job || job);
       setConfigurationComplete(true);
@@ -4602,6 +4625,9 @@ export default function LiveDemo({ active = true }) {
             onZoneSettingChange={handleZoneSettingChange}
             onZoneDelete={handleDeleteZone}
             onZoneSettingsSave={handleZoneSettingsPanelSave}
+            ppeSettings={ppeSettings}
+            setPpeSettings={setPpeSettings}
+            processing={clipStatus === 'processing'}
           />
         )}
         </div>

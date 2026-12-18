@@ -58,6 +58,7 @@ const MultiSelect = ({
   loadingMore = false,
   inlinePanel = false,
   closeOnSelectAll = false,
+  ariaLabel,
   wrapSelection = false,
   disabled = false,
   onOpen,
@@ -196,6 +197,7 @@ const MultiSelect = ({
         type="button"
         disabled={disabled}
         aria-expanded={open}
+        aria-label={ariaLabel}
         onClick={() => {
           if (!open) onOpen?.();
           setOpen(!open);
@@ -313,8 +315,9 @@ const MultiSelect = ({
                   <button
                     key={opt.id}
                     type="button"
+                    disabled={opt.disabled}
                     onClick={() => toggle(opt.id)}
-                    className="vq-multiselect-option"
+                    className="vq-multiselect-option disabled:opacity-50"
                   >
                     <span
                       className={cn('vq-multiselect-check', active && 'vq-multiselect-check-selected')}

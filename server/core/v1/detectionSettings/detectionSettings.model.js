@@ -658,9 +658,12 @@ const PersonalProtectiveEquipmentSchema = new mongoose.Schema({
   },
 });
 
-PersonalProtectiveEquipmentSchema.path("zone_configs").schema.add({
+const ppeRequirements = {
   required_items: { type: [{ type: String, enum: PPE_REQUIRED_ITEMS }], default: undefined },
-});
+  required_alternatives: { type: [{ type: String, enum: PPE_REQUIRED_ITEMS }], default: undefined },
+};
+PersonalProtectiveEquipmentSchema.add(ppeRequirements);
+PersonalProtectiveEquipmentSchema.path("zone_configs").schema.add(ppeRequirements);
 
 const PersonalProtectiveEquipmentSetting = DetectionSetting.discriminator(
   "personalProtectiveEquipmentSettings",

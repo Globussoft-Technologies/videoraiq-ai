@@ -9,6 +9,7 @@ import api, { unwrap } from '@/helpers/client';
 import { useApi } from '@/hooks/useApi';
 import { mediaUrl } from '@/lib/format';
 import { formatDuration } from './movementHistoryFormat';
+import { sightingGallery } from './movementPreview';
 import ImagePreviewModal from '@/pages/ANPRLogs/components/ImagePreviewModal';
 import MultiSelect from '@/pages/AttendanceLogs/components/MultiSelect';
 import { Popover, PopoverContent, PopoverTrigger } from '@/pages/AttendanceLogs/components/Popover';
@@ -24,6 +25,33 @@ export function snapshotValue(record) {
 
 function previewSnapshotValue(record) {
   return record?.frameUrl || record?.images?.frame || snapshotValue(record);
+}
+
+function visitPreviewUrls(visit) {
+  return [previewSnapshotValue(visit), snapshotValue(visit), visit.images?.person, visit.images?.face].map(mediaUrl);
+}
+
+export function TrackedPersonPreview({ personId, label, url, cameraIds, nvrIds, live, onClose }) {
+  const [index, setIndex] = useState(0);
+  const { data } = useApi(async () => unwrap(await api.get(
+    `/movement/people/${encodeURIComponent(personId)}`,
+    { params: { date: personId.slice(0, 10), cameraIds, nvrIds, live } },
+  )), [personId, cameraIds, nvrIds, live]);
+  const visits = data?.personId === personId ? data.visits || [] : [];
+  const items = [
+    { url },
+    ...sightingGallery([...visits].reverse(), visitPreviewUrls).filter(item => item.url !== url),
+  ];
+  const current = items[index] || items[0];
+  return createPortal(
+    <ImagePreviewModal previewImage={current.url} allowZoomOut={false}
+      imageAlt={`Photo of ${label || personId}`} onClose={onClose}
+      hasPrevious={index > 0} hasNext={index < items.length - 1}
+      onPrevious={() => setIndex(current => Math.max(0, current - 1))}
+      onNext={() => setIndex(current => Math.min(items.length - 1, current + 1))}
+      position={index + 1} total={items.length} />,
+    document.body,
+  );
 }
 
 function initialsFor(label) {
@@ -71,11 +99,11 @@ function visitCameraBounds(visits = []) {
 }
 
 export function PersonVisits({ person, date, cameraIds, nvrIds, live = false, isToday, open = true, inDialog = false, onLiveVisit, onSnapshot, onCameraBounds, onOpenCameraJourney }) {
-  const [previewVisitId, setPreviewVisitId] = useState(null);
+  const [preview, setPreview] = useState(null);
   const [lastViewedVisitId, setLastViewedVisitId] = useState(null);
-  const openVisitPreview = id => {
-    setPreviewVisitId(id);
-    setLastViewedVisitId(id);
+  const openVisitPreview = item => {
+    setPreview(item);
+    setLastViewedVisitId(item.visit.visitId);
   };
   const [showAllVisits, setShowAllVisits] = useState(false);
   const { data, loading, error, refetch } = useApi(async () => unwrap(await api.get(
@@ -117,9 +145,9 @@ export function PersonVisits({ person, date, cameraIds, nvrIds, live = false, is
     const colorFor = id => colors[cameraList.findIndex(camera => camera.id === String(id)) % colors.length];
     const filtered = [...data.visits]
       .sort((a, b) => Date.parse(b.end) - Date.parse(a.end) || Date.parse(b.start) - Date.parse(a.start));
-    const gallery = filtered.filter(visit => mediaUrl(previewSnapshotValue(visit)));
-    const previewIndex = gallery.findIndex(visit => visit.visitId === previewVisitId);
-    const previewVisit = gallery[previewIndex];
+    const gallery = sightingGallery(filtered, visitPreviewUrls);
+    const previewIndex = gallery.findIndex(item => item.visit.visitId === preview?.visit.visitId && item.url === preview.url);
+    const previewItem = gallery[previewIndex];
     const journey = data.visits.filter((visit, index, visits) =>
       index === 0 || String(visit.cameraId) !== String(visits[index - 1].cameraId));
     const tracked = data.totalTrackedSec ?? data.visits.reduce((sum, visit) => sum + (visit.durationSec || 0), 0);
@@ -174,8 +202,8 @@ export function PersonVisits({ person, date, cameraIds, nvrIds, live = false, is
         <ul aria-label="Camera visits, newest first" className="divide-y divide-[var(--bd)]">
           {(showAllVisits ? filtered : filtered.slice(0, 6)).map((visit, index) => {
             const currentVisit = visit.status === 'open';
-            return <li key={visit.visitId} aria-current={currentVisit ? 'true' : undefined} className={`grid grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5 text-xs transition-colors sm:grid-cols-[3rem_minmax(0,1.2fr)_minmax(0,1fr)_4rem_7rem] sm:px-4 hover:bg-blue-500/5 ${!previewVisit && lastViewedVisitId === visit.visitId ? 'log-row-flash' : ''}`}>
-                <PersonSnapshot url={snapshotValue(visit)} fallbackLabel={person.personLabel} onPreview={() => openVisitPreview(visit.visitId)} label={`Preview capture from ${visit.cameraName || 'camera'}`} />
+            return <li key={visit.visitId} aria-current={currentVisit ? 'true' : undefined} className={`grid grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5 text-xs transition-colors sm:grid-cols-[3rem_minmax(0,1.2fr)_minmax(0,1fr)_4rem_7rem] sm:px-4 hover:bg-blue-500/5 ${!previewItem && lastViewedVisitId === visit.visitId ? 'log-row-flash' : ''}`}>
+                <PersonSnapshot url={snapshotValue(visit) || previewSnapshotValue(visit)} fallbackLabel={person.personLabel} onPreview={() => openVisitPreview({ visit, url: visitPreviewUrls(visit).find(Boolean) })} label={`Preview capture from ${visit.cameraName || 'camera'}`} />
                 <span className="font-semibold tabular-nums"><VisitTime value={visit.start} /> &ndash; <VisitTime value={visit.end} /></span>
                 <span className="min-w-0">
                   <span className="flex flex-wrap items-center gap-2 font-bold"><span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: colorFor(visit.cameraId) }} />{visit.cameraName || 'Camera unavailable'}{index === 0 && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] text-blue-800 dark:bg-blue-900 dark:text-blue-100">Latest</span>}</span>
@@ -190,13 +218,14 @@ export function PersonVisits({ person, date, cameraIds, nvrIds, live = false, is
           {!showAllVisits && filtered.length > 6 && <li><button type="button" onClick={() => setShowAllVisits(true)} className="w-full cursor-pointer rounded-xl border border-dashed border-blue-300 p-2 text-xs font-bold text-blue-700 dark:text-blue-300">Show all {filtered.length} visits</button></li>}
         </ul>
         </div>
-        {previewVisit && createPortal(
-          <ImagePreviewModal previewImage={mediaUrl(previewSnapshotValue(previewVisit))} allowZoomOut={false}
-            imageAlt={`Capture from ${previewVisit.cameraName || 'camera'}`}
-            onClose={() => setPreviewVisitId(null)}
+        {previewItem && createPortal(
+          <ImagePreviewModal previewImage={previewItem.url} allowZoomOut={false}
+            imageAlt={`Capture from ${previewItem.visit.cameraName || 'camera'}`}
+            onClose={() => setPreview(null)}
             hasPrevious={previewIndex > 0} hasNext={previewIndex < gallery.length - 1}
-            onPrevious={() => openVisitPreview(gallery[previewIndex - 1]?.visitId ?? previewVisitId)}
-            onNext={() => openVisitPreview(gallery[previewIndex + 1]?.visitId ?? previewVisitId)} />,
+            position={previewIndex + 1} total={gallery.length}
+            onPrevious={() => openVisitPreview(gallery[previewIndex - 1] || previewItem)}
+            onNext={() => openVisitPreview(gallery[previewIndex + 1] || previewItem)} />,
           document.body
         )}
         </div>
@@ -322,22 +351,17 @@ export default function AnonymousPeople({ date, startDate = date, isToday, summa
   const [profilePreview, setProfilePreview] = useState(null);
   const [profileSnapshots, setProfileSnapshots] = useState({});
   const [cameraBounds, setCameraBounds] = useState({});
-  const profileGallery = people
-    .map(person => ({ person, url: mediaUrl(person.frameUrl || person.images?.frame || profileSnapshots[person.personId] || snapshotValue(person)) }))
-    .filter(item => item.url);
-  const profilePreviewIndex = profileGallery.findIndex(item => item.person.personId === profilePreview?.personId);
-  const openProfilePreview = (personId, url) => setProfilePreview({ personId, url });
+  const openProfilePreview = (personId, url) => {
+    const person = people.find(item => item.personId === personId);
+    const fullImage = person?.frameUrl || person?.images?.frame || profileSnapshots[personId];
+    setProfilePreview({ personId, label: person?.personLabel, url: mediaUrl(fullImage) || url });
+  };
   const rememberProfileSnapshot = useCallback((personId, url) => {
     if (url) setProfileSnapshots(previous => ({ ...previous, [personId]: url }));
   }, []);
   const rememberCameraBounds = useCallback((personId, bounds) => {
     setCameraBounds(previous => ({ ...previous, [personId]: bounds }));
   }, []);
-  const moveProfilePreview = offset => {
-    if (profilePreviewIndex < 0) return;
-    const next = profileGallery[profilePreviewIndex + offset];
-    if (next) setProfilePreview({ personId: next.person.personId, url: next.url });
-  };
   const journeyPerson = view === 'cards' ? people.find(person => person.personId === journeyPersonId) : null;
   const closeJourney = () => {
     setJourneyPersonId(null);
@@ -603,22 +627,8 @@ export default function AnonymousPeople({ date, startDate = date, isToday, summa
           />
         </nav>
       )}
-      {profilePreview && profilePreviewIndex >= 0 && createPortal(
-        <ImagePreviewModal
-          allowZoomOut={false}
-          previewImage={profileGallery[profilePreviewIndex].url || profilePreview.url}
-          imageKey={profileGallery[profilePreviewIndex].person.personId}
-          imageAlt={`Photo of ${profileGallery[profilePreviewIndex].person.personLabel}`}
-          hasPrevious={profilePreviewIndex > 0}
-          hasNext={profilePreviewIndex < profileGallery.length - 1}
-          onPrevious={() => moveProfilePreview(-1)}
-          onNext={() => moveProfilePreview(1)}
-          position={profilePreviewIndex + 1}
-          total={profileGallery.length}
-          onClose={() => setProfilePreview(null)}
-        />,
-        document.body
-      )}
+      {profilePreview && <TrackedPersonPreview key={profilePreview.personId} {...profilePreview}
+        cameraIds={cameraIds} nvrIds={nvrIds} live={live} onClose={() => setProfilePreview(null)} />}
     </section>
   );
 }

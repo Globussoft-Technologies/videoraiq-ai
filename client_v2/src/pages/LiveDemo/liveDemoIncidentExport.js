@@ -19,10 +19,14 @@ const linkStyle = { ...baseStyle, border: cellBorder, font: { name: 'Arial', sz:
 const imageLinkStyle = { ...linkStyle, font: { ...linkStyle.font, color: { rgb: '6D28D9' } } };
 const ppeCount = (value) => value != null && Number.isFinite(Number(value)) ? Number(value) : null;
 
-export function ppeDetails(ppe) {
-  return [
+export function ppeDetails(ppe, description) {
+  const counts = [
     ['Helmet', ppe?.helmet],
-    ['Safety vest', ppe?.safety_jacket],
+    ['Safety vest', ppe?.vest ?? ppe?.safety_jacket],
+    ['Head cap', ppe?.head_cap],
+    ['Mask', ppe?.mask],
+    ['Dangri', ppe?.dangri],
+    ['FR Jacket', ppe?.fr_jacket],
   ].flatMap(([label, values]) => {
     const wearing = ppeCount(values?.yes);
     const without = ppeCount(values?.no);
@@ -32,9 +36,10 @@ export function ppeDetails(ppe) {
     if (without > 0) parts.push(`${without} without`);
     return [[label, parts.join(' · ') || '0 detected']];
   });
+  return /\bNO \(/i.test(description || '') ? [['Violations', description], ...counts] : counts;
 }
 
-const ppeDetailsText = (ppe) => ppeDetails(ppe)
+const ppeDetailsText = (event) => ppeDetails(event.ppe, event.description)
   .map(([label, value]) => `${label}: ${value}`)
   .join('\n') || '--';
 const isCrowdReport = (report) => report.events.some((event) => event.incidentType === 'crowdDetection')
@@ -148,7 +153,7 @@ async function exportExcel(reports, filename, images) {
         event.description || '--', timestamp(event.timeOfIncident || event.createdAt), event.zone || '--',
         formatDemoSeverity(event.severity) || '--',
         ...(showCrowdCount ? [isCrowdReport(report) ? crowdCount(event) : '--'] : []),
-        ...(showPpeDetails ? [isPpeReport(report) ? ppeDetailsText(event.ppe) : '--'] : []),
+        ...(showPpeDetails ? [isPpeReport(report) ? ppeDetailsText(event) : '--'] : []),
         ...(showIntruders ? [isZoneIntrusionReport(report) ? intruderCount(event) : '--'] : []),
         event.imageUrl ? 'View image' : '--',
       ]);
@@ -566,7 +571,7 @@ function drawGridPdf(reports, filename, images, generatedAt) {
         const plate = event.vehicleNumber || event.licensePlate || event.plateNumber;
         const fields = [
           ['Detection', event.incidentName || report.detectionName],
-          ...(isPpeReport(report) ? [['PPE details', ppeDetailsText(event.ppe)]] : plate ? [['Plate', plate]] : []),
+          ...(isPpeReport(report) ? [['PPE details', ppeDetailsText(event)]] : plate ? [['Plate', plate]] : []),
           ...(isCrowdReport(report) ? [['People', crowdCount(event)]] : []),
           ['Time', timestamp(event.timeOfIncident || event.createdAt)],
           isCountPersonReport(report) ? ['Persons', personsCount(event)] : ['Zone Name', event.zone || '--'],
@@ -797,7 +802,7 @@ async function exportPdf(reports, filename, images, pdfView) {
           `${event.incidentName || report.detectionName}\n${event.description || 'No description provided'}`,
           timestamp(event.timeOfIncident || event.createdAt), isCountPersonReport(report) ? personsCount(event) : (event.zone || '--'),
           ...(isCrowdReport(report) ? [crowdCount(event)] : []),
-          ...(isPpeReport(report) ? [ppeDetailsText(event.ppe)] : []),
+          ...(isPpeReport(report) ? [ppeDetailsText(event)] : []),
           ...(isZoneIntrusionReport(report) ? [intruderCount(event)] : []),
           formatDemoSeverity(event.severity) || '--',
         ]),

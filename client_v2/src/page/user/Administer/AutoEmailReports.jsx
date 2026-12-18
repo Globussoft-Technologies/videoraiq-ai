@@ -37,6 +37,7 @@ import {
   getAutoEmailReport,
   getAutoEmailReports,
   previewAutoEmailReport,
+  downloadVehicleAutoEmailReport,
   sendAutoEmailReportNow,
   updateAutoEmailReport,
 } from '../../../helpers/autoEmailReports';
@@ -58,12 +59,19 @@ const FILTERS = [
   { value: 'cameras', label: 'Specific Camera' },
 ];
 
+const reportActionStyle = {
+  minHeight: 32, padding: '0 12px', border: '1px solid var(--bd)', borderRadius: 8,
+  background: 'var(--bg2)', color: 'var(--tx2)', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+};
+
 const emptyForm = () => ({
   title: '',
   contentTypes: ['attendance'],
   incidentTypes: [],
   selectedColumns: [],
   selectedBreakColumns: [],
+  selectedVehicleColumns: null,
+  csv: false,
   pdfLayout: 'list',
   recipients: [],
   frequency: 'weekly',
@@ -73,6 +81,9 @@ const emptyForm = () => ({
   startDate: '',
   endDate: '',
   scope: 'organization',
+  selectedLocations: [],
+  vehicleNvrIds: [],
+  vehicleCameraIds: [],
   employeeIds: [],
   departmentIds: [],
   shiftIds: [],
@@ -199,11 +210,18 @@ function formFromReport(report = {}) {
     dayOfMonth: schedule.dayOfMonth || 1,
     startDate: dateInputValue(schedule.startDate, timezone),
     endDate: dateInputValue(schedule.endDate, timezone),
-    scope: target.scope || 'organization',
+    scope: target.scope === 'location' ? 'organization' : target.scope || 'organization',
+    selectedLocations: target.scope === 'location'
+      ? (target.locations?.length ? target.locations : [target.location].filter(Boolean))
+      : [],
     employeeIds: (target.employeeIds || []).map(String),
     departmentIds: (target.departmentIds || []).map(String),
     shiftIds: (target.shiftIds || []).map(String),
     cameraIds: (target.cameraIds || []).map(String),
+    vehicleNvrIds: (target.nvrIds || []).map(String),
+    vehicleCameraIds: target.scope === 'location' ? (target.cameraIds || []).map(String) : [],
+    selectedVehicleColumns: report.selectedVehicleColumns ?? null,
+    csv: formats.includes('csv'),
     pdf: formats.includes('pdf'),
     xlsx: formats.includes('xlsx'),
     breakPdf: formats.includes('breakPdf'),
@@ -216,6 +234,7 @@ function formFromReport(report = {}) {
 function buildPayload(form) {
   const hasAttendance = form.contentTypes.includes('attendance');
   const hasIncidents = form.contentTypes.includes('incidents');
+  const hasVehicles = form.contentTypes.includes('vehicles');
   const schedule = {
     frequency: form.frequency,
     time: form.time || '00:00',
@@ -228,6 +247,12 @@ function buildPayload(form) {
   }
 
   const target = { scope: hasAttendance ? form.scope : 'organization' };
+  if (hasVehicles) {
+    target.scope = 'location';
+    target.locations = form.selectedLocations;
+    target.nvrIds = form.vehicleNvrIds;
+    target.cameraIds = form.vehicleCameraIds;
+  }
   if (hasAttendance && form.scope === 'employees') target.employeeIds = form.employeeIds;
   if (hasAttendance && form.scope === 'departments') target.departmentIds = form.departmentIds;
   if (hasAttendance && form.scope === 'shifts') target.shiftIds = form.shiftIds;
@@ -243,7 +268,8 @@ function buildPayload(form) {
     target,
     selectedColumns: hasAttendance ? form.selectedColumns : [],
     selectedBreakColumns: hasAttendance ? form.selectedBreakColumns : [],
-    formats: [form.pdf && 'pdf', form.xlsx && 'xlsx', hasAttendance && form.breakPdf && 'breakPdf', hasAttendance && form.breakXlsx && 'breakXlsx'].filter(Boolean),
+    ...(hasVehicles && form.selectedVehicleColumns ? { selectedVehicleColumns: form.selectedVehicleColumns } : {}),
+    formats: [hasVehicles && form.csv && 'csv', form.pdf && 'pdf', form.xlsx && 'xlsx', hasAttendance && form.breakPdf && 'breakPdf', hasAttendance && form.breakXlsx && 'breakXlsx'].filter(Boolean),
     enabled: form.enabled,
     sendTestMail: Boolean(form.sendTestMail),
   };
@@ -254,6 +280,7 @@ function buildPayload(form) {
 function reportFormError(form, adminTimezone) {
   const hasAttendance = form.contentTypes.includes('attendance');
   const hasIncidents = form.contentTypes.includes('incidents');
+  const hasVehicles = form.contentTypes.includes('vehicles');
   if (!adminTimezone) return 'Timezone setup required.';
   if (form.title.trim().length < 2) return 'Report title must contain at least 2 characters.';
   if (form.title.length > REPORT_TITLE_MAX_LENGTH) return `Report title cannot exceed ${REPORT_TITLE_MAX_LENGTH} characters.`;
@@ -262,7 +289,9 @@ function reportFormError(form, adminTimezone) {
   if (!form.contentTypes.length) return 'Select at least one content type.';
   if (hasIncidents && !form.incidentTypes.length) return 'Select at least one incident type.';
   if (hasIncidents && !form.pdf && !form.xlsx) return 'Incident reports require PDF or Excel format.';
-  if (!form.pdf && !form.xlsx && !(hasAttendance && (form.breakPdf || form.breakXlsx))) return 'Select at least one report format.';
+  if (hasVehicles && !form.selectedLocations.length) return 'Select at least one location.';
+  if (hasVehicles && form.selectedVehicleColumns?.length === 0) return 'Select at least one vehicle report column.';
+  if (!form.pdf && !form.xlsx && !(hasVehicles && form.csv) && !(hasAttendance && (form.breakPdf || form.breakXlsx))) return 'Select at least one report format.';
   if (hasAttendance && form.scope === 'employees' && !form.employeeIds.length) return 'Select at least one employee.';
   if (hasAttendance && form.scope === 'departments' && !form.departmentIds.length) return 'Select at least one department.';
   if (hasAttendance && form.scope === 'shifts' && !form.shiftIds.length) return 'Select at least one shift.';
@@ -341,6 +370,9 @@ function ReportFormModal({
   cameras,
   attendanceColumns = [],
   breakColumns = [],
+  vehicleColumns = [],
+  vehicleLocations = [],
+  nvrs = [],
   incidentTypes,
   adminTimezone,
   timezoneValue,
@@ -366,6 +398,14 @@ function ReportFormModal({
   });
   const hasAttendance = form.contentTypes.includes('attendance');
   const hasIncidents = form.contentTypes.includes('incidents');
+  const hasVehicles = form.contentTypes.includes('vehicles');
+  const selectedLocations = form.selectedLocations.filter((location) => vehicleLocations.includes(location));
+  const selectedSites = new Set(selectedLocations.map((location) => location.trim().toLowerCase()));
+  const locationNvrs = nvrs.filter((nvr) => selectedSites.has(nvr.location?.trim().toLowerCase()));
+  const vehicleNvrOptions = locationNvrs.map((nvr) => ({ id: String(nvr._id), label: nvr.nvrName || nvr.location }));
+  const cameraNvrIds = new Set(form.vehicleNvrIds.length ? form.vehicleNvrIds : vehicleNvrOptions.map((nvr) => nvr.id));
+  const vehicleCameraOptions = cameras.filter((camera) => cameraNvrIds.has(String(camera.nvrId)))
+    .map((camera) => ({ id: String(camera._id), label: camera.customName || camera.name || 'Unnamed camera' }));
 
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="auto-report-title" style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, background: 'rgba(2,6,23,.68)', backdropFilter: 'blur(5px)' }}>
@@ -479,7 +519,7 @@ function ReportFormModal({
 
           <Section title="Content" icon={FileText}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 8 }}>
-              {[['attendance', 'Attendance logs'], ['incidents', 'Incident logs']].map(([value, label]) => {
+              {[['attendance', 'Attendance logs'], ['incidents', 'Incident logs'], ['vehicles', 'Vehicle Check-In/Check-Out']].map(([value, label]) => {
                 const selected = form.contentTypes.includes(value);
                 return (
                 <label key={value} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 40, padding: '0 11px', border: `1px solid ${selected ? 'rgba(59,130,246,.5)' : 'var(--bd)'}`, borderRadius: 8, background: selected ? 'rgba(59,130,246,.1)' : 'var(--bg2)', color: selected ? 'var(--blue)' : 'var(--tx2)', cursor: 'pointer', fontSize: 12.5, fontWeight: 600 }}>
@@ -490,7 +530,9 @@ function ReportFormModal({
                       ...current,
                       contentTypes: selected
                         ? current.contentTypes.filter((item) => item !== value)
-                        : [...current.contentTypes, value],
+                        : value === 'vehicles'
+                          ? ['vehicles']
+                          : [...current.contentTypes.filter((item) => item !== 'vehicles'), value],
                     }))}
                   />
                   {label}
@@ -516,7 +558,7 @@ function ReportFormModal({
 
           <Section title="Report format" icon={FileText}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 8 }}>
-              {([['pdf', 'PDF'], ['xlsx', 'Download Excel'], ...(hasAttendance ? [['breakPdf', 'Download Break Log PDF'], ['breakXlsx', 'Download Break Log Excel']] : [])]).map(([key, label]) => (
+              {([['pdf', 'PDF'], ['xlsx', 'Download Excel'], ...(hasVehicles ? [['csv', 'CSV']] : []), ...(hasAttendance ? [['breakPdf', 'Download Break Log PDF'], ['breakXlsx', 'Download Break Log Excel']] : [])]).map(([key, label]) => (
                 <label key={key} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 38, padding: '0 11px', border: `1px solid ${form[key] ? 'rgba(59,130,246,.5)' : 'var(--bd)'}`, borderRadius: 8, background: form[key] ? 'rgba(59,130,246,.1)' : 'var(--bg2)', color: 'var(--tx2)', cursor: 'pointer', fontSize: 12.5 }}>
                   <input type="checkbox" checked={form[key]} onChange={(event) => setForm((current) => ({ ...current, [key]: event.target.checked }))} />
                   {label}
@@ -538,6 +580,20 @@ function ReportFormModal({
             )}
           </Section>
 
+          {hasVehicles && (
+            <Section title="Select Report Columns" icon={FileText}>
+              <MultiSelect
+                options={vehicleColumns.map((column) => ({ id: column, label: column }))}
+                value={form.selectedVehicleColumns ?? vehicleColumns}
+                onChange={(value) => setForm((current) => ({ ...current, selectedVehicleColumns: value }))}
+                placeholder="Select vehicle columns"
+                searchPlaceholder="Search columns..."
+                msg="No columns found"
+                maxHeight="max-h-64"
+              />
+            </Section>
+          )}
+
           {hasAttendance && (
             <Section title="Report columns (optional)" icon={FileText}>
               <p style={{ margin: '0 0 10px', color: 'var(--tx3)', fontSize: 12 }}>
@@ -556,6 +612,49 @@ function ReportFormModal({
                   <MultiSelect options={breakColumns.map((column) => ({ id: column, label: column }))} value={form.selectedBreakColumns} onChange={(value) => setForm((current) => ({ ...current, selectedBreakColumns: value }))} placeholder="All break-log columns" searchPlaceholder="Search columns..." msg="No columns found" maxHeight="max-h-64" />
                 </div>
               )}
+            </Section>
+          )}
+
+          {hasVehicles && (
+            <Section title="Filter" icon={Search}>
+              <div style={{ marginBottom: 6, color: 'var(--tx2)', fontSize: 12 }}>Location Name</div>
+              <MultiSelect
+                ariaLabel="Location Name"
+                options={vehicleLocations.map((location) => ({ id: location, label: location }))}
+                value={selectedLocations}
+                onChange={(selectedLocations) => setForm((current) => ({ ...current, selectedLocations, vehicleNvrIds: [], vehicleCameraIds: [] }))}
+                placeholder="Select locations"
+                searchPlaceholder="Search locations..."
+                msg="No locations found"
+                maxHeight="max-h-48"
+                inlinePanel
+              />
+              <div style={{ margin: '10px 0 6px', color: 'var(--tx2)', fontSize: 12 }}>NVRs</div>
+              <MultiSelect
+                ariaLabel="Vehicle report NVRs"
+                options={vehicleNvrOptions}
+                value={form.vehicleNvrIds}
+                onChange={(vehicleNvrIds) => setForm((current) => ({ ...current, vehicleNvrIds, vehicleCameraIds: [] }))}
+                disabled={!selectedLocations.length}
+                placeholder="All NVRs at selected locations"
+                searchPlaceholder="Search NVRs..."
+                msg="No NVRs found"
+                maxHeight="max-h-48"
+                inlinePanel
+              />
+              <div style={{ margin: '10px 0 6px', color: 'var(--tx2)', fontSize: 12 }}>Cameras</div>
+              <MultiSelect
+                ariaLabel="Vehicle report cameras"
+                options={vehicleCameraOptions}
+                value={form.vehicleCameraIds}
+                onChange={(vehicleCameraIds) => setForm((current) => ({ ...current, vehicleCameraIds }))}
+                disabled={!selectedLocations.length}
+                placeholder="All cameras in scope"
+                searchPlaceholder="Search cameras..."
+                msg="No cameras found"
+                maxHeight="max-h-48"
+                inlinePanel
+              />
             </Section>
           )}
 
@@ -594,7 +693,7 @@ function ReportFormModal({
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 9, padding: '13px 18px', borderTop: '1px solid var(--bd)', background: 'var(--bg1)' }}>
           <button type="button" onClick={onClose} style={{ minHeight: 36, padding: '0 14px', border: '1px solid var(--bd)', borderRadius: 8, background: 'var(--bg2)', color: 'var(--tx2)', cursor: 'pointer', fontSize: 12.5, fontWeight: 600 }}>Cancel</button>
-          <button type="button" className={!report && !saving ? 'vq-primary-gradient' : undefined} disabled={saving} onClick={() => { const message = reportFormError(form, adminTimezone); if (message) toast.error(message); else onSave(buildPayload(form)); }} style={{ minHeight: 36, padding: '0 16px', border: 0, borderRadius: 8, background: !saving ? 'linear-gradient(135deg,var(--blue),var(--violet))' : 'var(--bg3)', color: !saving ? '#fff' : 'var(--tx3)', cursor: !saving ? 'pointer' : 'not-allowed', fontSize: 12.5, fontWeight: 700 }}>{saving ? 'Saving...' : report ? 'Update Report' : 'Save Report'}</button>
+          <button type="button" className={!report && !saving ? 'vq-primary-gradient' : undefined} disabled={saving} onClick={() => { const nextForm = { ...form, selectedLocations }; const message = reportFormError(nextForm, adminTimezone); if (message) toast.error(message); else onSave(buildPayload(nextForm)); }} style={{ minHeight: 36, padding: '0 16px', border: 0, borderRadius: 8, background: !saving ? 'linear-gradient(135deg,var(--blue),var(--violet))' : 'var(--bg3)', color: !saving ? '#fff' : 'var(--tx3)', cursor: !saving ? 'pointer' : 'not-allowed', fontSize: 12.5, fontWeight: 700 }}>{saving ? 'Saving...' : report ? 'Update Report' : 'Save Report'}</button>
         </div>
       </div>
     </div>
@@ -615,6 +714,13 @@ function previewCellContent(cell) {
   if (cell && typeof cell === 'object' && cell.link) {
     return (
       <a href={String(cell.link)} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--blue)', fontWeight: 600 }}>
+        {cell.thumbnail && <img
+          src={String(cell.link)}
+          alt="Vehicle snapshot"
+          loading="lazy"
+          onError={(event) => { event.currentTarget.hidden = true; }}
+          style={{ width: 84, height: 52, objectFit: 'cover', borderRadius: 4 }}
+        />}
         {cell.text || 'View Image'}
       </a>
     );
@@ -725,6 +831,17 @@ function PreviewSection({ section }) {
 }
 
 function PreviewModal({ preview, onClose }) {
+  const [downloading, setDownloading] = useState('');
+  const download = async (format) => {
+    setDownloading(format);
+    try {
+      await downloadVehicleAutoEmailReport(preview.reportId, format);
+    } catch {
+      toast.error('Failed to download the vehicle report.');
+    } finally {
+      setDownloading('');
+    }
+  };
   const sections = Array.isArray(preview?.sections) && preview.sections.length ? preview.sections : [preview];
   const totalRows = preview?.rowCount ?? sections.reduce((sum, section) => sum + (section?.rowCount ?? section?.rows?.length ?? 0), 0);
   const boxPacking = sections.some((section) => isBoxPackingPreview(section, Array.isArray(section?.rows) ? section.rows : []));
@@ -734,12 +851,22 @@ function PreviewModal({ preview, onClose }) {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '14px 16px', borderBottom: '1px solid var(--bd)' }}>
           <div>
             <div style={{ fontFamily: 'var(--disp)', fontSize: 16, fontWeight: 700, color: 'var(--tx)' }}>{boxPacking ? 'Box Packing Alert Logs' : preview?.label || 'Preview'}</div>
+            {preview?.locationNames?.length > 0 && <div style={{ marginTop: 3, color: 'var(--tx2)', fontSize: 12 }}>Locations: {preview.locationNames.join(', ')}</div>}
             <div style={{ marginTop: 3, color: 'var(--tx3)', fontSize: 11.5 }}>{boxPacking ? 'Packing alerts and confirmation evidence' : `${preview?.timezone || sections[0]?.timezone || 'Timezone not set'} - ${totalRows} report record${totalRows === 1 ? '' : 's'}`}</div>
           </div>
           {(IS_ALLWAVE || IS_RAPIDCONNECTX) && <div className="ml-auto"><img src={reportLogoOnDark} alt={REPORT_BRAND_NAME} className="block h-10 w-auto max-w-48 rounded bg-[#123475] px-2 object-contain" /></div>}
           <button type="button" onClick={onClose} aria-label="Close preview" style={{ width: 30, height: 30, display: 'grid', placeItems: 'center', border: '1px solid var(--bd)', borderRadius: 8, background: 'var(--bg2)', color: 'var(--tx2)', cursor: 'pointer' }}><X size={16} /></button>
         </div>
         <div style={{ overflow: 'auto', padding: 16, display: 'grid', gap: 24 }}>
+          {preview?.contentType === 'vehicles' && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {Object.entries({ xlsx: 'Excel', csv: 'CSV', pdf: 'PDF' }).map(([format, label]) => (
+                <button key={format} type="button" style={reportActionStyle} disabled={Boolean(downloading)} onClick={() => download(format)}>
+                  {downloading === format ? 'Preparing?' : 'Download ' + label}
+                </button>
+              ))}
+            </div>
+          )}
           {sections.map((section, index) => <PreviewSection key={section?.contentType || index} section={section} />)}
         </div>
       </div>
@@ -844,6 +971,7 @@ export default function AutoEmailReports() {
     const contentTypes = reportContentTypes(report);
     const contentLabels = [
       contentTypes.includes('attendance') && 'Attendance',
+      contentTypes.includes('vehicles') && 'Vehicle Check-In/Check-Out',
       contentTypes.includes('incidents') && `Incidents (${report.incidentTypes?.length || 0}) · ${report.pdfLayout === 'grid' ? 'Grid' : 'List'}`,
     ].filter(Boolean);
     return {
@@ -997,7 +1125,7 @@ export default function AutoEmailReports() {
     setBusyActionId(`preview:${report._id}`);
     try {
       const data = await previewAutoEmailReport(report._id);
-      setPreview(data?.preview || data);
+      setPreview({ ...(data?.preview || data), reportId: report._id });
     } catch (error) {
       toast.error(errorMessage(error, 'Failed to load preview.'));
     } finally {
@@ -1089,6 +1217,9 @@ export default function AutoEmailReports() {
           cameras={cameras}
           attendanceColumns={audienceApi.data?.attendanceColumns || []}
           breakColumns={audienceApi.data?.breakColumns || []}
+          vehicleColumns={audienceApi.data?.vehicleColumns || []}
+          vehicleLocations={audienceApi.data?.vehicleLocations || []}
+          nvrs={audienceApi.data?.nvrs || []}
           incidentTypes={incidentTypes}
           adminTimezone={adminTimezone}
           timezoneValue={timezoneValue}

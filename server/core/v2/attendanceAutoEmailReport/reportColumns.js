@@ -43,3 +43,16 @@ export function displayLateDurationTable(table) {
     })),
   };
 }
+
+export const VEHICLE_COLUMNS = [
+  "Vehicle Number", "Location", "Check-In Time", "Check-Out Time", "Status",
+  "Carried Forward", "Check-In Snapshot", "Check-Out Snapshot",
+  "NVR", "Camera", "Model", "Color",
+];
+
+export function normalizeVehicleColumns(selection) {
+  if (!selection?.length) return undefined;
+  const supported = VEHICLE_COLUMNS.filter((column) => selection.includes(column)
+    || (column === "Check-In Snapshot" && selection.includes("Snapshot")));
+  return supported.length ? supported : ["Vehicle Number"];
+}

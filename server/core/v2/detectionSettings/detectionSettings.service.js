@@ -1040,7 +1040,14 @@ class DetectionSettingService {
             value.settings.theftByCamera = { ...detectionSetting.settings?.theftByCamera, ...value.settings.theftByCamera };
           }
         }
-        const newDetectorValidation = DetectionSettingsValidation.validateNewDetectorSettings(settingType, value.settings);
+        let settingsToValidate = value.settings;
+        if (settingType === "personalProtectiveEquipmentSettings") {
+          const savedSettings = detectionSetting.settings?.toObject?.() || {};
+          const savedZones = savedSettings.zone_configs?.map(({ required_items, ...zone }) =>
+            required_items?.length ? { ...zone, required_items } : zone);
+          settingsToValidate = { ...savedSettings, zone_configs: savedZones, ...value.settings };
+        }
+        const newDetectorValidation = DetectionSettingsValidation.validateNewDetectorSettings(settingType, settingsToValidate);
         if (newDetectorValidation.error) return res.status(settingType === 'suspendedLoadSettings' ? 422 : 400).json(Response.userFailResp('Validation Failed', newDetectorValidation.error.message));
         const thresholdValidation =
           DetectionSettingsValidation.validateConfidenceThresholds(

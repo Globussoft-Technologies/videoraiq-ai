@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { ATTENDANCE_COLUMNS, BREAK_COLUMNS } from "./reportColumns.js";
+import { ATTENDANCE_COLUMNS, BREAK_COLUMNS, VEHICLE_COLUMNS } from "./reportColumns.js";
 
 const scheduleSchema = new mongoose.Schema(
   {
@@ -21,12 +21,15 @@ const targetSchema = new mongoose.Schema(
   {
     scope: {
       type: String,
-      enum: ["organization", "employees", "departments", "shifts", "cameras"],
+      enum: ["organization", "employees", "departments", "shifts", "cameras", "location"],
       default: "organization",
     },
     employeeIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "authorizedUsers" }],
     departmentIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "Department" }],
     shiftIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "Shift" }],
+    location: { type: String, trim: true },
+    locations: [{ type: String, trim: true }],
+    nvrIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "NVR" }],
     cameraIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "Channel" }],
   },
   { _id: false },
@@ -43,7 +46,7 @@ const deliveryHistorySchema = new mongoose.Schema(
     files: [
       {
         format: { type: String, enum: ["pdf", "csv", "xlsx", "breakPdf", "breakXlsx"] },
-        contentType: { type: String, enum: ["attendance", "incidents"], default: undefined },
+        contentType: { type: String, enum: ["attendance", "incidents", "vehicles"], default: undefined },
         // Relative storage path (as returned by putMedia) — resolved to a
         // full public URL with config.ImageView at read/link-build time, same
         // as every other stored media path in this codebase.
@@ -59,8 +62,8 @@ const attendanceAutoEmailReportSchema = new mongoose.Schema(
     title: { type: String, required: true, trim: true },
     // Kept in this collection so existing schedules and the scheduler remain
     // backward compatible. Records created before this field are attendance.
-    contentType: { type: String, enum: ["attendance", "incidents"], default: "attendance" },
-    contentTypes: [{ type: String, enum: ["attendance", "incidents"] }],
+    contentType: { type: String, enum: ["attendance", "incidents", "vehicles"], default: "attendance" },
+    contentTypes: [{ type: String, enum: ["attendance", "incidents", "vehicles"] }],
     incidentTypes: [{ type: String, trim: true }],
     // Box Packing schedules retain the selected report tab for previews,
     // test mails and scheduled attachments.
@@ -77,6 +80,7 @@ const attendanceAutoEmailReportSchema = new mongoose.Schema(
     target: { type: targetSchema, default: () => ({}) },
     formats: [{ type: String, enum: ["pdf", "csv", "xlsx", "breakPdf", "breakXlsx"] }],
     selectedColumns: [{ type: String, enum: ATTENDANCE_COLUMNS }],
+    selectedVehicleColumns: { type: [{ type: String, enum: VEHICLE_COLUMNS }], default: undefined },
     selectedBreakColumns: [{ type: String, enum: BREAK_COLUMNS }],
     enabled: { type: Boolean, default: true },
     subscriptionPaused: { type: Boolean, default: false },

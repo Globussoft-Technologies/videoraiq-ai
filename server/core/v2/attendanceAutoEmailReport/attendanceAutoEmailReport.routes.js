@@ -26,6 +26,7 @@ router.delete("/:id", deleteAccessCheck, controller.remove);
 /* #swagger.tags = ['Attendance Auto Email Reports']
    #swagger.description = 'Preview the attendance rows that the report will include; does not send mail.' */
 router.post("/:id/preview", viewAccessCheck, controller.preview);
+router.get("/:id/download/:format", viewAccessCheck, controller.download);
 /* #swagger.tags = ['Attendance Auto Email Reports']
    #swagger.description = 'Send the attendance report immediately. Optionally provide body.recipients to send a test only to those addresses.' */
 router.post("/:id/send-now", editAccessCheck, controller.sendNow);

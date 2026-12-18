@@ -137,6 +137,11 @@ const lineCrossingCountModes = new Set(["entry", "exit", "all"]);
 
 class DetectionSettingsValidation {
   validateNewDetectorSettings(settingType, settings = {}) {
+    if (settingType !== "personalProtectiveEquipmentSettings" &&
+      (settings?.required_alternatives !== undefined || (Array.isArray(settings?.zone_configs) &&
+        settings.zone_configs.some(zone => zone?.required_alternatives !== undefined)))) {
+      return { error: new Error("PPE alternatives are only supported for PPE detection.") };
+    }
     if (settingType === PIT_BARRICADE_SETTING) {
       const fields = {
         pit_interval_sec: Joi.number().integer().min(1),
@@ -187,11 +192,30 @@ class DetectionSettingsValidation {
       }).validate(settings, { convert: false });
     }
     if (settingType === "personalProtectiveEquipmentSettings") {
+      const ppeItems = Joi.array().items(Joi.string().valid(...PPE_REQUIRED_ITEMS)).unique();
+      const ppeFields = { required_items: ppeItems.min(1), required_alternatives: ppeItems };
       return Joi.object({
-        zone_configs: Joi.array().items(Joi.object({
-          required_items: Joi.array().items(Joi.string().valid(...PPE_REQUIRED_ITEMS)).unique(),
-        }).unknown(true)),
-      }).unknown(true).validate(settings, { convert: false });
+        ...ppeFields,
+        zone_configs: Joi.array().items(Joi.object(ppeFields).unknown(true)),
+      }).unknown(true).custom((value, helpers) => {
+        const zones = value.zone_configs ?? [];
+        const required = value.required_items ?? ["helmet", "vest"];
+        const alternatives = value.required_alternatives ?? [];
+        const overlaps = (items, choices) => choices.some(item => items.includes(item));
+        if (overlaps(required, alternatives) || zones.some(zone =>
+          overlaps(zone.required_items ?? required, zone.required_alternatives ?? alternatives))) {
+          return helpers.message("Required PPE items and alternatives must be different.");
+        }
+        if (zones.some(zone => zone.required_alternatives !== undefined)) {
+          const polygons = value.zones === undefined ? Object.values(value.referencePoints ?? {}) : [value.zones];
+          if ((value.zones !== undefined || value.referencePoints !== undefined) &&
+            (!polygons.length || polygons.some(points =>
+              (Array.isArray(points?.[0]?.[0]) ? points.length : Number(Boolean(points?.length))) !== zones.length))) {
+            return helpers.message("PPE alternatives require one configuration per zone polygon.");
+          }
+        }
+        return value;
+      }).validate(settings, { convert: false });
     }
     if (settingType === "loadingUnloadingStockCountingSettings") {
       return Joi.object({

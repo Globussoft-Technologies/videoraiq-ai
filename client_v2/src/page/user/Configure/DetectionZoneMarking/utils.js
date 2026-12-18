@@ -65,7 +65,10 @@ export function zonesFor(setting, cameraId, settingType, isRoller = setting?.set
     ...(settingType === EMOTION_SETTING_TYPE ? emotionZoneSettings(configs[i], setting?.settings) : {}),
     ...(settingType === GENDER_AGE_SETTING_TYPE ? genderAgeZoneSettings(configs[i], setting?.settings) : {}),
     ...(settingType === CASH_MOVEMENT_SETTING ? { zone_role: configs[i]?.zone_role ?? '' } : {}),
-    ...(settingType === PPE_SETTING_TYPE ? { required_items: configs[i]?.required_items } : {}),
+    ...(settingType === PPE_SETTING_TYPE ? {
+      required_items: configs[i]?.required_items,
+      required_alternatives: configs[i]?.required_alternatives,
+    } : {}),
     ...(settingType === 'doorAccessSettings' ? { allowedPersonIds: configs[i]?.allowedPersonIds ?? [] } : {}),
     ...(settingType === PIT_BARRICADE_SETTING ? pitBarricadeZoneOptions(configs[i], setting?.settings) : {}),
     name: configs[i]?.name || (settingType === PIT_BARRICADE_SETTING && polygons.length === 1 && setting?.settings?.zone_name) || `${settingType === 'doorDetectionSettings' ? 'Door' : 'Zone'} ${i + 1}`,

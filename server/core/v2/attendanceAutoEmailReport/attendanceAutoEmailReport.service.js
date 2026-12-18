@@ -17,16 +17,18 @@ import AttendanceSettings from "../attendance/attendanceSettings.model.js";
 import AuthorizedUsers from "../authorizedUsers/authorizedUsers.model.js";
 import Department from "../departments/departments.model.js";
 import Channel from "../channels/channels.model.js";
+import NVR from "../NVR/nvr.model.js";
+import Location from "../locations/location.model.js";
 import Shift from "../shifts/shifts.model.js";
 import ShiftSchedule from "../shifts/shiftSchedule.model.js";
 import ShiftEffectiveAssignment from "../shifts/shiftEffectiveAssignment.model.js";
 import Admin from "../admin/admin.model.js";
 import Report from "./attendanceAutoEmailReport.model.js";
-import { createReportSchema, updateReportSchema } from "./attendanceAutoEmailReport.validation.js";
+import { createReportSchema, updateReportSchema, vehicleConfigurationError } from "./attendanceAutoEmailReport.validation.js";
 import { trackFailedEmail, trackOutboundEmail } from "../emailMonitoring/emailTracker.js";
 import { buildMonthlyStatusWorkbook } from "./monthlyStatusSheet.js";
 import { buildAttendanceWorkbook } from "./attendanceWorkbook.js";
-import { ATTENDANCE_COLUMNS, BREAK_COLUMNS, displayLateDurationTable, formatLateDuration, selectTableColumns } from "./reportColumns.js";
+import { ATTENDANCE_COLUMNS, BREAK_COLUMNS, VEHICLE_COLUMNS, normalizeVehicleColumns, displayLateDurationTable, formatLateDuration, selectTableColumns } from "./reportColumns.js";
 export { formatLateDuration } from "./reportColumns.js";
 import { buildBreakPdf, buildBreakWorkbook } from "./breakLogReport.js";
 import {
@@ -37,8 +39,10 @@ import {
   incidentRowsForReport,
 } from "./incidentReport.js";
 
+import { VEHICLE_TITLE, displayVehicleSummary, isSnapshotColumn, vehicleReportFile, vehicleRowsForReport } from "./vehicleReport.js";
+
 const DEFAULT_TIMEZONE = "Asia/Kolkata";
-// Fixed label shown in the email, subject and PDF — the report's own title
+// Fixed label shown in the email, subject and PDF â€” the report's own title
 // (an internal name like "Email Test") is never surfaced to recipients.
 const REPORT_DISPLAY_TITLE = "Attendance Report Email";
 const INCIDENT_REPORT_DISPLAY_TITLE = "Incident Report Email";
@@ -54,7 +58,7 @@ function reportContentTypes(report = {}) {
   const selected = Array.isArray(report.contentTypes) && report.contentTypes.length
     ? report.contentTypes
     : [report.contentType || "attendance"];
-  return [...new Set(selected.map(String))].filter((value) => value === "attendance" || value === "incidents");
+  return [...new Set(selected.map(String))].filter((value) => value === "attendance" || value === "incidents" || value === "vehicles");
 }
 
 function reportIncludes(report, contentType) {
@@ -68,6 +72,7 @@ function reportForContent(report, contentType) {
 
 function reportKind(report) {
   const types = reportContentTypes(report);
+  if (types.includes("vehicles")) return VEHICLE_TITLE;
   if (types.length > 1) return "Attendance & Incident";
   return types[0] === "incidents" ? "Incident" : "Attendance";
 }
@@ -107,7 +112,7 @@ async function savedAdminTimezone(adminId) {
  *
  * Hours accumulate rather than rolling into days: a 36-hour span reads "36:06",
  * not "1d 12h 6m". A duration column is read to compare and to add up, and a
- * mixed day/hour/minute label does neither — 36:06 sorts and sums against the
+ * mixed day/hour/minute label does neither â€” 36:06 sorts and sums against the
  * rows around it, which "1d 12h 6m" cannot.
  *
  * Seconds are dropped deliberately: attendance is reported to the minute
@@ -136,7 +141,7 @@ function eventCamera(event) {
   return event?.channel?.customName || event?.channel?.name || "-";
 }
 
-// Pair sequential checkout→checkin events into breaks for one day's events.
+// Pair sequential checkoutâ†’checkin events into breaks for one day's events.
 // Byte-for-byte the same algorithm as pairBreaks in attendance.service.js so
 // the break total here always matches the Attendance Logs table and the Break
 // Logs dialog: a checkout only opens a break after the first check-in
@@ -160,7 +165,7 @@ function pairBreaks(events) {
   return pairs;
 }
 
-// Total break minutes — each (checkin − checkout) gap rounded to whole minutes
+// Total break minutes â€” each (checkin âˆ’ checkout) gap rounded to whole minutes
 // and floored at 0, exactly like breakMinutesFromPairs in attendance.service.js.
 function breakMinutesFromPairs(pairs) {
   return pairs.reduce((sum, pair) => {
@@ -189,9 +194,9 @@ function pairWorkSessions(events) {
   return sessions;
 }
 
-// Worked minutes for one session (checkout − checkin), whole minutes, floored
+// Worked minutes for one session (checkout âˆ’ checkin), whole minutes, floored
 // at 0. An open session (no checkout) contributes 0, matching how the day
-// total is derived from first check-in → last check-out only.
+// total is derived from first check-in â†’ last check-out only.
 function sessionMinutes(session) {
   if (!session.checkin || !session.checkout) return 0;
   const ms = new Date(session.checkout.timestamp) - new Date(session.checkin.timestamp);
@@ -201,7 +206,7 @@ function sessionMinutes(session) {
 function checkInImageUrl(event) {
   const images = event?.images;
   // Prefer the full camera frame (whole scene, highest resolution), then the
-  // person bounding box, then the tight face crop as a last resort — the face
+  // person bounding box, then the tight face crop as a last resort â€” the face
   // crop is tiny and low-res on its own.
   const mediaPath = images?.frame || images?.person || images?.face;
   if (!mediaPath) return "-";
@@ -251,7 +256,7 @@ function rangeForReport(report, reference = moment()) {
     end = moment(endDate).tz(timezone).endOf("day");
   }
 
-  return { timezone, start, end, label: `${start.format("DD MMM YYYY")} – ${end.format("DD MMM YYYY")}` };
+  return { timezone, start, end, label: `${start.format("DD MMM YYYY")} â€“ ${end.format("DD MMM YYYY")}` };
 }
 
 // A one-day custom range is still a daily report from the recipient's point
@@ -279,7 +284,7 @@ function statusForRow(row, rules) {
   return "Absent";
 }
 
-// Employee records can carry junk instead of a real value — the literal
+// Employee records can carry junk instead of a real value â€” the literal
 // string "null" (from a bad import/migration) or a bare country code with no
 // actual subscriber number (e.g. "91"). Both are truthy so `value || "-"`
 // lets them through; treat them as missing too.
@@ -304,16 +309,16 @@ export function rowFromAttendance(item, timezone, rules) {
   const lastCheckOut = checkouts.at(-1) || null;
   const employee = item.employee || {};
 
-  //   - Total Break Hrs (Day)    = Σ (checkin − checkout) gaps  (pairBreaks +
-  //     breakMinutesFromPairs), per-pair rounding. Shown alongside only — never
+  //   - Total Break Hrs (Day)    = Î£ (checkin âˆ’ checkout) gaps  (pairBreaks +
+  //     breakMinutesFromPairs), per-pair rounding. Shown alongside only â€” never
   //     added into any working figure.
   const breakPairs = pairBreaks(events);
   const breakMinutes = breakMinutesFromPairs(breakPairs);
 
   // Each break gap keyed by the check-in that ENDED it, so a session can look
   // up how long the employee was away immediately before it started. Keying by
-  // the timestamp (rather than by position) keeps the two pairings — which
-  // walk the same events but pair them differently — from drifting apart.
+  // the timestamp (rather than by position) keeps the two pairings â€” which
+  // walk the same events but pair them differently â€” from drifting apart.
   const breakBeforeCheckin = new Map(
     breakPairs.map((pair) => {
       const ms = new Date(pair.checkin.timestamp) - new Date(pair.checkout.timestamp);
@@ -362,7 +367,7 @@ export function rowFromAttendance(item, timezone, rules) {
     })),
   ].sort((left, right) => left.sortAt - right.sortAt);
 
-  // Total Working Hrs (Day) = Σ of every work-session's worked minutes (actual
+  // Total Working Hrs (Day) = Î£ of every work-session's worked minutes (actual
   // time on the clock between a check-in and its check-out). Breaks are NOT
   // included. This is exactly the sum of the Duration column for the day.
   const workingMinutesDay = workSessions.reduce((sum, session) => sum + sessionMinutes(session), 0);
@@ -386,7 +391,7 @@ export function rowFromAttendance(item, timezone, rules) {
     checkIn: firstSessionCells ? firstSessionCells.checkIn : (firstCheckIn ? formatClock(firstCheckIn.timestamp, timezone) : "-"),
     checkOut: firstSessionCells ? firstSessionCells.checkOut : (lastCheckOut ? formatClock(lastCheckOut.timestamp, timezone) : "-"),
     duration: firstSessionCells ? firstSessionCells.duration : "-",
-    // Hours and minutes ("36:06") — see formatPeriodDuration.
+    // Hours and minutes ("36:06") â€” see formatPeriodDuration.
     workingHoursDay: formatPeriodDuration(workingMinutesDay),
     // The day line shows the first work session, and nothing precedes it.
     breakBefore: firstSessionCells ? firstSessionCells.breakBefore : "-",
@@ -484,7 +489,7 @@ async function applyTargetScope(query, target) {
 // documents. Loading them into one array with .find().lean() holds every
 // document (plus its populated employee/channel subdocs) in memory at once,
 // which is what made large custom-range reports slow/OOM-prone. A cursor
-// processes one document at a time — memory stays flat regardless of range.
+// processes one document at a time â€” memory stays flat regardless of range.
 const CURSOR_BATCH_SIZE = 500;
 
 /**
@@ -541,7 +546,7 @@ async function streamReportRows(report, reference, onRow) {
         { path: "departmentId", select: "departmentName" },
         // The monthly-status sheet grades every day of the month, including
         // the ones with no attendance record at all, against the employee's
-        // shift — see monthlyStatusSheet.js.
+        // shift â€” see monthlyStatusSheet.js.
         { path: "shiftId" },
       ],
     })
@@ -555,7 +560,7 @@ async function streamReportRows(report, reference, onRow) {
   for await (const item of cursor) {
     // The Attendance Logs UI joins employee via an aggregation $lookup +
     // $unwind (no preserveNullAndEmptyArrays), which drops any record whose
-    // employee reference doesn't resolve — e.g. a deleted employee, or an
+    // employee reference doesn't resolve â€” e.g. a deleted employee, or an
     // unauthorized/unrecognised detection with no linked employee. .populate()
     // instead leaves `employee` null for those, so without this filter the
     // exported report includes "Unknown employee" rows the UI never shows.
@@ -644,11 +649,11 @@ export function imageCell(url, text = "View Image") {
 
 // Single source of truth for the report grid. Each column declares its header
 // and a value function per line kind:
-//   day     — one per employee-day: identity + the FIRST work session's
+//   day     â€” one per employee-day: identity + the FIRST work session's
 //             check-in / check-out / worked duration.
-//   session — one per remaining check-in/check-out pair (sessions 2..N): that
+//   session â€” one per remaining check-in/check-out pair (sessions 2..N): that
 //             pair's clock times, its own worked duration, cameras, snapshot.
-//   total   — one per employee-day: Σ session working hrs, the break total and
+//   total   â€” one per employee-day: Î£ session working hrs, the break total and
 //             the period total.
 /** A shift's display name, or "-" when the employee holds no shift. */
 export function shiftNameFor(shift) {
@@ -665,7 +670,7 @@ export function shiftTimingsFor(shift) {
   return shift.isNightShift ? `${window} (night)` : window;
 }
 
-// A column with no function for a kind renders blank there automatically — no
+// A column with no function for a kind renders blank there automatically â€” no
 // hand-placed "" padding, and adding/reordering a column can't misalign rows.
 const REPORT_COLUMNS = [
   { header: "S No", day: (ctx) => String(ctx.index + 1) },
@@ -747,7 +752,7 @@ const REPORT_COLUMNS = [
 ];
 
 // Exported so tests can locate a column by name rather than by a hard-coded
-// index — adding or reordering a column then can't silently break them.
+// index â€” adding or reordering a column then can't silently break them.
 export const REPORT_HEADERS = REPORT_COLUMNS.map((column) => column.header);
 
 // Build one line's cells straight from the column schema for the given kind and
@@ -763,7 +768,7 @@ function lineFor(kind, ctx) {
 }
 
 // `row.sessions` already excludes the first work session (it lives on the day
-// line). An empty array means the day had one session or none — nothing extra
+// line). An empty array means the day had one session or none â€” nothing extra
 // to expand.
 function sessionsFor(row) {
   return row.sessions || [];
@@ -946,11 +951,11 @@ export async function buildPdf({ report, rows, label, timezone, columns: columnS
     document.on("end", () => resolve(Buffer.concat(chunks)));
 
     // document.image() only dedupes by its internal registry when given a
-    // string path — a raw Buffer is re-decoded and re-embedded as a brand new
+    // string path â€” a raw Buffer is re-decoded and re-embedded as a brand new
     // XObject on every call (PDFKit's images mixin only populates
     // _imageRegistry for string sources). drawHeader() below runs once per
     // page, so passing the raw `logo` buffer there embedded this ~230KB PNG
-    // separately on every page — a 1716-row/86-page report reached ~19.7MB
+    // separately on every page â€” a 1716-row/86-page report reached ~19.7MB
     // from the logo alone. Opening it once via openImage() and reusing that
     // PDFImage object (which document.image() accepts as an already-embedded
     // image, skipping openImage entirely) embeds the logo exactly once.
@@ -960,7 +965,7 @@ export async function buildPdf({ report, rows, label, timezone, columns: columnS
     // Preferred widths are fitted to the A3-landscape usable width below.
     // Headings and order line up with REPORT_COLUMNS / reportTableRows.
     // `wrap: true` columns hold free text (name, department, camera, location)
-    // and are rendered on multiple lines instead of being truncated — the
+    // and are rendered on multiple lines instead of being truncated â€” the
     // camera and department columns are given enough width to show the full
     // name rather than an ellipsis. The rest are fixed-format:
     //   - time columns fit "09:45:40 AM"
@@ -1011,14 +1016,14 @@ export async function buildPdf({ report, rows, label, timezone, columns: columnS
     const drawHeader = () => {
       drawEmailReportBanner(document, { logo: logoImage, title: heading, subtitle: REPORT_DISPLAY_TITLE, allWave });
       document.fillColor("#273657").font("Helvetica-Bold").fontSize(13).text(label, 32, 122);
-      document.font("Helvetica").fontSize(9).fillColor("#61708f").text(`Timezone: ${timezone}  •  ${rows.length} attendance record${rows.length === 1 ? "" : "s"}`, 32, 142);
+      document.font("Helvetica").fontSize(9).fillColor("#61708f").text(`Timezone: ${timezone}  â€¢  ${rows.length} attendance record${rows.length === 1 ? "" : "s"}`, 32, 142);
     };
     const drawTableHeader = (y) => {
       let x = 32;
       document.font("Helvetica-Bold").fontSize(7.5);
       const headerHeight = Math.max(34, ...columns.map(({ head, width, noWrap }) => noWrap
         ? 0 : Math.ceil(document.heightOfString(head, { width: width - 8 })) + 14));
-      // Solid dark blue bar with white text — deliberately unlike any data row
+      // Solid dark blue bar with white text â€” deliberately unlike any data row
       // (white / pale-blue zebra), so the header never blends into the first row.
       document.fillColor("#173b83").rect(x, y, pageWidth, headerHeight).fill();
       document.fillColor("#ffffff");
@@ -1097,7 +1102,7 @@ function escapeHtml(value) {
   ));
 }
 
-// Email palette — deep navy header + clean white card, blue primary / green
+// Email palette â€” deep navy header + clean white card, blue primary / green
 // secondary actions.
 const MAIL = {
   navy: "#123a8f",       // header + primary button
@@ -1161,7 +1166,7 @@ const ICON = {
   )}`,
 };
 
-// A pill download button — solid fill, file glyph, bulletproof for Outlook.
+// A pill download button â€” solid fill, file glyph, bulletproof for Outlook.
 export function downloadButton(file) {
   const format = String(file.format).toLowerCase();
   // The workbook is a different report, not another rendering of the same
@@ -1171,7 +1176,7 @@ export function downloadButton(file) {
     breakPdf: "Download Break Log PDF",
     breakXlsx: "Download Break Log Excel",
   };
-  const contentLabel = file.contentType === "incidents" ? "Incident " : file.contentType === "attendance" ? "Attendance " : "";
+  const contentLabel = file.contentType === "vehicles" ? "Vehicle " : file.contentType === "incidents" ? "Incident " : file.contentType === "attendance" ? "Attendance " : "";
   const label = file.reportName
     ? `Download ${escapeHtml(file.reportName)} ${format === "breakPdf" ? "Break Log PDF" : "PDF"}`
     : LABELS[format] || `Download ${contentLabel}${file.format.toUpperCase()}`;
@@ -1225,12 +1230,13 @@ function emailHtml(report, details) {
   const incidentReport = reportIncludes(report, "incidents");
   const attendanceReport = reportIncludes(report, "attendance");
   const combinedReport = incidentReport && attendanceReport;
-  const displayTitle = combinedReport ? COMBINED_REPORT_DISPLAY_TITLE : incidentReport
+  const vehicle = reportIncludes(report, "vehicles");
+  const displayTitle = vehicle ? VEHICLE_TITLE : combinedReport ? COMBINED_REPORT_DISPLAY_TITLE : incidentReport
     ? (details.detectionName ? `${details.detectionName} Incident Report` : INCIDENT_REPORT_DISPLAY_TITLE)
     : REPORT_DISPLAY_TITLE;
-  const reportHeading = details.packingReport && !combinedReport ? "Box Packing Report" : combinedReport ? "Attendance & Incident Report" : incidentReport ? "Incident Report" : "Attendance Report";
-  const recordLabel = combinedReport ? "report record" : incidentReport ? "incident" : "employee attendance record";
-  const preheader = `${displayTitle} — ${count} ${recordLabel}${count === 1 ? "" : "s"} · ${details.label}`;
+  const reportHeading = vehicle ? VEHICLE_TITLE : details.packingReport && !combinedReport ? "Box Packing Report" : combinedReport ? "Attendance & Incident Report" : incidentReport ? "Incident Report" : "Attendance Report";
+  const recordLabel = vehicle ? "vehicle visit" : combinedReport ? "report record" : incidentReport ? "incident" : "employee attendance record";
+  const preheader = `${displayTitle} â€” ${count} ${recordLabel}${count === 1 ? "" : "s"} Â· ${details.label}`;
   const buttonRows = details.files.map((file) => `<tr>${downloadButton(file)}</tr>`).join("");
   const attachmentFallback = Array.isArray(details.attachments) && details.attachments.length > 0;
   const deliveryLabel = details.files.length ? "Download Report" : "Attached Report";
@@ -1241,7 +1247,7 @@ function emailHtml(report, details) {
   const startStr = details.start ? moment(details.start).tz(tz).format("DD MMM YYYY") : "";
   const endStr = details.end ? moment(details.end).tz(tz).format("DD MMM YYYY") : "";
   const rangeLine = startStr && endStr && endStr !== startStr
-    ? `${startStr} – ${endStr}`
+    ? `${startStr} â€“ ${endStr}`
     : (startStr || details.label);
 
   return `<!DOCTYPE html>
@@ -1305,6 +1311,8 @@ function emailHtml(report, details) {
                       </td>
                     </tr>
                   </table>
+
+                  ${vehicle && details.locationNames?.length ? `<div style="${SANS}margin-top:10px;font-size:14px;color:${MAIL.tx2};"><strong>Locations</strong> ${escapeHtml(details.locationNames.join(", "))}</div>` : ""}
 
                   <!-- stat card -->
                   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${MAIL.panel}"
@@ -1383,6 +1391,7 @@ function emailHtml(report, details) {
 
 // Use a fixed module name rather than the user-supplied report title.
 function safeReportName(report) {
+  if (report?.contentType === "vehicles") return "vehicle-check-in-out-report";
   if (report?.contentType === "incidents" && (report?.incidentTypes || []).length === 1 && report.incidentTypes[0] === "boxPackingDetection") return isAllWave() ? "waveIQ-box-packing-report" : "box-packing-report";
   return report?.contentType === "incidents" ? "incident-report" : "attendance-report";
 }
@@ -1417,7 +1426,7 @@ async function reportFileNames(report) {
 }
 
 // Stored media paths are relative (see toRelativeMediaPath in mediaStorage.js)
-// — every other stored file in this codebase is resolved to a full URL by
+// â€” every other stored file in this codebase is resolved to a full URL by
 // prepending this same config key at link/display time, never baked in.
 export function publicUrlFor(mediaPath) {
   // Per-admin/environment storage keys use the V2 resolver regardless of
@@ -1440,7 +1449,7 @@ function reportDownloadUrl(mediaPath, extension, baseName, departmentScoped = fa
 
 /**
  * Uploads the report's generated files (PDF/CSV buffers) to whichever media
- * backend this deployment runs (NAS over SFTP, or Oracle Object Storage —
+ * backend this deployment runs (NAS over SFTP, or Oracle Object Storage â€”
  * see mediaStorage.js; switched by a single config flag, transparent here),
  * and returns each file's relative storage path plus a public download URL.
  * One file per format, no size limit to juggle: the email links to the file
@@ -1448,28 +1457,29 @@ function reportDownloadUrl(mediaPath, extension, baseName, departmentScoped = fa
  */
 export async function uploadReportFiles(report, csvBuffer, pdfBuffer, xlsxBuffer, breakPdfBuffer, breakXlsxBuffer, names = null) {
   names ??= await reportFileNames(report);
-  const safeName = names.main;
+  const candidates = [
+    { format: "pdf", extension: "pdf", buffer: pdfBuffer, name: names.main, contentType: report.contentType },
+    { format: "csv", extension: "csv", buffer: csvBuffer, name: names.main, contentType: report.contentType },
+    { format: "xlsx", extension: "xlsx", buffer: xlsxBuffer, name: names.main, contentType: report.contentType },
+    { format: "breakPdf", extension: "pdf", buffer: breakPdfBuffer, name: names.breaks, contentType: "attendance" },
+    { format: "breakXlsx", extension: "xlsx", buffer: breakXlsxBuffer, name: names.breaks, contentType: "attendance" },
+  ].filter(({ buffer }) => buffer);
+  const upload = async ({ format, extension, buffer, name, contentType }) => {
+    const path = await putMedia({
+      adminId: report.adminId, buffer, mediaType: "report", folderName: String(report.adminId),
+      originalName: name + "." + extension, fallbackToEnv: true,
+    });
+    const downloadName = names.departmentScoped ? name : names.main;
+    return { format, contentType, path, url: reportDownloadUrl(path, extension, downloadName, names.departmentScoped) };
+  };
+  if (report.contentType === "vehicles") {
+    const results = await Promise.allSettled(candidates.map(upload));
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure) throw failure.reason;
+    return results.map((result) => result.value);
+  }
   const files = [];
-  if (pdfBuffer) {
-    const path = await putMedia({ adminId: report.adminId, buffer: pdfBuffer, mediaType: "report", folderName: String(report.adminId), originalName: `${safeName}.pdf`, fallbackToEnv: true });
-    files.push({ format: "pdf", contentType: report.contentType, path, url: reportDownloadUrl(path, "pdf", safeName, names.departmentScoped) });
-  }
-  if (csvBuffer) {
-    const path = await putMedia({ adminId: report.adminId, buffer: csvBuffer, mediaType: "report", folderName: String(report.adminId), originalName: `${safeName}.csv`, fallbackToEnv: true });
-    files.push({ format: "csv", contentType: report.contentType, path, url: reportDownloadUrl(path, "csv", safeName, names.departmentScoped) });
-  }
-  if (xlsxBuffer) {
-    const path = await putMedia({ adminId: report.adminId, buffer: xlsxBuffer, mediaType: "report", folderName: String(report.adminId), originalName: `${safeName}.xlsx`, fallbackToEnv: true });
-    files.push({ format: "xlsx", contentType: report.contentType, path, url: reportDownloadUrl(path, "xlsx", safeName, names.departmentScoped) });
-  }
-  if (breakPdfBuffer) {
-    const path = await putMedia({ adminId: report.adminId, buffer: breakPdfBuffer, mediaType: "report", folderName: String(report.adminId), originalName: `${names.breaks}.pdf`, fallbackToEnv: true });
-    files.push({ format: "breakPdf", contentType: "attendance", path, url: reportDownloadUrl(path, "pdf", names.departmentScoped ? names.breaks : safeName, names.departmentScoped) });
-  }
-  if (breakXlsxBuffer) {
-    const path = await putMedia({ adminId: report.adminId, buffer: breakXlsxBuffer, mediaType: "report", folderName: String(report.adminId), originalName: `${names.breaks}.xlsx`, fallbackToEnv: true });
-    files.push({ format: "breakXlsx", contentType: "attendance", path, url: reportDownloadUrl(path, "xlsx", names.departmentScoped ? names.breaks : safeName, names.departmentScoped) });
-  }
+  for (const file of candidates) files.push(await upload(file));
   return files;
 }
 
@@ -1521,7 +1531,7 @@ export async function prepareReportDelivery(report, csvBuffer, pdfBuffer, xlsxBu
 }
 
 // Delivery history is capped per report so the document doesn't grow
-// unbounded across years of scheduled sends — recent history is what's
+// unbounded across years of scheduled sends â€” recent history is what's
 // actually useful; older entries are dropped oldest-first.
 const HISTORY_LIMIT = 50;
 
@@ -1543,7 +1553,7 @@ async function recordDelivery(report, { period, rowCount, recipients, files }) {
 async function sendReportEmail(report, details, recipients) {
   const kind = reportKind(report);
   const category = `${kind} report`;
-  const displayTitle = kind === "Attendance & Incident"
+  const displayTitle = kind === VEHICLE_TITLE ? VEHICLE_TITLE : kind === "Attendance & Incident"
     ? COMBINED_REPORT_DISPLAY_TITLE
     : kind === "Incident"
       ? (details.detectionName ? `${details.detectionName} Incident Report` : INCIDENT_REPORT_DISPLAY_TITLE)
@@ -1633,7 +1643,7 @@ async function prepareAttendanceFiles(attendanceReport, rows, summary, namesOver
   }) : null;
   const xlsxMs = Date.now() - xlsxT0;
 
-  // Break logs: one row per break rather than per work session — see
+  // Break logs: one row per break rather than per work session â€” see
   // breakLogReport.js.
   const breakT0 = Date.now();
   const breakPdfBuffer = wantsBreakPdf
@@ -1771,6 +1781,22 @@ async function prepareAttendanceReport(report, options = {}) {
 async function deliver(report, options = {}) {
   const types = reportContentTypes(report);
   const prepared = [];
+  if (types.includes("vehicles")) {
+    const vehicleReport = reportForContent(report, "vehicles");
+    const startedAt = Date.now();
+    const details = await vehicleRowsForReport(vehicleReport, rangeForReport(vehicleReport, options.reference), options.verified);
+    const dataReadyAt = Date.now();
+    const buffers = Object.fromEntries(await Promise.all(vehicleReport.formats.map(async (format) =>
+      [format, await vehicleReportFile(details, format)])));
+    const exportsReadyAt = Date.now();
+    const delivery = await prepareReportDelivery(vehicleReport, buffers.csv, buffers.pdf, buffers.xlsx, null, null);
+    logger.info(
+      "[VEHICLE_AUTO_EMAIL_REPORT] " + vehicleReport._id + " rows=" + details.rowCount
+      + " queryMs=" + (dataReadyAt - startedAt) + " exportMs=" + (exportsReadyAt - dataReadyAt)
+      + " storageMs=" + (Date.now() - exportsReadyAt),
+    );
+    return sendReportEmail(report, { ...details, ...delivery }, options.recipients?.length ? options.recipients : report.recipients);
+  }
   if (types.includes("attendance")) prepared.push(await prepareAttendanceReport(report, options));
   if (types.includes("incidents")) prepared.push(await prepareIncidentReport(report, options));
   if (!prepared.length) throw new Error("Select at least one report content type");
@@ -1819,7 +1845,7 @@ class AttendanceAutoEmailReportService {
       let testMailError = null;
       if (sendTestMail) {
         try {
-          await withRequestedReportBrand(req, () => deliver(report));
+          await withRequestedReportBrand(req, () => deliver(report, { verified: req.verified }));
         } catch (deliverError) {
           logger.error(`[ATTENDANCE_AUTO_EMAIL_REPORT] Test mail failed after create: ${deliverError.message}`);
           testMailError = deliverError.message;
@@ -1859,6 +1885,9 @@ class AttendanceAutoEmailReportService {
     try {
       const report = await Report.findOne({ _id: req.params.id, adminId: adminIdFrom(req) }).lean();
       if (!report) return res.status(404).json(Response.notFoundResp("Attendance auto email report not found"));
+      if (reportIncludes(report, "vehicles")) {
+        report.selectedVehicleColumns = normalizeVehicleColumns(report.selectedVehicleColumns);
+      }
       return res.json(Response.userSuccessResp("Attendance auto email report fetched", report));
     } catch (error) {
       return res.status(400).json(Response.validationFailResp("Invalid report id", error.message));
@@ -1883,8 +1912,8 @@ class AttendanceAutoEmailReportService {
       if (req.verified?.userData?.memberId) {
         channelQuery._id = { $in: req.verified?.authorizedChannel?.channels || [] };
       }
-      const [employees, departments, shifts, cameras] = await Promise.all([
-        // Whole roster — the picker loads once and filters client-side, so a
+      const [employees, departments, shifts, cameras, locationNames] = await Promise.all([
+        // Whole roster â€” the picker loads once and filters client-side, so a
         // low cap here silently hid most employees on any org over ~100. The
         // 5000 cap is a sanity ceiling far above any real employee count.
         AuthorizedUsers.find(employeeQuery)
@@ -1894,10 +1923,19 @@ class AttendanceAutoEmailReportService {
           .lean(),
         Department.find({ adminId }).select("departmentName").sort({ departmentName: 1 }).lean(),
         Shift.find({ adminId }).select("name").sort({ name: 1 }).lean(),
-        Channel.find(channelQuery).select("name customName").sort({ customName: 1, name: 1 }).lean(),
+        Channel.find(channelQuery).select("name customName nvrId").sort({ customName: 1, name: 1 }).lean(),
+        Location.distinct("locationName", { adminId }),
       ]);
+      const nvrQuery = { userId: channelQuery.userId };
+      if (req.verified?.userData?.memberId) {
+        nvrQuery._id = { $in: cameras.map((camera) => camera.nvrId).filter(Boolean) };
+      }
+      const nvrs = await NVR.find(nvrQuery).select("nvrName location").sort({ nvrName: 1 }).lean();
+      const assigned = new Set(nvrs.map(({ location }) => location?.trim().toLowerCase()).filter(Boolean));
+      const vehicleLocations = locationNames.filter((name) => name && assigned.has(name.trim().toLowerCase()))
+        .sort((a, b) => a.localeCompare(b));
       return res.json(Response.userSuccessResp("Attendance report audience options fetched", {
-        employees, departments, shifts, cameras, attendanceColumns: ATTENDANCE_COLUMNS, breakColumns: BREAK_COLUMNS,
+        employees, departments, shifts, cameras, attendanceColumns: ATTENDANCE_COLUMNS, breakColumns: BREAK_COLUMNS, vehicleColumns: VEHICLE_COLUMNS, vehicleLocations, nvrs,
       }));
     } catch (error) {
       return res.status(500).json(Response.errorResp("Failed to fetch attendance report audience options", error.message));
@@ -1919,6 +1957,15 @@ class AttendanceAutoEmailReportService {
       const effectiveIncidentTypes = data.incidentTypes ?? current.incidentTypes ?? [];
       const effectiveTarget = data.target ?? current.target ?? { scope: "organization" };
       const effectiveFormats = data.formats ?? current.formats ?? [];
+      const vehicleError = vehicleConfigurationError(effectiveContentTypes, effectiveTarget, effectiveFormats);
+      if (vehicleError) return res.status(400).json(Response.validationFailResp("Validation failed", vehicleError));
+      const memberId = req.verified?.userData?.memberId;
+      if (effectiveContentTypes.includes("vehicles") && memberId) {
+        if (String(current.createdBy) !== String(memberId) && reportIncludes(current, "vehicles")) {
+          return res.status(403).json(Response.userFailResp("Only the report creator or an organization admin can edit this vehicle schedule"));
+        }
+        data.createdBy = memberId;
+      }
       const includesAttendance = effectiveContentTypes.includes("attendance");
       const includesIncidents = effectiveContentTypes.includes("incidents");
       if (includesIncidents && !effectiveIncidentTypes.length) {
@@ -1944,12 +1991,15 @@ class AttendanceAutoEmailReportService {
       const timezone = await savedAdminTimezone(adminIdFrom(req));
       if (!timezone) return res.status(400).json(Response.validationFailResp("Timezone setup required", "Select and save the organisation timezone through PUT /api/v2/admin/timezone before saving an attendance auto email report."));
       if (data.schedule) data.schedule = normalizeSchedule(data.schedule, timezone);
+      if (current.selectedVehicleColumns?.length && !data.selectedVehicleColumns) {
+        data.selectedVehicleColumns = normalizeVehicleColumns(current.selectedVehicleColumns);
+      }
       Object.assign(current, data, { timezone, lastRunKey: null, allWaveBrand: isAllWaveRequest(req) });
       await current.save();
       let testMailError = null;
       if (sendTestMail) {
         try {
-          await withRequestedReportBrand(req, () => deliver(current));
+          await withRequestedReportBrand(req, () => deliver(current, { verified: req.verified }));
         } catch (deliverError) {
           logger.error(`[ATTENDANCE_AUTO_EMAIL_REPORT] Test mail failed after update: ${deliverError.message}`);
           testMailError = deliverError.message;
@@ -1981,6 +2031,22 @@ class AttendanceAutoEmailReportService {
       const report = await Report.findOne({ _id: req.params.id, adminId: adminIdFrom(req) }).lean();
       if (!report) return res.status(404).json(Response.notFoundResp("Attendance auto email report not found"));
       const types = reportContentTypes(report);
+      if (types.includes("vehicles")) {
+        const details = await vehicleRowsForReport(report, rangeForReport(report), req.verified);
+        const sections = [...displayVehicleSummary(details.summary), ...details.sections.filter((section) => section.vehicle)]
+          .map(({ title, headers, rows, vehicle }) => ({
+          title, headers, rowCount: rows.length,
+          tableRows: rows.map((cells) => ({
+            kind: "session",
+            cells: cells.map((value, index) => vehicle && value && isSnapshotColumn(headers[index])
+              ? { link: value, text: "View snapshot", thumbnail: true } : value),
+          })),
+        }));
+        return res.json(Response.userSuccessResp("Vehicle report preview", {
+          contentType: "vehicles", label: details.label, timezone: details.timezone,
+          rowCount: details.rowCount, sections, locationNames: details.locationNames,
+            }));
+      }
       const sections = [];
       if (types.includes("attendance")) {
         const details = await reportRows(reportForContent(report, "attendance"));
@@ -2023,6 +2089,25 @@ class AttendanceAutoEmailReportService {
     }
   }
 
+  async download(req, res) {
+    try {
+      const report = await Report.findOne({ _id: req.params.id, adminId: adminIdFrom(req) }).lean();
+      if (!report || !reportIncludes(report, "vehicles")) {
+        return res.status(404).json(Response.notFoundResp("Vehicle report not found"));
+      }
+      const { format } = req.params;
+      if (!["pdf", "xlsx", "csv"].includes(format)) {
+        return res.status(400).json(Response.validationFailResp("Choose PDF, Excel or CSV"));
+      }
+      const rows = await vehicleRowsForReport(report, rangeForReport(report), req.verified);
+      const buffer = await withRequestedReportBrand(req, () => vehicleReportFile(rows, format));
+      const file = attachmentFor(format, buffer, { main: safeReportName(report) });
+      return res.attachment(file.filename).type(file.type).send(buffer);
+    } catch (error) {
+      return res.status(500).json(Response.errorResp("Failed to download vehicle report", error.message));
+    }
+  }
+
   async sendNow(req, res) {
     try {
       const report = await Report.findOne({ _id: req.params.id, adminId: adminIdFrom(req) });
@@ -2032,7 +2117,7 @@ class AttendanceAutoEmailReportService {
         const { error } = Joi.array().items(Joi.string().email()).min(1).validate(recipients);
         if (error) return res.status(400).json(Response.validationFailResp("Validation failed", error.message));
       }
-      const details = await withRequestedReportBrand(req, () => deliver(report, { recipients }));
+      const details = await withRequestedReportBrand(req, () => deliver(report, { recipients, verified: req.verified }));
       return res.json(Response.userSuccessResp(`${reportKind(report)} report sent`, { recipients: recipients?.length ? recipients : report.recipients, recordCount: details.rowCount, period: details.label, deliveryMode: details.deliveryMode || "links", files: details.files?.map((file) => ({ format: file.format, contentType: file.contentType, url: file.url })) }));
     } catch (error) {
       logger.error(`[ATTENDANCE_AUTO_EMAIL_REPORT] Send failed: ${error.message}`);

@@ -7,7 +7,8 @@ import { useApi } from '@/hooks/useApi';
 import { mediaUrl } from '@/lib/format';
 import ImagePreviewModal from '@/pages/ANPRLogs/components/ImagePreviewModal';
 import { formatDuration } from './movementHistoryFormat';
-import { PersonSnapshot, snapshotValue } from './AnonymousPeople';
+import { sightingGallery } from './movementPreview';
+import { PersonSnapshot, TrackedPersonPreview, snapshotValue } from './AnonymousPeople';
 
 // gap: space between cards for the connector; footer: height of the text under each snapshot.
 const ZOOM_LEVELS = [
@@ -290,15 +291,22 @@ export default function CameraJourney({ visits, cameraColor, personName, personI
     resetPan();
   };
   const openPreview = (event, visit, url) => {
-    const items = sightings.flatMap(item => {
-      const image = item === visit ? url : snapshotUrls(item)[0];
-      return image ? [{ visit: item, url: image }] : [];
-    });
-    const index = items.findIndex(item => item.visit === visit);
+    const items = sightingGallery(sightings, snapshotUrls);
+    const index = items.findIndex(item => item.visit === visit && item.url === url);
     previewTrigger.current = event.currentTarget;
     setPreview({ items, index });
   };
   const movePreview = offset => setPreview(current => {
+    const index = current.index + offset;
+    return current.items[index] ? { ...current, index } : current;
+  });
+  const openEmployeePreview = (id, label, url) => {
+    const personVisits = visits.filter(visit => employeeKey(visit) === id);
+    const items = [{ url }, ...sightingGallery(personVisits, snapshotUrls).filter(item => item.url !== url)];
+    setEmployeePreview({ label, items, index: 0 });
+  };
+  const moveEmployeePreview = offset => setEmployeePreview(current => {
+    if (!current) return current;
     const index = current.index + offset;
     return current.items[index] ? { ...current, index } : current;
   });
@@ -386,7 +394,7 @@ export default function CameraJourney({ visits, cameraColor, personName, personI
               <div key={id} data-selected={selected?.[0] === id} style={{ '--employee-color': color }}
                 className="flex w-full min-w-0 shrink-0 items-center gap-2.5 rounded-xl px-2.5 transition-colors hover:bg-slate-50 data-[selected=true]:bg-[color-mix(in_srgb,var(--employee-color)_12%,white)] data-[selected=true]:ring-1 data-[selected=true]:ring-[color-mix(in_srgb,var(--employee-color)_45%,white)] dark:hover:bg-slate-800 dark:data-[selected=true]:bg-[color-mix(in_srgb,var(--employee-color)_22%,#0f172a)] dark:data-[selected=true]:ring-[color-mix(in_srgb,var(--employee-color)_55%,#0f172a)]">
                 <EmployeeAvatar label={label} photos={photosFor(id)} className="size-8"
-                  onPreview={url => setEmployeePreview({ url, label, id })} />
+                  onPreview={url => openEmployeePreview(id, label, url)} />
                 <button type="button" aria-pressed={selected?.[0] === id} onClick={() => selectEmployee(id)}
                   className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg py-2 text-left focus-visible:outline-2 focus-visible:outline-teal-600">
                 <span className="min-w-0 flex-1">
@@ -473,7 +481,7 @@ export default function CameraJourney({ visits, cameraColor, personName, personI
       </div>
 
       {currentPreview && createPortal(
-        <ImagePreviewModal previewImage={currentPreview.url} imageKey={currentPreview.visit.visitId} allowZoomOut={false}
+        <ImagePreviewModal previewImage={currentPreview.url} allowZoomOut={false}
           imageAlt={`Snapshot from ${cameraLabel(currentPreview.visit)}`} position={preview.index + 1} total={preview.items.length}
           hasPrevious={preview.index > 0} hasNext={preview.index < preview.items.length - 1}
           onPrevious={() => movePreview(-1)} onNext={() => movePreview(1)}
@@ -481,8 +489,11 @@ export default function CameraJourney({ visits, cameraColor, personName, personI
         document.body,
       )}
       {employeePreview && createPortal(
-        <ImagePreviewModal previewImage={employeePreview.url} imageKey={employeePreview.id} allowZoomOut={false}
-          imageAlt={`Photo of ${employeePreview.label}`} onClose={() => setEmployeePreview(null)} />,
+        <ImagePreviewModal previewImage={employeePreview.items[employeePreview.index].url} allowZoomOut={false}
+          imageAlt={`Photo of ${employeePreview.label}`} onClose={() => setEmployeePreview(null)}
+          hasPrevious={employeePreview.index > 0} hasNext={employeePreview.index < employeePreview.items.length - 1}
+          onPrevious={() => moveEmployeePreview(-1)} onNext={() => moveEmployeePreview(1)}
+          position={employeePreview.index + 1} total={employeePreview.items.length} />,
         document.body,
       )}
     </section>
@@ -518,7 +529,11 @@ export function AnonymousCameraJourney({ startDate, endDate, palette, initialPer
   })), [person?.personId, person?.trackingDate], { enabled: Boolean(person) });
   const visits = person && detail.data?.personId === person.personId && !detail.error ? (detail.data.visits || []).map(visit => ({
     ...visit,
-    images: { frame: mediaUrl(visit.snapshotUrl) },
+    images: {
+      frame: mediaUrl(visit.frameUrl || visit.images?.frame || visit.snapshotUrl),
+      person: mediaUrl(visit.images?.person || visit.snapshotUrl),
+      face: mediaUrl(visit.images?.face),
+    },
   })) : [];
   const colors = new Map([...new Set(visits.map(cameraKey))].map((key, index) => [key, palette[index % palette.length]]));
   const error = (page === 0 && list.error) || detail.error;
@@ -558,7 +573,7 @@ export function AnonymousCameraJourney({ startDate, endDate, palette, initialPer
                   <li key={entry.personId} data-selected={person?.personId === entry.personId}
                     className="flex min-w-0 items-center gap-1 rounded-xl border border-transparent p-1.5 hover:bg-slate-50 data-[selected=true]:border-teal-300 data-[selected=true]:bg-teal-50 dark:hover:bg-slate-800 dark:data-[selected=true]:border-teal-700 dark:data-[selected=true]:bg-teal-950">
                     <PersonSnapshot url={snapshotValue(entry)} fallbackLabel={label} label={`Preview photo of ${label}`}
-                      onPreview={url => setProfilePreview({ url, label, id: entry.personId })} />
+                      onPreview={url => setProfilePreview({ url, label, personId: entry.personId })} />
                     <button type="button" aria-pressed={person?.personId === entry.personId} onClick={() => setPersonId(entry.personId)}
                       className="min-h-11 min-w-0 flex-1 cursor-pointer truncate rounded-lg px-1 text-left text-xs font-semibold text-slate-900 focus-visible:outline-2 focus-visible:outline-teal-600 dark:text-slate-100"
                       title={label}>
@@ -582,11 +597,7 @@ export function AnonymousCameraJourney({ startDate, endDate, palette, initialPer
           </div>
         </>
       } />
-    {profilePreview && createPortal(
-      <ImagePreviewModal previewImage={profilePreview.url} imageKey={profilePreview.id} allowZoomOut={false}
-        imageAlt={`Photo of ${profilePreview.label}`} onClose={() => setProfilePreview(null)} />,
-      document.body,
-    )}
+    {profilePreview && <TrackedPersonPreview key={profilePreview.personId} {...profilePreview} onClose={() => setProfilePreview(null)} />}
     </>
   );
 }

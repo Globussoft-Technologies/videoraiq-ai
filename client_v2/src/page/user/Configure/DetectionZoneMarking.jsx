@@ -762,7 +762,8 @@ export default function DetectionZoneMarking({
       ...(Array.isArray(z.whatsappRecipientIds) ? { whatsappRecipientIds: z.whatsappRecipientIds } : {}),
       name: z.name.trim(),
       ...(isDoorAccess ? { allowedPersonIds: z.allowedPersonIds } : {}),
-      ...(isPpe ? { required_items: z.required_items ?? [] } : {}),
+      ...(isPpe && z.required_items?.length ? { required_items: z.required_items } : {}),
+      ...(isPpe && z.required_alternatives !== undefined ? { required_alternatives: z.required_alternatives.filter(Boolean) } : {}),
       ...(activeType.settingType === 'personPostureDetectionSettings' ? (() => {
         const triggerOn = z.trigger_on || activeType.setting?.settings?.trigger_on || 'both';
         return { trigger_on: triggerOn, seat_targets: triggerOn === 'standing' ? [] : z.seat_targets || [] };
@@ -1904,6 +1905,7 @@ export default function DetectionZoneMarking({
                 isMachineOps={isMachineOps}
                 isHygiene={isHygiene}
                 isPpe={isPpe}
+                ppeSettings={activeType?.setting?.settings}
                 isDoor={isDoor}
                 isDoorAccess={isDoorAccess}
                 isPosture={activeType.settingType === 'personPostureDetectionSettings'}
@@ -2056,6 +2058,7 @@ export default function DetectionZoneMarking({
                 isMachineOps={isMachineOps}
                 isHygiene={isHygiene}
                 isPpe={isPpe}
+                ppeSettings={activeType?.setting?.settings}
                 isDoor={isDoor}
                 isDoorAccess={isDoorAccess}
                 isPosture={activeType.settingType === 'personPostureDetectionSettings'}

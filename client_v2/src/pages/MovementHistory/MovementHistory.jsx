@@ -14,6 +14,7 @@ import MultiSelect from '@/pages/AttendanceLogs/components/MultiSelect';
 import { Popover, PopoverTrigger, PopoverContent } from '@/pages/AttendanceLogs/components/Popover';
 import { ANONYMOUS_TRACKING, FACE_TRACKING, PERSON_INTELLIGENCE, TRACKING_MODES } from '@/lib/personMovement';
 import { formatDuration } from './movementHistoryFormat';
+import { movementLogGallery } from './movementPreview';
 import CameraJourney, { AnonymousCameraJourney, snapshotEmployeeKey } from './CameraJourney';
 import PersonIntelligenceSearch from './PersonIntelligenceSearch';
 import './movementHistory.css';
@@ -331,9 +332,6 @@ export default function MovementHistory() {
   const [preview, setPreview] = useState(null);
   const [lastViewed, setLastViewed] = useState(null);
   const lastViewedRow = useRef(null);
-  useEffect(() => {
-    if (lastViewed) lastViewedRow.current?.scrollIntoView({ block: 'nearest' });
-  }, [lastViewed]);
   const movementRequest = useRef(null);
   const cachedDays = useRef(null);
   const [autoRefreshPreference, setAutoRefresh] = useState(null);
@@ -353,6 +351,7 @@ export default function MovementHistory() {
   const autoRefresh = autoRefreshPreference ?? (intelligence || isToday);
   const selectedId = intelligence ? activeMatch?.person.userId : anonymous || snapshotJourney ? null : employee?._id;
   const resultKey = `${mode}:${selectedId || ''}:${startDate}:${endDate}:${displayTimezone}:${activeMatch?.person.matchedBy || ''}`;
+  const previewScope = JSON.stringify([resultKey, rowsPerPage, nvrFilter, cameraFilter, searchQuery]);
   const classicResultKey = `${intelligence}:${selectedMode}:${employee?._id || ''}:${dateRange?.start || ''}:${dateRange?.end || ''}:${timezone}:${personId}`;
   const [filterScope, setFilterScope] = useState(classicResultKey);
   useEffect(() => {
@@ -593,33 +592,59 @@ export default function MovementHistory() {
       setExporting(false);
     }
   };
-  const previewVisits = orderedVisits.flatMap(first => groupedVisits.get(first.employeeKey)).flatMap(visit => {
-    const [url] = snapshotUrls(visit.images, true);
-    return url ? [{ visitId: visit.visitId, url }] : [];
-  });
-  // A profile photo is not a sighting; it anchors to the person's first sighting so next/previous still work.
-  const previewIndex = preview ? previewVisits.findIndex(visit => visit.visitId === (preview.visitId ?? preview.anchorVisitId)) : -1;
+  const pageEmployees = orderedVisits.slice(visiblePage * rowsPerPage, (visiblePage + 1) * rowsPerPage);
+  const activePreview = preview?.scope === previewScope ? preview : null;
+  const currentPreview = activePreview?.items[activePreview.index];
+  const previewPage = currentPreview?.page;
+  const previewedVisitId = previewPage === visiblePage && status === 'ready' ? currentPreview?.visit?.visitId : undefined;
+  const previewedEmployeeKey = previewedVisitId ? currentPreview.employeeKey : undefined;
+  useEffect(() => {
+    if (previewPage != null && previewPage !== page) setPage(previewPage);
+  }, [page, previewPage]);
+  useEffect(() => {
+    if (!previewedEmployeeKey || activeMatch || expandedEmployees.has(previewedEmployeeKey)) return;
+    setExpandedEmployees(current => new Set([...current, previewedEmployeeKey]));
+  }, [activeMatch, expandedEmployees, previewedEmployeeKey]);
+  useEffect(() => {
+    if (previewedVisitId || lastViewed?.resultKey === resultKey) lastViewedRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [expandedEmployees, lastViewed, previewedVisitId, resultKey, status]);
+  const openPreview = (employeeKey, url, name, visitId) => {
+    const image = visitId == null ? url : mediaUrl(url);
+    const groups = orderedVisits.map(({ employeeKey: key }) => ({
+      employeeKey: key, sightings: [...groupedVisits.get(key)].reverse(),
+    }));
+    const pages = new Map(orderedVisits.map(({ employeeKey: key }, index) => [key, Math.floor(index / rowsPerPage)]));
+    const items = movementLogGallery(groups, visit => snapshotUrls(visit.images, true).map(mediaUrl),
+      visitId == null ? undefined : { employeeKey, visitId, url: image })
+      .map(item => ({ ...item, page: pages.get(item.employeeKey) }));
+    let index = items.findIndex(item => item.employeeKey === employeeKey &&
+      item.url === image && (visitId == null || item.visit.visitId === visitId));
+    if (visitId == null || index < 0) {
+      const firstForEmployee = items.findIndex(item => item.employeeKey === employeeKey);
+      const employeeIndex = orderedVisits.findIndex(employee => employee.employeeKey === employeeKey);
+      const following = new Set(orderedVisits.slice(employeeIndex + 1).map(employee => employee.employeeKey));
+      const firstFollowing = items.findIndex(item => following.has(item.employeeKey));
+      const start = firstForEmployee >= 0 ? firstForEmployee : firstFollowing >= 0 ? firstFollowing : items.length;
+      const first = index >= 0 ? items.splice(index, 1)[0] : { url: image, profileName: name, employeeKey, page: visiblePage };
+      items.splice(start, 0, first);
+      index = start;
+    }
+    setPreview({ items, index, scope: previewScope });
+  };
   const movePreview = offset => {
-    // From a profile photo, Next opens the anchor sighting itself rather than skipping it.
-    const step = preview?.profileName && offset > 0 ? 0 : offset;
-    const next = previewIndex >= 0 ? previewVisits[previewIndex + step] : null;
-    if (next) setPreview(next);
+    if (!activePreview) return;
+    const index = activePreview.index + offset;
+    if (activePreview.items[index]) setPreview({ ...activePreview, index });
   };
   const closePreview = () => {
-    if (previewIndex >= 0) {
-      const groupIndex = orderedVisits.findIndex(first =>
-        groupedVisits.get(first.employeeKey).some(visit => visit.visitId === preview.visitId)
-      );
-      if (groupIndex >= 0) {
-        const key = orderedVisits[groupIndex].employeeKey;
-        setExpandedEmployees(current => new Set([...current, key]));
-        setPage(Math.floor(groupIndex / rowsPerPage));
-        setLastViewed({ visitId: preview.visitId, resultKey });
-      }
+    if (currentPreview?.visit) {
+      const key = currentPreview.employeeKey;
+      setPage(previewPage);
+      setExpandedEmployees(current => new Set([...current, key]));
+      setLastViewed({ employeeKey: key, visitId: currentPreview.visit.visitId, resultKey });
     }
     setPreview(null);
   };
-  const pageEmployees = orderedVisits.slice(visiblePage * rowsPerPage, (visiblePage + 1) * rowsPerPage);
   const selectedJourney = CAMERA_JOURNEY_VIEWS.find(view => view.id === journeyView);
   const palette = theme === 'dark' ? selectedJourney.dark : selectedJourney.light;
   const cameraColors = new Map(cameras.map((camera, index) => [String(camera.cameraId), palette[index % palette.length]]));
@@ -1016,7 +1041,7 @@ export default function MovementHistory() {
                 // newest first, so one broken link does not leave the avatar blank.
                 const avatarUrls = unknown ? [...new Set([...sightings].reverse().flatMap(visit => snapshotUrls(visit.images)).map(mediaUrl))] : [...new Set([
                   ...(profilePhoto ? [mediaUrl(profilePhoto)] : []),
-                  ...[...sightings].reverse().flatMap(visit => snapshotUrls(visit.images)),
+                  ...[...sightings].reverse().flatMap(visit => snapshotUrls(visit.images).map(mediaUrl)),
                 ].filter(Boolean))];
                 const expanded = expandedEmployees.has(first.employeeKey) || Boolean(activeMatch);
                 const duration = sightings.reduce((sum, visit) => sum + visit.durationSec, 0);
@@ -1055,17 +1080,8 @@ export default function MovementHistory() {
                 return (
                   <li key={first.employeeKey} style={{ '--movement-entry-delay': `${Math.min(index, 5) * 35}ms` }} className={`movement-entry rounded-2xl border bg-[var(--bg1solid)] shadow-sm transition-[border-color,box-shadow] focus-within:border-violet-400 hover:border-violet-300 hover:shadow-md dark:hover:border-violet-500/55 ${activeMatch ? 'ring-2 ring-violet-500' : ''} ${expanded ? 'border-violet-300 shadow-lg shadow-violet-500/10 dark:border-violet-500/55' : 'border-[var(--bd)]'}`}>
                     <div className={`flex min-w-0 items-center gap-3 rounded-2xl px-3 sm:px-4 ${expanded ? 'bg-violet-100/65 dark:bg-violet-500/15' : 'hover:bg-[var(--bg2)]'}`}>
-                      <EmployeeAvatar key={JSON.stringify(avatarUrls)} name={name} urls={avatarUrls} onPreview={(url, name) => {
-                        if (mode === FACE_TRACKING) {
-                          setPreview({ url, profileName: name, anchorVisitId: sightings.find(visit => snapshotUrls(visit.images, true).length)?.visitId });
-                          return;
-                        }
-                        const match = sightings.find(visit => snapshotUrls(visit.images).some(src => src === url || mediaUrl(src) === url));
-                        const capture = match || sightings.find(visit => visit.images?.frame?.trim());
-                        setPreview(capture
-                          ? { visitId: capture.visitId, url: capture.images?.frame?.trim() || url }
-                          : { url, profileName: name, anchorVisitId: sightings[0]?.visitId });
-                      }} />
+                      <EmployeeAvatar key={JSON.stringify(avatarUrls)} name={name} urls={avatarUrls}
+                        onPreview={url => openPreview(first.employeeKey, url, name)} />
                     <button type="button" aria-expanded={expanded} aria-disabled={Boolean(activeMatch)} onClick={() => { if (!activeMatch) toggleEmployee(first.employeeKey); }} className="grid min-h-16 min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-xl py-3 text-left focus-visible:outline-2 focus-visible:outline-violet-500 sm:min-h-[76px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto_20px]">
                       <span className="min-w-0">
                         <strong className="block break-words text-sm text-[var(--tx)]">{name}</strong>
@@ -1168,11 +1184,12 @@ export default function MovementHistory() {
                       </div>
                       <ul className="divide-y divide-[var(--bd)]">
                         {sightings.slice().reverse().map(visit => {
-                          const highlighted = !preview && lastViewed?.resultKey === resultKey && lastViewed.visitId === visit.visitId;
+                          const previewed = previewedEmployeeKey === first.employeeKey && previewedVisitId === visit.visitId;
+                          const highlighted = !preview && lastViewed?.resultKey === resultKey && lastViewed.employeeKey === first.employeeKey && lastViewed.visitId === visit.visitId;
                           const live = isToday && visit.status === 'open' && moment.parseZone(visit.end).format('YYYY-MM-DD') === today;
                           return (
-                            <li key={visit.visitId} ref={highlighted ? lastViewedRow : undefined} className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-2.5 text-xs text-[var(--tx)] transition-colors hover:bg-violet-100/60 dark:hover:bg-violet-400/10 ${sightingColumns} ${highlighted ? 'log-row-flash' : ''} ${matchedVisitIds.has(visit.visitId) ? 'bg-violet-100 dark:bg-violet-500/25' : ''}`}>
-                              <VisitSnapshot images={visit.images} name={name} onPreview={url => setPreview({ visitId: visit.visitId, url: visit.images?.frame?.trim() || url })} />
+                            <li key={visit.visitId} ref={previewed || highlighted ? lastViewedRow : undefined} className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-2.5 text-xs text-[var(--tx)] transition-colors hover:bg-violet-100/60 dark:hover:bg-violet-400/10 ${sightingColumns} ${previewed ? 'ring-2 ring-inset ring-violet-500' : highlighted ? 'log-row-flash' : ''} ${matchedVisitIds.has(visit.visitId) ? 'bg-violet-100 dark:bg-violet-500/25' : ''}`}>
+                              <VisitSnapshot images={visit.images} name={name} onPreview={url => openPreview(first.employeeKey, visit.images?.frame?.trim() || url, name, visit.visitId)} />
                               <span className="font-semibold tabular-nums"><time dateTime={visit.start}>{moment.parseZone(visit.start).format(timePattern)}</time>{' – '}{live ? 'now' : <time dateTime={visit.end}>{moment.parseZone(visit.end).format(timePattern)}</time>}
                                 {(visit.clippedStart || visit.clippedEnd) && <span className="block font-normal text-[var(--tx2)]">{visit.clippedStart ? 'Continued from previous day' : 'Continues next day'}</span>}
                               </span>
@@ -1208,16 +1225,16 @@ export default function MovementHistory() {
         </div>
         <ImagePreviewModal
           allowZoomOut={false}
-          previewImage={preview?.url}
-          imageKey={preview?.visitId}
+          previewImage={currentPreview?.url}
+          imageKey={currentPreview && JSON.stringify([currentPreview.employeeKey, currentPreview.visit?.visitId, currentPreview.url])}
           onClose={closePreview}
           onPrevious={() => movePreview(-1)}
           onNext={() => movePreview(1)}
-          hasPrevious={previewIndex > 0}
-          hasNext={previewIndex >= 0 && previewIndex < previewVisits.length - 1}
-          position={previewIndex + 1}
-          total={previewIndex >= 0 ? previewVisits.length : 0}
-          imageAlt={preview?.profileName ? `Photo of ${preview.profileName}` : 'Movement history capture'}
+          hasPrevious={Boolean(activePreview && activePreview.index > 0)}
+          hasNext={Boolean(activePreview && activePreview.index < activePreview.items.length - 1)}
+          position={activePreview ? activePreview.index + 1 : 0}
+          total={activePreview?.items.length ?? 0}
+          imageAlt={currentPreview?.profileName ? `Photo of ${currentPreview.profileName}` : 'Movement history capture'}
         />
         </>}
       </div>

@@ -45,6 +45,7 @@ export default function ZoneSettingsPanel({
   isFireSmoke = false,
   isHygiene = false,
   isPpe = false,
+  ppeSettings,
   isLighting = false,
   isPitBarricade = false,
   isEmotion = false,
@@ -253,8 +254,9 @@ export default function ZoneSettingsPanel({
                       errors={Object.fromEntries(Object.entries(errors).filter(([key]) => key.startsWith(`zone-${i}-`)).map(([key, value]) => [key.slice(`zone-${i}-`.length), value]))}
                     />
                   )}
-                  {isPpe && <PpeItemsSelect value={z.required_items} disabled={savingIndex !== null}
-                    onChange={value => onUpdateField(i, 'required_items', value)} />}
+                  {isPpe && <PpeItemsSelect value={z.required_items} alternatives={z.required_alternatives} inherited={ppeSettings} disabled={savingIndex !== null}
+                    onChange={value => onUpdateField(i, 'required_items', value)}
+                    onAlternativesChange={value => onUpdateField(i, 'required_alternatives', value)} />}
                   {isSteelStack && <StackLimitInput value={z.stackLimit} onChange={value => onUpdateField(i, 'stackLimit', value)} error={errors[`zone-${i}-stackLimit`]} disabled={savingIndex === i} />}
                   {isCashMovement && <CashZoneRoleSelect value={z.zone_role} onChange={value => onUpdateField(i, 'zone_role', value)} error={errors[`zone-${i}-role`]} disabled={savingIndex === i} />}
                   {isStockCounting && !isSteelStack && (

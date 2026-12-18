@@ -23,6 +23,7 @@ class AttendanceAutoEmailReportController {
   /* #swagger.tags = ['Attendance Auto Email Reports']
      #swagger.description = 'Preview report rows without sending an email.' */
   preview(req, res) { return service.preview(req, res); }
+  download(req, res) { return service.download(req, res); }
   /* #swagger.tags = ['Attendance Auto Email Reports']
      #swagger.description = 'Send the report immediately. An optional body.recipients array sends a test only to those recipients.' */
   sendNow(req, res) { return service.sendNow(req, res); }
