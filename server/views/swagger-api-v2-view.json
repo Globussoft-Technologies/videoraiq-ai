@@ -37,6 +37,22 @@
         }
       }
     },
+    "/api/v2/person-tracking/visits": {
+      "post": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/api/v2/agent-chat/export-image/{grant}/{key}": {
       "get": {
         "description": "",

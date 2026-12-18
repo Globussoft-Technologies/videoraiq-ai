@@ -65,6 +65,7 @@ import amemberIntegrationRoutes from "../../core/v2/integrations/amember.routes.
 import assistantRoutes from "../../core/v2/assistant/assistant.routes.js";
 import agentChatRoutes, { serveInventoryExportImage } from "../../core/v2/agentChat/agentChat.routes.js";
 import personIntelligenceRoutes from "../../core/v2/movement/personIntelligence.routes.js";
+import { saveTrackedVisit } from "../../core/v2/movement/personTracking.service.js";
 import movementRoutes from "../../core/v2/movement/movement.routes.js";
 import measurementMediaRoutes from "../../core/v2/measurementMedia/measurementMedia.routes.js";
 // X-Ray mode. Both imports are side-effect-free by design: xray.config.js reads
@@ -138,6 +139,7 @@ router.use("/locations", verifyToken, locationRoutes);
 router.use("/analytics", verifyToken, analyticsRoutes);
 router.use("/assistant", verifyToken, assistantRoutes);
 router.use("/person-intelligence", verifyToken, personIntelligenceRoutes);
+router.post("/person-tracking/visits", verifyToken, saveTrackedVisit);
 router.use("/movement", verifyToken, movementRoutes);
 router.get("/agent-chat/export-image/:grant/:key", serveInventoryExportImage);
 router.use("/agent-chat", verifyToken, agentChatRoutes);
