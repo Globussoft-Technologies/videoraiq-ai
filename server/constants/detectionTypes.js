@@ -478,68 +478,18 @@ export const DETECTION_OBJECTS_TYPES_MAP = {
 };
 
 /**
- * Our detection-mode strings mapped to the detector names the detection
- * service actually uses (its DetectionLogic enum).
+ * Our detection-mode strings mapped to the names DS reports and resumes them
+ * by (its DetectionLogic enum, as seen in active_logics and /stream/resume-all).
  *
- * Several differ from our own setting keys — "intrusion" is
- * zoneIntrusionSettings there, desk absence and table occupancy have their
- * "Detection" in the opposite place. Sending the wrong name fails DS request
- * validation outright, so this table is the single place that translation
- * lives.
+ * Built from DS_DETECTOR_BY_MODE, the single source of truth for DS naming. It
+ * used to be a hand-written copy and missed every mode added after it
+ * (fire/smoke, sleep, guard absence, door, door access, light, fall), so
+ * subscription recovery could never resume those detectors and left the whole
+ * account paused after a renewal. Only real differences belong below.
  */
 export const DS_LOGIC_BY_MODE = {
+  ...DS_DETECTOR_BY_MODE,
   personMovementSettings: "person_movement",
-  personTrackingNoFaceAuthSettings: "personTrackingNoFaceAuthSettings",
-  [PERSON_INTELLIGENCE]: PERSON_INTELLIGENCE,
-  cashMovementSettings: "cashMovementSettings",
-  personSittingOnCanDetectionSettings: "personSittingOnCanDetectionSettings",
-  suspendedLoadSettings: "suspendedLoadSettings",
-  personPostureDetectionSettings: "personPostureDetectionSettings",
-  cansStackDetectionSettings: "cansStackDetectionSettings",
-  genderAgeDetectionSettings: "genderAgeDetectionSettings",
-  machineOpsDetectionSettings: "machineOpsDetectionSettings",
-  emotionDetectionSettings: "emotionDetectionSettings",
-  uniformDetectionSettings: "uniformDetectionSettings",
-  helmet: "personalProtectiveEquipmentSettings",
-  vest: "personalProtectiveEquipmentSettings",
-  crowd: "crowdDetectionSettings",
-  line_crossing: "lineCrossingSettings",
-  vehicles: "countVehiclesSettings",
-  countPersons: "countPersonsSettings",
-  vehicleObstruction: "vehicleObstructionSettings",
-  intrusion: "zoneIntrusionSettings",
-  conveyor: "conveyorDetectionSettings",
-  crusher: "crusherDetectionSettings",
-  cylinder_stack: "cylinderStackDetectionSettings",
-  water_spillage: "waterSpillageDetectionSettings",
-  ANPR: "numberPlateDetectionSettings",
-  unauthorizedParking: "unauthorizedParkingDetectionSettings",
-  loitering: "loiteringDetectionSettings",
-  vehicleType: "vehicleTypeDetectionSettings",
-  tableOccupancySettings: "tableOccupancySettings",
-  desk_absence: "deskAbsenceDetectionSettings",
-  mobilePhoneDetection: "mobilePhoneDetectionSettings",
-  foodServicePPEDetection: "foodServicePPEDetection",
-  carModelDetection: "carModelDetectionSettings",
-  vehicleCheckInOut: "vehicleCheckInOutSettings",
-  faceAuthenticationSettings: "attendanceSettings",
-  workingAtHeightDetectionSettings: "workingAtHeightDetectionSettings",
-  oilLeakageDetectionSettings: "oilLeakageDetectionSettings",
-  equipmentOilLeakageDetectionSettings: "equipmentOilLeakageDetectionSettings",
-  vehicleFuelOilLeakageDetectionSettings: "vehicleFuelOilLeakageDetectionSettings",
-  gunnyBagsMaterialsWrongLocationDetectionSettings: "gunnyBagsMaterialsWrongLocationDetectionSettings",
-  sandDustWasteScrapDisposalDetectionSettings: "sandDustWasteScrapDisposalDetectionSettings",
-  unauthorizedAnimalEntryDetectionSettings: "unauthorizedAnimalEntryDetectionSettings",
-  spillsDirtyMessyAreasDetectionSettings: "spillsDirtyMessyAreasDetectionSettings",
-  loadingUnloadingStockCountingSettings: "loadingUnloadingStockCountingSettings",
-  sackLoadingUnloadingSettings: "sackLoadingUnloadingSettings",
-  // DS renamed it Camera Tampering (2026-10-22); our stored key stays.
-  blurredCameraDetectionSettings: "cameraTamperingDetectionSettings",
-  deskSolarShoulderDetectionSettings: "deskSolarShoulderDetectionSettings",
-  boxPackingDetectionSettings: "boxPackingDetectionSettings",
-  hygieneSanitationFoodSafetyDetectionSettings: "hygieneSanitationFoodSafetyDetectionSettings",
-  lightingVisibilitySiteConditionsDetectionSettings: "lightingVisibilitySiteConditionsDetectionSettings",
-  pitBarricadeDetectionSettings: "pitBarricadeDetectionSettings",
 };
 
 /** DS logic names for one of our setting types. */
