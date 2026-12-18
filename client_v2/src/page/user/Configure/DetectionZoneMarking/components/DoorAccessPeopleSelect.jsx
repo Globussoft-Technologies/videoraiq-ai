@@ -17,7 +17,7 @@ async function fetchPeople(skip, limit, search, filters) {
   return result.body.data;
 }
 
-export default function DoorAccessPeopleSelect({ value = EMPTY_IDS, onChange, disabled, error }) {
+export default function DoorAccessPeopleSelect({ value = EMPTY_IDS, onChange, disabled }) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [selectedExpanded, setSelectedExpanded] = useState(false);
@@ -151,13 +151,13 @@ export default function DoorAccessPeopleSelect({ value = EMPTY_IDS, onChange, di
   return (
     <div className="grid gap-2 text-xs text-[var(--tx)]">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-semibold">Authorized users *</span>
+        <span className="font-semibold">Authorized users</span>
         <button type="button" disabled={selectionDisabled} onClick={() => { closeDropdown(); setRegistering(true); }}
           className="inline-flex items-center gap-1 font-semibold text-[var(--blue)] disabled:opacity-50">
           <Plus size={14} /> Create user
         </button>
       </div>
-      <button type="button" aria-expanded={open} aria-controls={open ? listId : undefined} aria-invalid={!!error}
+      <button type="button" aria-expanded={open} aria-controls={open ? listId : undefined}
         disabled={disabled} onClick={() => {
           if (open) closeDropdown();
           else { resetResults(); setOpen(true); }
@@ -183,7 +183,6 @@ export default function DoorAccessPeopleSelect({ value = EMPTY_IDS, onChange, di
           </button>
         )}
       </div>}
-      {error && <p role="alert" className="text-red-500">{error}</p>}
       {open && (
         <div id={listId} className="overflow-hidden rounded-lg border border-[var(--bd)] bg-[var(--bg1solid)]"
           onKeyDown={event => { if (event.key === 'Escape') closeDropdown(); }}>

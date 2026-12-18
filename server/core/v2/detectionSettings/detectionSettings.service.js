@@ -374,7 +374,8 @@ const normalizeTelegramSettings = (settings = {}) => {
 const validateDoorAccessPeople = async (settings, adminId) => {
   const { error } = DetectionSettingsValidation.validateDoorAccessSettings(settings);
   if (error) return error.message;
-  const ids = settings.zone_configs[0].allowedPersonIds;
+  const ids = settings.zone_configs[0].allowedPersonIds ?? [];
+  if (!ids.length) return null;
   const count = await AuthorizedUser.countDocuments({
     _id: { $in: ids },
     adminId,

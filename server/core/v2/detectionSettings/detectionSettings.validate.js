@@ -435,10 +435,10 @@ class DetectionSettingsValidation {
           Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)))) {
       return { error: { message: "Draw one polygon in front of the door and enter a door name." } };
     }
-    const ids = config.allowedPersonIds;
-    if (!Array.isArray(ids) || !ids.length || !ids.every(id => typeof id === "string" && /^[a-f0-9]{24}$/.test(id))
+    const ids = config.allowedPersonIds === undefined ? [] : config.allowedPersonIds;
+    if (!Array.isArray(ids) || !ids.every(id => typeof id === "string" && /^[a-f0-9]{24}$/.test(id))
       || new Set(ids).size !== ids.length) {
-      return { error: { message: "Select at least one authorized user. Each user must be selected once." } };
+      return { error: { message: "Select valid authorized users. Each user must be selected once." } };
     }
     return { error: null };
   }

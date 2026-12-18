@@ -168,7 +168,6 @@ export default function SaveDetectionAreaModal({
       const hasSchedule =
         Boolean(formatTime(z.schedule?.from)) && Boolean(formatTime(z.schedule?.to));
       if (!String(z.name || '').trim()) nextErrors[`zone-${i}-name`] = true;
-      if (isDoorAccess && !z.allowedPersonIds?.length) nextErrors[`zone-${i}-allowedPersonIds`] = 'Select at least one authorized user.';
       if (isCashMovement && !Object.hasOwn(CASH_ZONE_ROLE_LABELS, z.zone_role)) nextErrors[`zone-${i}-role`] = 'Select a zone role.';
       if (isSteelStack) {
         const error = stackLimitError(z.stackLimit);
@@ -470,7 +469,7 @@ export default function SaveDetectionAreaModal({
                 )}
               </div>}
               {isDoorAccess && <DoorAccessPeopleSelect value={z.allowedPersonIds}
-                disabled={saving} error={errors[`zone-${i}-allowedPersonIds`]}
+                disabled={saving}
                 onChange={value => updateZoneField(i, 'allowedPersonIds', value)} />}
               {isPosture && <div>
                 <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--tx3)', marginBottom: 5 }}>Posture</div>

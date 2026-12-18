@@ -423,14 +423,14 @@ const buildBlurredCameraDetector = (severity, settings = {}) => ({
 // the same order. Refused here (not by DS) when that can't hold.
 export const buildDoorAccessDetector = (zones, zoneConfigs, severity, settings = {}) => {
   const config = plainZoneConfig(zoneConfigs?.[0]);
-  if (zones?.length !== 1 || !config?.name?.trim() || !config.allowedPersonIds?.length) {
-    throw new Error("Door Access requires a named zone and at least one authorized user.");
+  if (zones?.length !== 1 || !config?.name?.trim()) {
+    throw new Error("Door Access requires a named zone.");
   }
   return {
     name: "doorAccessSettings",
     zones,
     zone_configs: [{ name: config.name.trim() }],
-    allowedPersonIds: config.allowedPersonIds,
+    allowedPersonIds: config.allowedPersonIds ?? [],
     severity: severity ?? "high",
     trigger_notification: settings.trigger_notification ?? true,
   };

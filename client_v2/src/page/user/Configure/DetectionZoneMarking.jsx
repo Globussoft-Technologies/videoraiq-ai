@@ -665,7 +665,6 @@ export default function DetectionZoneMarking({
     const hasSchedule =
       Boolean(formatTime(zone?.schedule?.from)) && Boolean(formatTime(zone?.schedule?.to));
     if (!String(zone?.name || '').trim()) nextErrors[`zone-${index}-name`] = `${nameLabel} is required.`;
-    if (isDoorAccess && !zone?.allowedPersonIds?.length) nextErrors[`zone-${index}-allowedPersonIds`] = 'Select at least one authorized user.';
     if (isCashMovement && !Object.hasOwn(CASH_ZONE_ROLE_LABELS, zone?.zone_role)) nextErrors[`zone-${index}-role`] = 'Select a zone role.';
     if (isSteelStack) {
       const error = stackLimitError(zone?.stackLimit);

@@ -233,7 +233,7 @@ export default function ZoneSettingsPanel({
                     </div>
                   )}
                   {isDoorAccess && <DoorAccessPeopleSelect value={z.allowedPersonIds}
-                    disabled={savingIndex === i} error={errors[`zone-${i}-allowedPersonIds`]}
+                    disabled={savingIndex === i}
                     onChange={value => onUpdateField(i, 'allowedPersonIds', value)} />}
                   {isGenderAge && <TargetGenderSelect id={`zone-target-gender-${i}`} value={z.target_gender}
                     disabled={savingIndex === i} onChange={value => onUpdateField(i, 'target_gender', value)} />}
