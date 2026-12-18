@@ -144,6 +144,23 @@ describe('subscription expiry snapshot and scoped recovery', () => {
     expect(removals()).toHaveLength(1);
     expect(mocks.update).toHaveBeenCalledWith({ _id: 'owner' }, { $set: { streamsStopped: false }, $unset: { subscriptionRecovery: '' } });
   });
+  it.each([
+    ['guardSleepingDetectionSettings', 'sleepActivitySettings'],
+    ['doorDetectionSettings', 'doorDetectionSettings'],
+    ['fireSmokeDetectionSettings', 'fireSmokeDetectionSettings'],
+    ['personFallSickDetectionSettings', 'personFallSickDetectionSettings'],
+  ])('retries %s with the scoped detection-service name', async (settingType, detector) => {
+    const entry = { ...saved, settingType, lastError: 'No scoped detector name available' };
+    mocks.cameras[0].detections[settingType] = { id: entry.settingId, enabled: false, subscriptionPaused: true };
+    pending([entry]);
+
+    await recoverSubscription('owner', expiry);
+
+    expect(mocks.post).toHaveBeenCalledWith('http://ds/stream/resume-all', {
+      admin_id: 'owner', camera_id: entry.cameraId, detectors: [detector],
+    }, expect.any(Object));
+    expect(removals()).toEqual([[{ _id: 'owner' }, { $pull: { 'subscriptionRecovery.pending': entry } }]]);
+  });
   it('retains failed or license-skipped starts for retry', async () => {
     pending();
     mocks.post.mockImplementation(async url => ({ data: url.endsWith('resume-all')

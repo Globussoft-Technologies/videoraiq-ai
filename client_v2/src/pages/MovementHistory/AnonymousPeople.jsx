@@ -14,7 +14,7 @@ import MultiSelect from '@/pages/AttendanceLogs/components/MultiSelect';
 import { Popover, PopoverContent, PopoverTrigger } from '@/pages/AttendanceLogs/components/Popover';
 import PaginationBar from '@/pages/DetectedUsers/components/PaginationBar';
 
-const PAGE_SIZES = [12, 25, 50];
+const PAGE_SIZES = [6, 12, 25, 50];
 const peopleColumns = 'grid-cols-[46px_minmax(0,1fr)_20px] lg:grid-cols-[52px_minmax(260px,1.55fr)_minmax(120px,.65fr)_minmax(140px,.75fr)_minmax(200px,1fr)_34px]';
 
 export function snapshotValue(record) {

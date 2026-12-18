@@ -143,83 +143,34 @@ const stored = (cameraId, cameraName, start, end, extra = {}) => MovementVisit.c
 });
 
 describe("API 2: movement for one employee and day", () => {
-  it("pages employees across the complete selected range with all of their matching visits", async () => {
-    const secondUser = id();
-    await AuthorizedUsers.create({ _id: secondUser, adminId, firstName: "Asha" });
-    const older = await stored(office, "Office", "2026-12-01T04:00:00Z", "2026-12-01T05:00:00Z", { userId: secondUser });
+  it("loads the selected day with all registered employees' visits and full totals", async () => {
+    const foreignEmployee = id();
+    await AuthorizedUsers.create({ _id: foreignEmployee, adminId: id(), firstName: "Other tenant" });
+    const date = "2026-12-17";
+    const start = date + "T04:00:00Z";
+    const end = date + "T05:00:00Z";
+    const first = await stored(office, "Office", start, end);
+    const second = await stored(cafe, "Cafe", start, end);
+    await stored(entrance, "Entrance", start, end, { userId: foreignEmployee });
+    await stored(entrance, "Entrance", start, end, { userId: id() });
+
+    const response = await query({ userId: undefined, date });
+    expect(response.status).toBe(200);
+    const { data } = response.body;
+    expect(data.visits.map(visit => visit.visitId).sort()).toEqual([first.visitId, second.visitId].sort());
+    expect(data.totalTrackedSec).toBe(7200);
+    expect(data.timePerCamera.map(camera => camera.cameraId).sort()).toEqual([office, cafe].sort());
+    expect(data).not.toHaveProperty("pagination");
+  });
+
+  it("preserves the date range used by the camera journey", async () => {
     const spanning = await stored(cafe, "Cafe", "2026-11-30T18:00:00Z", "2026-11-30T19:00:00Z");
     const latest = await stored(office, "Office", "2026-12-02T06:00:00Z", "2026-12-02T07:00:00Z");
-    const filters = { userId: undefined, groupBy: "employee", startDate: "2026-12-01", date: "2026-12-02", limit: "1" };
-    const first = (await query(filters)).body.data;
-    const second = (await query({ ...filters, skip: "1" })).body.data;
-    expect(first.employeeIds).toEqual([userId]);
-    expect(first.visits.map(row => row.visitId)).toEqual([spanning.visitId, latest.visitId]);
-    expect(first.visits[0]).toMatchObject({ clippedStart: true, durationSec: 1800 });
-    expect(first.pagination).toMatchObject({ totalCount: 2, totalVisits: 3, hasMore: true });
-    expect(first.totalTrackedSec).toBe(9000);
-    expect(second.employeeIds).toEqual([secondUser]);
-    expect(second.visits.map(row => row.visitId)).toEqual([older.visitId]);
-    expect(second.pagination.hasMore).toBe(false);
-
-    const filtered = (await query({ ...filters, cameraIds: office, search: "asha" })).body.data;
-    expect(filtered.employeeIds).toEqual([secondUser]);
-    expect(filtered.pagination).toMatchObject({ totalCount: 1, totalVisits: 1 });
-    expect(filtered.employeeCount).toBe(2);
-    const identity = (await query({ ...filters, search: `${secondUser} Asha`, searchBy: "identity" })).body.data;
-    expect(identity.employeeIds).toEqual([secondUser]);
-    expect(filtered.cameraOptions.map(row => row.cameraId)).toEqual(expect.arrayContaining([office, cafe]));
-
-    const member = {
-      memberId: id(),
-      permissionConfig: [{ permissionConfig: { logs: { movementLogs: { view: true } } } }],
-      authorizedChannel: { channels: [cafe] },
-    };
-    const scoped = (await query({ ...filters, cameraIds: office }, member)).body.data;
-    expect(scoped.pagination).toMatchObject({ totalCount: 0, totalVisits: 0 });
-    expect(scoped.cameraOptions.map(row => row.cameraId)).toEqual([cafe]);
-  });
-
-  it("pages visits with stable ordering and keeps full-day totals", async () => {
-    const employee = id();
-    await AuthorizedUsers.create({ _id: employee, adminId, firstName: "Asha" });
-    const first = await stored(office, "Office", "2026-11-30T18:00:00Z", "2026-11-30T19:00:00Z");
-    const second = await stored(office, "Office", "2026-11-30T18:00:00Z", "2026-11-30T20:00:00Z", { userId: employee });
-    await stored(cafe, "Cafe", "2026-12-01T04:00:00Z", "2026-12-01T05:00:00Z", { userId: id() });
-    await stored(cafe, "Cafe", "2026-12-01T04:00:00Z", "2026-12-01T05:00:00Z", { status: "cancelled" });
-
-    const firstPage = (await query({ userId: undefined, limit: "1" })).body.data;
-    const secondPage = (await query({ userId: undefined, skip: "1", limit: "1" })).body.data;
-    const emptyPage = (await query({ userId: undefined, skip: "2", limit: "1" })).body.data;
-    expect(firstPage.visits.map(visit => visit.visitId)).toEqual([first.visitId]);
-    expect(secondPage.visits.map(visit => visit.visitId)).toEqual([second.visitId]);
-    expect(firstPage.pagination).toEqual({ skip: 0, limit: 1, totalCount: 2, hasMore: true });
-    expect(secondPage.pagination).toEqual({ skip: 1, limit: 1, totalCount: 2, hasMore: false });
-    expect(emptyPage.visits).toEqual([]);
-    expect(firstPage.totalTrackedSec).toBe(7200);
-    expect(emptyPage.timePerCamera).toEqual(firstPage.timePerCamera);
-    expect((await query({ limit: "101" })).status).toBe(400);
-  });
-
-  it("matches identity against historical visit names only for employees without a profile name", async () => {
-    const unnamedId = id();
-    await AuthorizedUsers.create({ _id: unnamedId, adminId, firstName: " " });
-    const matching = await stored(office, "Office", "2026-12-01T04:00:00Z", "2026-12-01T05:00:00Z", {
-      userId: unnamedId, personName: "Legacy [Name]",
-    });
-    await stored(office, "Office", "2026-12-01T05:00:00Z", "2026-12-01T06:00:00Z", {
-      userId: unnamedId, personName: "Different name",
-    });
-    await stored(office, "Office", "2026-12-01T06:00:00Z", "2026-12-01T07:00:00Z", { personName: "Legacy [Name]" });
-
-    const filters = { userId: undefined, groupBy: "employee", searchBy: "identity", cameraIds: office };
-    const result = (await query({ ...filters, search: "[name] Legacy" })).body.data;
-    expect(result.employeeIds).toEqual([unnamedId]);
-    expect(result.visits.map(row => row.visitId)).toEqual([matching.visitId]);
-    expect(result.pagination).toMatchObject({ totalCount: 1, totalVisits: 1 });
-    expect(result.employeeCount).toBe(2);
-    expect(result.totalTrackedSec).toBe(10800);
-    const byId = (await query({ ...filters, search: unnamedId.slice(0, 12) })).body.data;
-    expect(byId.pagination.totalVisits).toBe(2);
+    const result = await query({ startDate: "2026-12-01", date: "2026-12-02" });
+    expect(result.status).toBe(200);
+    expect(result.body.data.visits.map(visit => visit.visitId)).toEqual([spanning.visitId, latest.visitId]);
+    expect(result.body.data.visits[0]).toMatchObject({ clippedStart: true, durationSec: 1800 });
+    expect(result.body.data.totalTrackedSec).toBe(5400);
   });
 
   it("shows visible employees by default and filters to one when selected", async () => {
@@ -245,9 +196,6 @@ describe("API 2: movement for one employee and day", () => {
     };
     expect((await query({ userId: undefined }, member)).body.data.visits.map(visit => visit.employeeName))
       .toEqual(["Rahul K"]);
-    const paginated = (await query({ userId: undefined, limit: "1" }, member)).body.data;
-    expect(paginated.pagination.totalCount).toBe(1);
-    expect(paginated.visits.map(visit => visit.employeeName)).toEqual(["Rahul K"]);
   });
   it("follows the detection allocation even when an older module flag is present", async () => {
     await Admin.collection.updateOne({ _id: new mongoose.Types.ObjectId(adminId) },

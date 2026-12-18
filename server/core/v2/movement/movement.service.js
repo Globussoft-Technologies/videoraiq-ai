@@ -12,10 +12,11 @@ import logger from "../../../utils/logger.js";
 
 // An open visit with no update for this long is over (5x the AI's ~2 min update interval).
 export const STALE_MS = 10 * 60_000;
+// Movement History reads stop after this long, so the page gets an error before its 20 s timeout.
+export const MOVEMENT_READ_MAX_MS = 15_000;
 
 const objectId = Joi.string().hex().length(24);
 const isoDay = Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/);
-const idList = Joi.array().single().items(objectId).max(200);
 // Rendered as <img src>/<a href> on the dashboard, so only http(s) URLs. "" means no photo.
 const imageUrl = Joi.string().trim().max(2048).uri({ scheme: ["http", "https"] }).allow("");
 
@@ -43,13 +44,6 @@ const querySchema = Joi.object({
   startDate: isoDay,
   allTime: Joi.boolean().default(false),
   tz: Joi.string().required(),
-  skip: Joi.number().integer().min(0).max(Number.MAX_SAFE_INTEGER),
-  limit: Joi.number().integer().min(1).max(100),
-  groupBy: Joi.string().valid("employee"),
-  cameraIds: idList,
-  nvrIds: idList,
-  search: Joi.string().trim().max(200).allow(""),
-  searchBy: Joi.string().valid("identity"),
 });
 
 /** API 1: POST /api/v2/movement/visits — one message for one visit, from the AI. */
@@ -171,194 +165,32 @@ export async function movementCameraNames(ids, userId) {
     // owner value mismatch cannot force the UI to show an ObjectId instead of
     // the camera's configured name.
     ? await Channel.find({ _id: { $in: cameraIds } })
-      .setOptions({ includeInactive: true }).select("name customName").lean()
+      .setOptions({ includeInactive: true }).select("name customName").maxTimeMS(MOVEMENT_READ_MAX_MS).lean()
     : [];
   return Object.fromEntries(cameras.map(camera => [String(camera._id), camera.customName || camera.name]));
 }
 
-function visitDurationSeconds(dayStart, dayEnd) {
-  const durationStart = dayStart ? { $max: ["$start", dayStart] } : "$start";
-  const durationEnd = dayEnd ? { $min: ["$end", dayEnd] } : "$end";
+export function watchMovementRead(route) {
+  const startedAt = performance.now();
+  let phase = "movement access";
+  const timer = setTimeout(() => {
+    logger.warn(`Slow Movement History request (${route}): waiting on ${phase} after ${Math.round(performance.now() - startedAt)} ms`);
+  }, 5000);
+  timer.unref();
   return {
-    $floor: { $add: [{ $divide: [{ $subtract: [durationEnd, durationStart] }, 1000] }, 0.5] },
+    setPhase: name => { phase = name; },
+    stop: () => clearTimeout(timer),
   };
 }
 
-async function readMovementPage(match, { skip, limit, dayStart, dayEnd, includeCurrent, now }) {
-  const durationSec = visitDurationSeconds(dayStart, dayEnd);
-  const [visits, cameraTotals, currentVisit] = await Promise.all([
-    MovementVisit.find(match).sort({ start: 1, _id: 1 }).skip(skip).limit(limit).lean(),
-    MovementVisit.aggregate([
-      { $match: match },
-      { $group: {
-        _id: "$cameraId",
-        cameraName: { $first: "$cameraName" },
-        totalSec: { $sum: durationSec },
-        visitCount: { $sum: 1 },
-      } },
-    ]),
-    includeCurrent
-      ? MovementVisit.findOne({ ...match, status: "open", updatedAt: { $gt: new Date(now - STALE_MS) } })
-        .sort({ start: -1, _id: -1 }).lean()
-      : null,
-  ]);
-  const totalCount = cameraTotals.reduce((total, camera) => total + camera.visitCount, 0);
-  return {
-    visits,
-    cameraTotals,
-    currentVisit,
-    pagination: { skip, limit, totalCount, hasMore: visits.length < totalCount - skip },
-  };
-}
-
-const literalSearch = value => new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-
-async function readEmployeeIdentityScope(adminId, employeeId, search) {
-  const patterns = search.split(/\s+/).map(literalSearch);
-  const matchesIdentity = (name, id) => ({
-    $and: patterns.map(regex => ({
-      $regexMatch: { input: { $concat: [name, " ", { $toString: id }] }, regex },
-    })),
-  });
-  // Resolve registered identities once. Only employees without a profile name
-  // can match the name stored on individual visits.
-  const employees = await AuthorizedUsers.aggregate([
-    { $match: { adminId, ...(employeeId && { _id: employeeId }) } },
-    { $project: {
-      name: { $trim: { input: { $concat: [{ $ifNull: ["$firstName", ""] }, " ", { $ifNull: ["$lastName", ""] }] } } },
-    } },
-    { $project: { matches: matchesIdentity("$name", "$_id"), unnamed: { $eq: ["$name", ""] } } },
-  ]);
-  const matchingIds = [];
-  const unnamedIds = [];
-  for (const employee of employees) {
-    if (employee.matches) matchingIds.push(employee._id);
-    else if (employee.unnamed) unnamedIds.push(employee._id);
-  }
-  const registeredMatch = { userId: { $in: matchingIds } };
-  const visitFilter = unnamedIds.length ? {
-    $or: [registeredMatch, {
-      userId: { $in: unnamedIds },
-      $expr: matchesIdentity({ $ifNull: ["$personName", ""] }, "$userId"),
-    }],
-  } : registeredMatch;
-  return { employeeIds: employees.map(employee => employee._id), visitFilter };
-}
-
-async function readEmployeePage(match, { skip, limit, dayStart, dayEnd, search, identityFilter, cameraIds, nvrIds, ownerId, includeCurrent, now }) {
-  const filters = {};
-  if (cameraIds?.length) filters.cameraId = { $in: cameraIds.map(id => new mongoose.Types.ObjectId(id)) };
-  if (nvrIds?.length) filters.nvrId = { $in: nvrIds.map(id => new mongoose.Types.ObjectId(id)) };
-  const filtered = [{ $match: filters }];
-  if (identityFilter) {
-    filtered.push({ $match: identityFilter });
-  } else if (search) {
-    const text = literalSearch(search);
-    filtered.push(
-      { $lookup: { from: AuthorizedUsers.collection.name, localField: "userId", foreignField: "_id", as: "_employee" } },
-      { $lookup: { from: Channel.collection.name, localField: "cameraId", foreignField: "_id", as: "_camera" } },
-      { $lookup: { from: NVR.collection.name, localField: "nvrId", foreignField: "_id", as: "_nvr" } },
-      { $set: {
-        _employee: { $arrayElemAt: ["$_employee", 0] },
-        _camera: { $arrayElemAt: ["$_camera", 0] },
-        _nvr: { $arrayElemAt: ["$_nvr", 0] },
-      } },
-      { $set: {
-        _employeeName: { $trim: { input: { $concat: [{ $ifNull: ["$_employee.firstName", ""] }, " ", { $ifNull: ["$_employee.lastName", ""] }] } } },
-        _cameraName: { $ifNull: ["$_camera.customName", "$_camera.name", "$cameraName"] },
-        _nvrName: { $cond: [{ $eq: ["$_nvr.userId", String(ownerId)] }, "$_nvr.nvrName", ""] },
-      } },
-      { $match: { $or: [
-        { _employeeName: text },
-        { _employeeName: "", personName: text },
-        { _cameraName: text },
-        { _nvrName: text },
-        ...(text.test("Face") ? [{ source: "FACE" }] : []),
-        ...(text.test("Appearance") ? [{ source: "BODY" }] : []),
-      ] } },
-      { $unset: ["_employee", "_camera", "_nvr", "_employeeName", "_cameraName", "_nvrName"] },
-    );
-  }
-  const durationSec = visitDurationSeconds(dayStart, dayEnd);
-  const hasFilters = Boolean(search || Object.keys(filters).length);
-  const employeeStats = {
-    total: { $sum: 1 },
-    // Compare the negative duration first, then the employee ID for ties.
-    top: { $min: { rank: { $multiply: ["$duration", -1] }, _id: "$_id", duration: "$duration", sightings: "$sightings" } },
-  };
-  const [[global], [result], currentVisit] = await Promise.all([
-    MovementVisit.aggregate([{ $match: match }, { $facet: {
-      cameras: [{ $group: {
-        _id: { cameraId: "$cameraId", nvrId: "$nvrId" },
-        cameraName: { $first: "$cameraName" },
-        totalSec: { $sum: durationSec },
-        visitCount: { $sum: 1 },
-      } }],
-      ...(hasFilters && { employees: [
-        { $group: { _id: "$userId", duration: { $sum: durationSec }, sightings: { $sum: 1 } } },
-        { $group: { _id: null, ...employeeStats } },
-      ] }),
-    } }]),
-    MovementVisit.aggregate([{ $match: match }, ...filtered,
-      { $group: {
-        _id: "$userId", latest: { $max: "$start" }, first: { $min: "$start" }, end: { $max: "$end" },
-        sightings: { $sum: 1 },
-        ...(!hasFilters && { duration: { $sum: durationSec } }),
-      } },
-      { $facet: {
-        employees: [{ $sort: { latest: -1, _id: 1 } }, { $skip: skip }, { $limit: limit }],
-        totals: [{ $group: {
-          _id: null, groups: { $sum: 1 }, visits: { $sum: "$sightings" },
-          first: { $min: "$first" }, end: { $max: "$end" },
-          ...(!hasFilters && employeeStats),
-        } }],
-      } },
-    ]).allowDiskUse(true),
-    includeCurrent
-      ? MovementVisit.findOne({ ...match, status: "open", updatedAt: { $gt: new Date(now - STALE_MS) } })
-        .sort({ start: -1, _id: -1 }).lean()
-      : null,
-  ]);
-  const employeeIds = result.employees.map(row => row._id);
-  const totals = result.totals[0];
-  const visits = employeeIds.length ? await MovementVisit.aggregate([
-    { $match: { ...match, userId: { $in: employeeIds } } },
-    ...filtered,
-    { $sort: { start: 1, _id: 1 } },
-  ]).allowDiskUse(true) : [];
-  const cameras = new Map();
-  for (const { _id, ...camera } of global.cameras) {
-    const key = String(_id.cameraId);
-    const entry = cameras.get(key) || { _id: _id.cameraId, cameraName: camera.cameraName, totalSec: 0, visitCount: 0 };
-    entry.totalSec += camera.totalSec;
-    entry.visitCount += camera.visitCount;
-    cameras.set(key, entry);
-  }
-  return {
-    visits,
-    currentVisit,
-    employeeIds,
-    cameraTotals: [...cameras.values()],
-    cameraOptions: global.cameras.map(({ _id, cameraName }) => ({ ..._id, cameraName })),
-    employeeStats: hasFilters ? global.employees[0] : totals,
-    bounds: totals && {
-      first: dayStart && totals.first < dayStart ? dayStart : totals.first,
-      last: dayEnd && totals.end > dayEnd ? dayEnd : totals.end,
-    },
-    pagination: {
-      skip, limit, totalCount: totals?.groups ?? 0, totalVisits: totals?.visits ?? 0,
-      hasMore: skip + employeeIds.length < (totals?.groups ?? 0),
-    },
-  };
-}
-
-/** API 2: GET /api/v2/movement. Optional skip/limit page visits; totals cover the full match. */
+/** API 2: GET /api/v2/movement for the selected date or camera journey range. */
 export async function getMovement(req, res, next) {
   const startedAt = performance.now();
+  let watch;
   try {
     const { value, error } = querySchema.validate(req.query);
     if (error) return res.status(400).json(Response.userFailResp(error.message));
-    const { userId, allTime, tz, skip, limit, groupBy, startDate = value.date } = value;
+    const { userId, allTime, tz, startDate = value.date } = value;
     if (!moment.tz.zone(tz)) return res.status(400).json(Response.userFailResp("tz must be an IANA time zone, e.g. Asia/Kolkata"));
     const date = allTime ? moment.tz(tz).format("YYYY-MM-DD") : value.date;
     if (!moment(date, "YYYY-MM-DD", true).isValid()) return res.status(400).json(Response.userFailResp("date must be a valid YYYY-MM-DD day"));
@@ -366,60 +198,43 @@ export async function getMovement(req, res, next) {
       return res.status(400).json(Response.userFailResp("startDate must be a valid day on or before date"));
     }
 
+    watch = watchMovementRead("visits");
     const access = await getMovementHistoryAccess(req);
     if (access.error) return res.status(403).json(Response.accessDeniedResp(access.error));
     const accessMs = performance.now() - startedAt;
 
+    watch.setPhase("employee profile");
     const employee = userId
       ? await AuthorizedUsers.findOne({ _id: userId, adminId: access.adminId }).select("firstName lastName profilePics").lean()
       : null;
     if (userId && !employee) return res.status(404).json(Response.userFailResp("Employee not found"));
 
-    const dayStart = allTime ? null : moment.tz(startDate, "YYYY-MM-DD", tz).startOf("day").toDate();
-    const dayEnd = allTime ? null : moment.tz(date, "YYYY-MM-DD", tz).endOf("day").toDate();
-    // The match is also used in an aggregation, which does not cast ObjectIds.
+    // All employees: query by the admin's employee IDs, the same shape as the one-employee query.
+    // Visits of anyone else were dropped below anyway, so the result is unchanged.
+    watch.setPhase("employee roster");
+    const roster = userId ? null : await AuthorizedUsers.find({ adminId: access.adminId })
+      .select("_id").maxTimeMS(MOVEMENT_READ_MAX_MS).lean();
+
     const match = {
-      adminId: new mongoose.Types.ObjectId(access.adminId),
-      ...(userId && { userId: employee._id }),
+      adminId: access.adminId,
+      userId: userId ? employee._id : { $in: roster.map(person => person._id) },
       status: { $ne: "cancelled" },
       ...(!allTime && {
-        start: { $lte: dayEnd },
-        end: { $gt: dayStart },
+        start: { $lte: moment.tz(date, "YYYY-MM-DD", tz).endOf("day").toDate() },
+        end: { $gt: moment.tz(startDate, "YYYY-MM-DD", tz).startOf("day").toDate() },
       }),
     };
-    // Members only see visits on the cameras assigned to them.
-    if (access.cameraIds) match.cameraId = { $in: access.cameraIds.map(id => new mongoose.Types.ObjectId(id)) };
-    const paginate = groupBy === "employee" || skip !== undefined || limit !== undefined;
-    const identityScope = groupBy === "employee" && value.search && value.searchBy === "identity"
-      ? await readEmployeeIdentityScope(match.adminId, employee?._id, value.search)
-      : null;
-    if (paginate && !userId) {
-      // Apply the existing registered-employee rule before pagination and totals.
-      match.userId = { $in: identityScope?.employeeIds ?? await AuthorizedUsers.distinct("_id", { adminId: match.adminId }) };
-    }
-    const now = new Date();
-    const pageOptions = {
-      skip: skip ?? 0,
-      limit: limit ?? 25,
-      dayStart,
-      dayEnd,
-      includeCurrent: Boolean(userId) && moment(now).tz(tz).format("YYYY-MM-DD") === date,
-      now,
-    };
-    const page = groupBy === "employee"
-      ? await readEmployeePage(match, {
-        ...pageOptions, search: value.search, identityFilter: identityScope?.visitFilter,
-        cameraIds: value.cameraIds, nvrIds: value.nvrIds, ownerId: access.userId,
-      })
-      : paginate ? await readMovementPage(match, pageOptions) : null;
-    const matchedVisits = page ? page.visits : await MovementVisit.find(match).sort({ start: 1 }).allowDiskUse(true).lean();
+    if (access.cameraIds) match.cameraId = { $in: access.cameraIds };
+    watch.setPhase("movement visits");
+    const matchedVisits = await MovementVisit.find(match).sort({ start: 1 }).allowDiskUse(true)
+      .maxTimeMS(MOVEMENT_READ_MAX_MS).lean();
     const queryMs = performance.now() - startedAt - accessMs;
-    const employeeIds = [...new Set(matchedVisits.map(visit => String(visit.userId)))];
-    if (page?.employeeStats?.top) employeeIds.push(String(page.employeeStats.top._id));
-    const employees = userId || !employeeIds.length ? [] : await AuthorizedUsers.find({
-      _id: { $in: employeeIds },
+
+    watch.setPhase("employee profiles");
+    const employees = userId || !matchedVisits.length ? [] : await AuthorizedUsers.find({
+      _id: { $in: [...new Set(matchedVisits.map(visit => String(visit.userId)))] },
       adminId: access.adminId,
-    }).select("firstName lastName profilePics").lean();
+    }).select("firstName lastName profilePics").maxTimeMS(MOVEMENT_READ_MAX_MS).lean();
     const employeeNames = new Map(employees.map(person => [String(person._id),
       [person.firstName, person.lastName].filter(Boolean).join(" ")]));
     const profilePhotos = new Map((employee ? [employee] : employees).map(person => [
@@ -427,35 +242,23 @@ export async function getMovement(req, res, next) {
     ]));
     const visits = userId ? matchedVisits : matchedVisits.filter(visit => employeeNames.has(String(visit.userId)));
 
-    // Show the camera's current name, falling back to the name the AI sent.
+    watch.setPhase("camera and NVR names");
     const [names, nvrs] = await Promise.all([
-      movementCameraNames(page ? page.cameraTotals.map(camera => camera._id) : visits.map(visit => visit.cameraId), access.userId),
-      NVR.find({ _id: { $in: (page?.cameraOptions || visits).map(visit => visit.nvrId) }, userId: String(access.userId) })
-        .select("nvrName").lean(),
+      movementCameraNames(visits.map(visit => visit.cameraId), access.userId),
+      NVR.find({ _id: { $in: visits.map(visit => visit.nvrId) }, userId: String(access.userId) })
+        .select("nvrName").maxTimeMS(MOVEMENT_READ_MAX_MS).lean(),
     ]);
     const nvrNames = new Map(nvrs.map(nvr => [String(nvr._id), nvr.nvrName]));
 
     const personName = employee
       ? [employee.firstName, employee.lastName].filter(Boolean).join(" ") || visits.at(-1)?.personName || ""
       : "All employees";
-    const summary = summarizeDay({ visits, names, date, tz, allTime, now, startDate });
-    if (page) {
-      summary.timePerCamera = page.cameraTotals.map(({ _id, cameraName, totalSec, visitCount }) => ({
-        cameraId: String(_id),
-        cameraName: names[String(_id)] || cameraName,
-        totalSec,
-        visitCount,
-      })).sort((a, b) => b.totalSec - a.totalSec);
-      summary.totalTrackedSec = summary.timePerCamera.reduce((total, camera) => total + camera.totalSec, 0);
-      summary.currentLocation = page.currentVisit
-        ? summarizeDay({ visits: [page.currentVisit], names, date, startDate, tz, allTime, now }).currentLocation
-        : null;
-    }
+    const summary = summarizeDay({ visits, names, date, tz, allTime, startDate });
     const visitRows = summary.visits.map((visit, index) => ({
       ...visit,
       employeeId: String(visits[index].userId),
       employeeProfilePhoto: profilePhotos.get(String(visits[index].userId)) || null,
-      ...(groupBy === "employee" && { nvrId: String(visits[index].nvrId) }),
+      nvrId: visits[index].nvrId ? String(visits[index].nvrId) : undefined,
       nvrName: nvrNames.get(String(visits[index].nvrId)) || "",
       ...(!userId && {
         employeeName: employeeNames.get(String(visits[index].userId)) || visits[index].personName || "Unnamed employee",
@@ -464,7 +267,7 @@ export async function getMovement(req, res, next) {
     const totalMs = performance.now() - startedAt;
     const timing = `movement_access;dur=${accessMs.toFixed(1)}, movement_query;dur=${queryMs.toFixed(1)}, movement_enrich;dur=${(totalMs - accessMs - queryMs).toFixed(1)}`;
     res.setHeader("Server-Timing", timing);
-    if (totalMs >= 5000) logger.warn(`Slow Movement History request (${groupBy || "visits"}): ${timing}`);
+    if (totalMs >= 5000) logger.warn(`Slow Movement History request (visits): ${timing}`);
     return res.status(200).json(Response.userSuccessResp("Movement history fetched", {
       userId: userId || null,
       personName,
@@ -472,25 +275,12 @@ export async function getMovement(req, res, next) {
       timezone: tz,
       ...summary,
       visits: visitRows,
-      ...(page && { pagination: page.pagination }),
-      ...(groupBy === "employee" && {
-        employeeIds: page.employeeIds.map(String),
-        bounds: page.bounds,
-        employeeCount: page.employeeStats?.total ?? 0,
-        topEmployee: page.employeeStats?.top ? {
-          name: employeeNames.get(String(page.employeeStats.top._id)) || personName,
-          duration: page.employeeStats.top.duration,
-          sightings: page.employeeStats.top.sightings,
-        } : null,
-        cameraOptions: page.cameraOptions.map(({ cameraId, cameraName, nvrId }) => ({
-          cameraId: String(cameraId), cameraName: names[String(cameraId)] || cameraName,
-          nvrId: String(nvrId), nvrName: nvrNames.get(String(nvrId)) || "",
-        })),
-      }),
       ...(!userId && { currentLocation: null }),
     }));
   } catch (error) {
     return next(error);
+  } finally {
+    watch?.stop();
   }
 }
 

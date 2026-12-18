@@ -2,7 +2,7 @@ import Joi from "joi";
 import mongoose from "mongoose";
 import moment from "moment-timezone";
 import PersonTrackingVisit from "./personTracking.model.js";
-import { getMovementHistoryAccess, movementCameraNames, STALE_MS, summarizeDay } from "./movement.service.js";
+import { getMovementHistoryAccess, movementCameraNames, MOVEMENT_READ_MAX_MS, STALE_MS, summarizeDay, watchMovementRead } from "./movement.service.js";
 import Admin from "../admin/admin.model.js";
 import Channel from "../channels/channels.model.js";
 import NVR from "../NVR/nvr.model.js";
@@ -65,6 +65,11 @@ const validDate = date => moment(date, "YYYY-MM-DD", true).isValid();
 const oid = id => new mongoose.Types.ObjectId(id);
 const formatTime = time => moment(time).tz(TIMEZONE).format();
 const dayInIst = date => moment.tz(date, "YYYY-MM-DD", TIMEZONE);
+// Movement History reads go straight to the driver collection, skipping the
+// Mongoose model layer that hung these reads on prod. Filters are already cast.
+const trackedVisits = () => mongoose.connection.db.collection(PersonTrackingVisit.collection.collectionName);
+const aggregateVisits = (pipeline, options = {}) => trackedVisits()
+  .aggregate(pipeline, { ...options, maxTimeMS: MOVEMENT_READ_MAX_MS }).toArray();
 
 export async function saveTrackedVisit(req, res, next) {
   try {
@@ -106,20 +111,28 @@ function scopeFor(access, date, { cameraId, cameraIds: selectedCameras, nvrIds, 
   const cameraIds = requested
     ? requested.filter(id => !access.cameraIds || access.cameraIds.includes(id))
     : access.cameraIds;
-  return {
+  // Plain if statements: the obfuscated prod build evaluated both sides of
+  // `cameraIds && { ...cameraIds.map() }`, so an admin (cameraIds null) crashed here.
+  const scope = {
     adminId: oid(access.adminId),
     trackingDate: date,
     status: { $nin: ["cancelled", "deleted"] },
-    ...(cameraIds && { cameraId: { $in: cameraIds.map(oid) } }),
-    ...(nvrIds && { nvrId: { $in: nvrIds.split(",").map(oid) } }),
-    ...(live && { status: "open", updatedAt: { $gte: new Date(Date.now() - STALE_MS) } }),
   };
+  if (Array.isArray(cameraIds)) scope.cameraId = { $in: cameraIds.map(oid) };
+  if (nvrIds) scope.nvrId = { $in: nvrIds.split(",").map(oid) };
+  if (live) {
+    scope.status = "open";
+    scope.updatedAt = { $gte: new Date(Date.now() - STALE_MS) };
+  }
+  return scope;
 }
 
 export async function getTrackedPeople(req, res, next) {
+  let watch;
   try {
     const { value, error } = peopleQuery.validate(req.query);
     if (error || !validDate(value.date)) return res.status(400).json(Response.userFailResp(error?.message || "Invalid tracking date"));
+    watch = watchMovementRead("people");
     const access = await getMovementHistoryAccess(req);
     if (access.error) return res.status(403).json(Response.accessDeniedResp(access.error));
     const { date, startDate = date, cameraId, live, skip, limit, search } = value;
@@ -143,16 +156,17 @@ export async function getTrackedPeople(req, res, next) {
       start: { $max: ["$start", visitDayStart] },
       end: { $min: ["$end", { $add: [visitDayStart, 86_399_999] }] },
     } };
+    watch.setPhase("tracked people and camera totals");
     const [cameraRows, [grouped]] = await Promise.all([
-      PersonTrackingVisit.aggregate([
+      aggregateVisits([
         { $match: scope },
         { $group: {
           _id: "$cameraId",
           latest: { $max: { end: "$end", visitKey: "$_id", cameraName: "$cameraName", nvrId: "$nvrId" } },
         } },
         { $project: { cameraName: "$latest.cameraName", nvrId: "$latest.nvrId" } },
-      ]).allowDiskUse(true),
-      PersonTrackingVisit.aggregate([
+      ], { allowDiskUse: true }),
+      aggregateVisits([
         { $match: match },
         clipVisit,
         // Sum visits per camera before assembling each person's camera totals.
@@ -206,20 +220,21 @@ export async function getTrackedPeople(req, res, next) {
             } },
           ],
         } },
-      ]).allowDiskUse(true),
+      ], { allowDiskUse: true }),
     ]);
     const rows = grouped?.people || [];
     const pagePeople = { $in: rows.map(row => row._id) };
     const nvrIds = [...new Set(cameraRows.map(row => String(row.nvrId)).filter(mongoose.isValidObjectId))];
     // Resolve per-person details only for the requested page.
+    watch.setPhase("camera names, live visits and snapshots");
     const [names, nvrs, liveRows, snapshots] = await Promise.all([
       movementCameraNames(cameraRows.map(row => row._id), access.userId),
       access.userId && nvrIds.length
-        ? NVR.find({ _id: { $in: nvrIds }, userId: String(access.userId) }).select("nvrName").lean()
+        ? NVR.find({ _id: { $in: nvrIds }, userId: String(access.userId) }).select("nvrName").maxTimeMS(MOVEMENT_READ_MAX_MS).lean()
         : [],
       // Keep the exact active visit beside each person so the list and card
       // views can take the user to the camera that is live right now.
-      rows.length ? PersonTrackingVisit.aggregate([
+      rows.length ? aggregateVisits([
         { $match: { ...scopeFor(access, date, { ...value, live: true }), personId: pagePeople } },
         { $sort: { updatedAt: -1, start: -1, end: -1 } },
         { $group: {
@@ -231,7 +246,7 @@ export async function getTrackedPeople(req, res, next) {
       ]) : [],
       // A photo may come from a visit excluded by the active filters.
       !access.cameraIds && rows.length && (cameraId || value.cameraIds || value.nvrIds || live)
-        ? PersonTrackingVisit.aggregate([
+        ? aggregateVisits([
           { $match: { ...scope, personId: pagePeople, snapshotUrl: { $gt: "" } } },
           { $sort: { snapshotAt: -1, end: -1 } },
           { $group: { _id: "$personId", snapshotUrl: { $first: "$snapshotUrl" } } },
@@ -285,6 +300,8 @@ export async function getTrackedPeople(req, res, next) {
     }));
   } catch (error) {
     return next(error);
+  } finally {
+    watch?.stop();
   }
 }
 
@@ -298,8 +315,8 @@ export async function getTrackedPerson(req, res, next) {
     }
     const access = await getMovementHistoryAccess(req);
     if (access.error) return res.status(403).json(Response.accessDeniedResp(access.error));
-    const visits = await PersonTrackingVisit.find({ ...scopeFor(access, date, value), personId })
-      .sort({ start: 1, visitId: 1 }).lean();
+    const visits = await trackedVisits().find({ ...scopeFor(access, date, value), personId })
+      .sort({ start: 1, visitId: 1 }).maxTimeMS(MOVEMENT_READ_MAX_MS).toArray();
     if (!visits.length) return res.status(404).json(Response.userFailResp("Tracked person not found"));
     const maySeeCamera = id => !access.cameraIds || access.cameraIds.includes(String(id));
     const cameraIds = visits.flatMap(visit => [
@@ -310,11 +327,11 @@ export async function getTrackedPerson(req, res, next) {
     const [names, nvrs, latestSnapshot] = await Promise.all([
       movementCameraNames(cameraIds, access.userId),
       access.userId && nvrIds.length
-        ? NVR.find({ _id: { $in: nvrIds }, userId: String(access.userId) }).select("nvrName").lean()
+        ? NVR.find({ _id: { $in: nvrIds }, userId: String(access.userId) }).select("nvrName").maxTimeMS(MOVEMENT_READ_MAX_MS).lean()
         : [],
       !access.cameraIds
-        ? PersonTrackingVisit.findOne({ ...scopeFor(access, date), personId, snapshotUrl: { $gt: "" } })
-          .sort({ snapshotAt: -1, end: -1 }).select("snapshotUrl").lean()
+        ? trackedVisits().findOne({ ...scopeFor(access, date), personId, snapshotUrl: { $gt: "" } },
+          { sort: { snapshotAt: -1, end: -1 }, projection: { snapshotUrl: 1 }, maxTimeMS: MOVEMENT_READ_MAX_MS })
         : null,
     ]);
     const nvrNames = new Map(nvrs.map(nvr => [String(nvr._id), nvr.nvrName]));

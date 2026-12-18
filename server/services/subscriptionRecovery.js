@@ -3,7 +3,7 @@ import axios from 'axios';
 import Admin from '../core/v1/admin/admin.model.js';
 import Channel from '../core/v1/channels/channels.model.js';
 import { DetectionSetting } from '../core/v1/detectionSettings/detectionSettings.model.js';
-import { dsLogicNamesFor, isMovementTrackingSetting } from '../constants/detectionTypes.js';
+import { DETECTION_MODES_MAP, dsDetectorsForModes, isMovementTrackingSetting } from '../constants/detectionTypes.js';
 import { resolveAdminEndpoints } from '../utils/adminEndpoints.js';
 import { resolveDesiredDetectionState } from './detectionSchedule.resolver.js';
 import { assertCanEnableDetection } from '../core/v2/clientConfig/detectionLicense.service.js';
@@ -276,10 +276,14 @@ export async function recoverSubscription(adminId, expiresAt) {
           const verdict = await assertCanEnableDetection({ adminId: String(adminId), userId: owner.user_id,
             channelUserId: camera.userId, channelId: entry.cameraId, settingType: entry.settingType });
           if (!verdict.ok) throw new Error(verdict.message || 'Detection license unavailable');
-          const detectors = dsLogicNamesFor(entry.settingType);
-          if (!attendance && !detectors.length) throw new Error('No scoped detector name available');
+          const payload = { admin_id: String(adminId), camera_id: entry.cameraId };
+          if (!attendance) {
+            const { detectors, unmapped } = dsDetectorsForModes(DETECTION_MODES_MAP[entry.settingType]);
+            if (!detectors.length || unmapped.length) throw new Error('No scoped detector name available');
+            payload.detectors = detectors;
+          }
           const response = await axios.post(attendance ? `${attendanceUrl}/api/v1/cameras/resume-all` : `${detectionUrl}/stream/resume-all`,
-            { admin_id: String(adminId), camera_id: entry.cameraId, ...(!attendance && { detectors }) }, streamOptions());
+            payload, streamOptions());
           const data = response.data;
           // A service can lose its local pipeline file across replacement. The
           // DB snapshot still identifies exactly which setting may be rebuilt.
